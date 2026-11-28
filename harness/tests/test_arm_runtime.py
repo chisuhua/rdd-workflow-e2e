@@ -1,0 +1,110 @@
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from harness.eval import arm_runtime as ar  # noqa: E402
+
+
+class OverlayClassificationTest(unittest.TestCase):
+    def test_overlay_by_link_target_not_prefix(self):
+        """`deps` / `propose` 不带 rdd- 前缀，但软链到 rdd-workflow 仓 ⇒ 算叠加层。"""
+        self.assertTrue(ar.is_overlay("deps"))
+        self.assertTrue(ar.is_overlay("propose"))
+        self.assertTrue(ar.is_overlay("_lib"))
+
+    def test_non_overlay_skill(self):
+        self.assertFalse(ar.is_overlay("cmake"))
+
+    def test_non_overlay_set_is_identical_across_arms(self):
+        """非叠加层是**同一份**（否则 W1↔W2 多一个混淆变量）。"""
+        non = ar.non_overlay_skills()
+        self.assertIn("cmake", non)
+        self.assertNotIn("deps", non)
+
+    def test_overlay_contains_more_than_rdd_prefix(self):
+        overlay = ar.overlay_skills()
+        self.assertGreater(len([n for n in overlay if not n.startswith("rdd-")]), 5, overlay)
+
+
+class ArmHomeTest(unittest.TestCase):
+    def test_w0_keeps_governance_and_drops_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = ar.build_arm_home(Path(tmp), arm="W0")
+            self.assertTrue((home / ".config/opencode/plugins").is_dir())
+            self.assertTrue((home / ".config/opencode/AGENTS.md").is_file())
+            skills = home / ".agents/skills"
+            self.assertFalse((skills / "deps").exists(), "叠加层应被摘除")
+            self.assertTrue((skills / "cmake").exists(), "非叠加层应保留")
+
+    def test_w0_has_w0_agent_with_copy_prompt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = ar.build_arm_home(Path(tmp), arm="W0")
+            cfg = home / ".config/opencode/opencode.jsonc"
+            import json
+            data = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertIn("w0", data["agent"])
+            self.assertIn("w0-base.md", data["agent"]["w0"]["prompt"])
+            self.assertTrue((home / ".config/opencode/prompts/w0-base.md").is_file())
+            # 治理面仍在（不是整份替换）
+            self.assertIn("build", data["agent"])
+
+    def test_w1_has_no_overlay_no_w0_agent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = ar.build_arm_home(Path(tmp), arm="W1")
+            self.assertFalse((home / ".agents/skills/deps").exists())
+            import json
+            data = json.loads((home / ".config/opencode/opencode.jsonc").read_text(encoding="utf-8"))
+            self.assertNotIn("w0", data.get("agent", {}))
+
+    def test_w2_keeps_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = ar.build_arm_home(Path(tmp), arm="W2")
+            self.assertTrue((home / ".agents/skills/deps").exists())
+            self.assertTrue((home / ".agents/skills/cmake").exists())
+
+    def test_config_copy_excludes_secrets_and_heavy_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = ar.build_arm_home(Path(tmp), arm="W1")
+            cfg_dir = home / ".config/opencode"
+            self.assertFalse((cfg_dir / ".env").exists(), ".env 不应被复制")
+            self.assertFalse((cfg_dir / "node_modules").exists())
+            self.assertFalse((cfg_dir / "skills").exists())
+
+
+class SolverEnvTest(unittest.TestCase):
+    def test_disabled_arm_blanks_overlay_vars_and_path(self):
+        env = ar.solver_env(arm="W1", home=Path("/tmp/h"),
+                            base_env={"PATH": f"{Path.home()}/.local/bin:/usr/bin:/bin",
+                                      "RDD_WORKFLOW_REPO": "/x", "PYTHONPATH": "/y",
+                                      "OPENCODE_GO_KEY": "k"})
+        self.assertEqual(env["RDD_WORKFLOW_REPO"], "")
+        self.assertEqual(env["PYTHONPATH"], "")
+        self.assertNotIn(str(Path.home() / ".local" / "bin"), env["PATH"])
+
+    def test_w2_keeps_real_path(self):
+        env = ar.solver_env(arm="W2", home=Path("/tmp/h"),
+                            base_env={"PATH": "/usr/bin:/bin", "OPENCODE_GO_KEY": "k"})
+        self.assertNotIn("RDD_WORKFLOW_REPO", env)
+
+    def test_missing_credentials_is_fail_closed(self):
+        with self.assertRaises(SystemExit):
+            ar.solver_env(arm="W1", home=Path("/tmp/h"), base_env={"PATH": "/usr/bin"})
+
+    def test_env_does_not_inherit_whole_environ(self):
+        env = ar.solver_env(arm="W1", home=Path("/tmp/h"), base_env={"PATH": "/usr/bin",
+                                                                    "OPENCODE_GO_KEY": "k",
+                                                                    "SECRET_UNRELATED": "z"})
+        self.assertNotIn("SECRET_UNRELATED", env)
+
+    def test_session_poison_is_detected(self):
+        with self.assertRaises(ValueError):
+            ar.assert_no_session_poison({"PATH": "/usr/bin", "OPENCODE_SERVER_URL": "http://x"})
+        ar.assert_no_session_poison({"PATH": "/usr/bin"})
+
+
+if __name__ == "__main__":
+    unittest.main()
