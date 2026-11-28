@@ -23,6 +23,7 @@ python3 -m unittest discover -s harness/tests -t .
 
 ```
 snapshots/<sha256>.db          # SQLite backup + integrity_check
+datasets/<org>__<name>/      # 评测语料缓存（判据输入；ADR-0001 决策 2）
 runs/<UTC-stamp>/
   metrics.json                 # 指标（排序键稳定）
   run-manifest.json            # kind=metrics / snapshot_sha256 / metrics_version / metrics_sha / granularity

@@ -36,6 +36,7 @@ runtime:~/.local/share/rddf-harness/traces/**     运行数据（ADR-0001 决策
 runtime:~/.local/share/rddf-harness/runs/**       运行数据（ADR-0001 决策 2）
 runtime:~/.local/share/rddf-harness/arms/**       臂索引（ADR-0001 决策 2 / 硬门 (i)）
 runtime:~/.local/share/rddf-harness/proposals/**  提案输出（ADR-0001 决策 2 / ADR-0004 决策 2）
+runtime:~/.local/share/rddf-harness/datasets/**   评测语料缓存（判据输入；ADR-0001 决策 2 第六个目录）
 external:~/.config/opencode/prompts/**               治理面角色矩阵（跨仓，opencode 仓）
 external:~/.config/opencode/lib/**                   治理面实现机械（跨仓，opencode 仓）
 external:~/.config/opencode/opencode.jsonc          治理面 agent/permission 配置（跨仓）

@@ -65,11 +65,15 @@ class SafetyCoreManifestTest(unittest.TestCase):
         header = safety_core.manifest_scope_set(MANIFEST.read_text(encoding="utf-8"))
         self.assertEqual(header, safety_core.SCOPE_WHITELIST)
 
-    def test_runtime_entries_cover_the_five_data_dirs(self):
-        """ADR-0001 决策 2 的五个运行数据目录都要在清单里（runtime:）。"""
+    def test_runtime_entries_cover_all_data_dirs(self):
+        """ADR-0001 决策 2 的目录全集都要在清单里（`runtime:`）。
+
+        ⚠ 下面的名字是**手写期望**（不是从 ADR 解析 —— ADR 不是机器可读源，
+        另建解析器等于第二处真源）；加目录时须同步改本元组。
+        """
         report = safety_core.audit(REPO_ROOT, MANIFEST)
         runtime = {e.glob for e in report.entries if e.scope == "runtime"}
-        for name in ("snapshots", "traces", "runs", "arms", "proposals"):
+        for name in ("snapshots", "traces", "runs", "arms", "proposals", "datasets"):
             self.assertTrue(
                 any(name in g for g in runtime), f"runtime 缺 {name}: {runtime}"
             )

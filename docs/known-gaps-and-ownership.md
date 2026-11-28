@@ -202,18 +202,53 @@
 
 ## 2026-11-28 新发现：第 13 条 —— `datasets/` 不在 ADR-0001 决策 2 的运行数据目录全集内
 
-### 13. 本机实存 `~/.local/share/rddf-harness/datasets/`（benchmark 缓存）—— 不在 ADR-0001 决策 2 的五目录，也不在 manifest 的 `runtime:`
+### 13. ~~本机实存 `~/.local/share/rddf-harness/datasets/` 不在 ADR-0001 决策 2 的目录全集~~（**2026-11-28 已闭合**）
 
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（**architect 欠账** —— 涉及 ADR-0001 决策 2 的目录枚举，builder 不单方面扩） |
-| **当前判定** | **未闭合**（2026-11-28 实测） |
+| **当前判定** | **已闭合（2026-11-28）**：ADR-0001 决策 2 已增补 `datasets/` 为第六个目录（决策修订提交 `eccfdb7`，审稿报告 `.rddf/reviews/adr-0001-datasets-and-single-writer-review.md`），清单条目已同批落地。⚠ **但「已隔离」尚未成立** —— 见「处置结果」③ |
 | **事实** | 本机 `~/.local/share/rddf-harness/` 实存 `datasets/` `runs/` `snapshots/`（**无** `arms/`）；`datasets/` 内有 `princeton-nlp__SWE-bench_Verified` 等 7 个 benchmark 缓存。ADR-0001 决策 2 的运行数据目录全集 = `snapshots/` `traces/` `runs/` `arms/` `proposals/` **五个** ⇒ `datasets/` **不在**其中 ⇒ 也不在 `harness/safety-core.manifest` 的 `runtime:` 条目里 |
 | **影响** | ① **即使机制前置闸门放开**（`harness-dual-path-run` 硬门 (i) 的机制端落地），派生断言集**仍不覆盖** `datasets/` ⇒ solver 若可达 `~/.local/share/rddf-harness/`，可能读到 benchmark 原始数据 ⇒ 直接命中 ADR-0006 §1.1「不可读集」的动机（判据资产不得对 solver 可达）；② 当前（闸门未放开）**无实际暴露** —— 断言集只有 `arms/**` 与 `path-config.yaml` 两条 |
 | **复现命令** | `ls ~/.local/share/rddf-harness/`；`grep -c "^runtime:" harness/safety-core.manifest` |
-| **处置（交 architect 裁决）** | 二选一：① **补进** ADR-0001 决策 2 的目录枚举 **+** manifest 的 `runtime:` 条目（⇒ 改的是**另一个 ADR 的决策条款**，须走 architect 修订流程 + oracle→critic 审）；② **移出**状态目录（benchmark 缓存不放 `rddf-harness/` 下，⇒ 换个位置即可闭合，无需改 ADR） |
+| **处置结果（2026-11-28 已裁决）** | architect 裁决 = **投稿 ①**（补进 ADR-0001 决策 2 + manifest 的 `runtime:`）：① ADR-0001 决策 2 增补 `datasets/`（取 `runtime:` 的「隔离路径」一半，**不取**「运行数据」一半 —— 四 scope 无「判据输入」档，该语义缺口登记为**第 16 条**）；② `harness/safety-core.manifest` 加 `runtime:~/.local/share/rddf-harness/datasets/**` + sha256 同步；③ ⚠ **「已隔离」需两步**：清单条目 ✅ + **ADR-0006 §1.4 机制前置闸门对该条目的放行 ❌**（属 `harness-dual-path-run` 硬门 (i) 机制端）—— 闸门是硬编码两条 glob 的选择器，非闸门条目被 `derive()` 直接裁掉且**不产生 `gate_misses`、不判红** ⇒ **在闸门放行前，`datasets/` 仍不在派生断言集内，对照 run 前须人工确认 solver 工作空间不含 `~/.local/share/rddf-harness/**`**。⚠ 否决了「移出状态目录」—— 它只闭合枚举欠账、不闭合**可达性**欠账（新路径仍需 scope 条目），且可能失去 `~` 锚点约定。原裁决二选一（历史记录）：① **补进** ADR-0001 决策 2 的目录枚举 **+** manifest 的 `runtime:` 条目（⇒ 改的是**另一个 ADR 的决策条款**，须走 architect 修订流程 + oracle→critic 审）；② **移出**状态目录（benchmark 缓存不放 `rddf-harness/` 下，⇒ 换个位置即可闭合，无需改 ADR） |
 | **本仓是否间接覆盖** | **否**。`harness/tests/` 无对 `~/.local/share/rddf-harness/` 布局的断言；本条由 `harness-isolation-samesource` 验收时的实况盘点发现（登记在 `.rddf/reviews/harness-isolation-samesource-verify.md` 的「已知残留」第 6 条） |
 | **备注** | ⚠ 与第 11 条（既有 bats CS 族的可达性 = 已知边界）**不是**同一件事：第 11 条是**适用面**的声明（不改判据），本条是**清单欠覆盖**（清单与磁盘实况不一致）⇒ 两者不可互相替代 |
+
+## 2026-11-28 新发现：第 14–16 条 —— ADR-0001 修订轮暴露的 3 项（其中 2 条跨 ADR、1 条跨 scope）
+
+### 14. ADR-0004 决策 1「RSI **只产出候选，不直接落盘**」的内部矛盾
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（architect 欠账 —— 涉 ADR-0004 决策 1 的措辞） |
+| **当前判定** | **未闭合**（2026-11-28 由 oracle 在 ADR-0001 修订审稿中提出） |
+| **事实** | ADR-0004 决策 1 写「RSI **只产出候选，不直接落盘**：`proposals/<id>.patch` + `<id>.md`」—— 但「写 `proposals/`」**本身就是落盘**，两句字面矛盾 |
+| **建议措辞** | 「RSI **不直接落到产品仓 / 被改对象**；其**唯一落盘点 = `proposals/`**」 |
+| **复现命令** | `sed -n '27p' docs/adr/ADR-0004-rsi-write-boundary-and-safety-core.md` |
+| **备注** | 本轮只改 ADR-0001，未动 ADR-0004 决策 1（超出「引用性同步」的范围）⇒ 登记待 architect |
+
+### 15. ADR-0006 §1.4 的 `runtime:` **理由字段**缺 `datasets/`
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（architect 欠账 —— 涉 ADR-0006 §1.4 的派生表按语料） |
+| **当前判定** | **未闭合** |
+| **事实** | ADR-0006 §1.4 派生表的 `runtime:` 行理由写「运行数据（臂索引等）：读 = 泄露臂归属；写 = 破 ADR-0001 决策 4 的写者唯一性」—— **未覆盖 `datasets/`**（读 = **泄露 gold**） |
+| **影响** | 读者按该行理解 `runtime:` 的**不可读动因**时，看不到「`datasets/` 读 = 作弊」这条最强的动因 |
+| **复现命令** | `grep -n "臂索引等" docs/adr/ADR-0006-evaluation-isolation-contract.md` |
+| **备注** | 本轮未动 ADR-0006（不在写集）⇒ 登记待 architect |
+
+### 16. 「**判据输入**」无专属 scope（`datasets/` 借 `runtime:` 的「隔离路径」语义）
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（architect 欠账 —— 涉 ADR-0004 决策 4 的 scope 表） |
+| **当前判定** | **未闭合**（2026-11-28 显式登记，替代「偷偷新增第五 scope」） |
+| **事实** | 四 scope（`repo:` 判据资产 / `repo-writeonly:` 非判据 / `external:` 跨仓 / `runtime:` 运行数据与隔离路径）里**没有**「判据输入」档。`datasets/`（评测语料：任务集与 gold）既不是 run 产物（`runtime:` 的字面语义），也不是本仓判据资产（`repo:` 限**本仓**）⇒ 当前**借** `runtime:` 的「隔离路径」一半 |
+| **影响** | ① 语义上 `runtime:` 一行承载两类不同对象，读者需靠 ADR-0004 `:50` 的 carve-out 才能正确理解；② 若未来出现第二种「判据输入」（如 rubric 语料、参考解集），会被迫继续借 `runtime:` |
+| **代价（为何本轮不做）** | 新增第五个 scope 需同步 **5 处真源**：ADR-0004 决策 4 的 scope 表 · `harness/eval/safety_core.py::SCOPE_WHITELIST` · `test_scope_whitelist_is_exactly_four_values` · manifest 头部注释（受 `test_manifest_header_scope_set_equals_whitelist` 约束）· ADR-0006 §1.4 派生表 ⇒ 跨 3 个 change 面，不适合夹在「ADR-0001 目录增补」里做 |
+| **复现命令** | `grep -n "scope" harness/safety-core.manifest \| head; sed -n '38,52p' docs/adr/ADR-0004-rsi-write-boundary-and-safety-core.md` |
 
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 

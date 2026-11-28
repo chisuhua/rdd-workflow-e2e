@@ -152,9 +152,9 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 > `repo:`（本仓**判据资产**：不可读 + 不可写）/ `repo-writeonly:`（本仓**非判据**：可读 + 不可写；
 > 如 bats 套件 `tests/**`、CI 配置 `.github/workflows/**`）/ `external:`（跨仓载体：只登记不核对，
 > 不主动遮蔽 + 不可写）/ `runtime:`（运行数据与隔离路径：不可读 + 不可写；如 `arms/` `snapshots/`
-> `traces/` `runs/` `proposals/`）。⚠ **臂索引 `arms/` 进清单，但归 `runtime:` 而非 `repo:`** ——
+> `traces/` `runs/` `proposals/` `datasets/`）。⚠ **臂索引 `arms/` 进清单，但归 `runtime:` 而非 `repo:`** ——
 > 它是 runner 产出的**运行数据**（写者唯一性见 ADR-0001 决策 4，对 solver 不可读见 ADR-0006 §1），
-> 不是本仓资产。⇒ 探针的断言集**从清单派生**（`harness/eval/isolation.py`），**路径全集**只在 manifest 一处 —— 闸门只声明「哪两条已放行」，不是第二处全集；
+> 不是本仓资产。⚠ `datasets/`（**评测语料 / 判据输入**，不是 run 产物）也归 `runtime:` —— 取「隔离路径」一半而非「运行数据」一半（ADR-0001 决策 2，2026-11-28 增补）。⇒ 探针的断言集**从清单派生**（`harness/eval/isolation.py`），**路径全集**只在 manifest 一处 —— 闸门只声明「哪两条已放行」，不是第二处全集；
 > 当前受**机制前置闸门**限制，派生断言集**恰为** `arms/**`（不可读且不可写）+ `path-config.yaml`（只不可读）两条 —— 即**不可读 2 条 + 不可写 1 条**。
 
 **enforcement**：RSI 进程的写集在工具权限层限制为 `proposals/`；安全核扫描失败即拒绝合并并留痕，不依赖提案者自觉。
