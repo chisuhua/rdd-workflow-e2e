@@ -200,6 +200,21 @@
 | **本仓是否间接覆盖** | **否**。本仓无 `iteration.json` ⇒ 走 legacy fallback ⇒ 该字段只影响**写端**与**门的一致性**，本仓的单测与 bats 套件都不触及它 |
 | **备注** | 本仓的处置：verdict cache 手工写**分支 tip**（`git rev-parse --verify --quiet openspec/<change>`）⇒ 归档门复用成功（`♻️ Reusing verifier verdict cache`）。⚠ 该字段属于**记账面**（`.rddf/state/verifier/`）⇒ 不随归档产物入库 ⇒ 换机器/换根时需重跑验证 |
 
+## 2026-11-28 新发现：第 13 条 —— `datasets/` 不在 ADR-0001 决策 2 的运行数据目录全集内
+
+### 13. 本机实存 `~/.local/share/rddf-harness/datasets/`（benchmark 缓存）—— 不在 ADR-0001 决策 2 的五目录，也不在 manifest 的 `runtime:`
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（**architect 欠账** —— 涉及 ADR-0001 决策 2 的目录枚举，builder 不单方面扩） |
+| **当前判定** | **未闭合**（2026-11-28 实测） |
+| **事实** | 本机 `~/.local/share/rddf-harness/` 实存 `datasets/` `runs/` `snapshots/`（**无** `arms/`）；`datasets/` 内有 `princeton-nlp__SWE-bench_Verified` 等 7 个 benchmark 缓存。ADR-0001 决策 2 的运行数据目录全集 = `snapshots/` `traces/` `runs/` `arms/` `proposals/` **五个** ⇒ `datasets/` **不在**其中 ⇒ 也不在 `harness/safety-core.manifest` 的 `runtime:` 条目里 |
+| **影响** | ① **即使机制前置闸门放开**（`harness-dual-path-run` 硬门 (i) 的机制端落地），派生断言集**仍不覆盖** `datasets/` ⇒ solver 若可达 `~/.local/share/rddf-harness/`，可能读到 benchmark 原始数据 ⇒ 直接命中 ADR-0006 §1.1「不可读集」的动机（判据资产不得对 solver 可达）；② 当前（闸门未放开）**无实际暴露** —— 断言集只有 `arms/**` 与 `path-config.yaml` 两条 |
+| **复现命令** | `ls ~/.local/share/rddf-harness/`；`grep -c "^runtime:" harness/safety-core.manifest` |
+| **处置（交 architect 裁决）** | 二选一：① **补进** ADR-0001 决策 2 的目录枚举 **+** manifest 的 `runtime:` 条目（⇒ 改的是**另一个 ADR 的决策条款**，须走 architect 修订流程 + oracle→critic 审）；② **移出**状态目录（benchmark 缓存不放 `rddf-harness/` 下，⇒ 换个位置即可闭合，无需改 ADR） |
+| **本仓是否间接覆盖** | **否**。`harness/tests/` 无对 `~/.local/share/rddf-harness/` 布局的断言；本条由 `harness-isolation-samesource` 验收时的实况盘点发现（登记在 `.rddf/reviews/harness-isolation-samesource-verify.md` 的「已知残留」第 6 条） |
+| **备注** | ⚠ 与第 11 条（既有 bats CS 族的可达性 = 已知边界）**不是**同一件事：第 11 条是**适用面**的声明（不改判据），本条是**清单欠覆盖**（清单与磁盘实况不一致）⇒ 两者不可互相替代 |
+
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 
 这 4 条**归属本仓的 L2 harness**（探针脚本 + 测试骨架），不进上面的跨仓表；
