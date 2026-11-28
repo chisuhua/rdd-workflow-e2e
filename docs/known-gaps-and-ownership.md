@@ -185,6 +185,21 @@
 | **本仓处置** | 登记于此（ADR-0006 落地状态的第 5 项）。⚠ 对照 run 启动前仍须满足 ADR-0006 §1.4 的硬约束：「solver 工作区**不得包含**任何判据资产路径」—— 那条约束落在 run 的**工作区构造**上，不落在探针口径上 |
 | **复现命令** | `grep -n "整仓复制\|cp -r" tests/integration/test_front_delegate_runtime.bats`；对照 run 的工作区构造见 `harness-dual-path-run` 的落地材料 |
 
+## 2026-11-28 新发现：第 12 条 —— 归属 **rdd-workflow 仓**（verifier 锚点口径不一致）
+
+### 12. `run_verification.sh` 落 context 的 `codebase_commit` 用 **HEAD**，而归档门按**实现分支 tip** 判 fresh
+
+| 项 | 内容 |
+|---|---|
+| **归属仓** | rdd-workflow 仓（`skills/rdd-verifier/scripts/run_verification.sh` → `_lib/verifier/branch.py`） |
+| **当前判定** | **实测复现**（2026-11-28，harness-isolation-samesource 归档时命中） |
+| **现象** | `run_verification.sh <change>` 落的 context（`.rddf/state/verifier/rdd-verify-context-<name>.json`）里，`codebase_commit` = **主仓 HEAD**（本例 = `b27d1d7` 立项提交）；而归档门 `_lib/archive.sh::archive_gate_check` 的 freshness 锚点是 `git rev-parse --verify --quiet openspec/<change>`（**实现分支 tip**，本例 = `fb93084`）。⇒ agent 若**照抄 context 的值**写 verdict cache ⇒ 门判 `cache_sha != current_sha` ⇒ **stale ⇒ 归档被拒** |
+| **复现命令** | ① `RDDF_PROJECT_ROOT=<root> bash skills/rdd-verifier/scripts/run_verification.sh <change>` ⇒ 看 context 的 `codebase_commit`；② `git rev-parse --verify --quiet openspec/<change>` ⇒ 对比两者 |
+| **影响** | 归档门**正确地**拒绝了不一致的缓存（fail-closed，行为无误）⇒ 代价是 agent 必须**自己知道**该用哪个锚点；口径写在 SKILL.md 的 Step 5，但**写端脚本**与**读端门**用了不同表达式 ⇒ 文档与实现的漂移点 |
+| **建议修法（rdd-workflow 侧）** | ① `run_verification.sh` / `branch.py` 的锚点统一为**实现分支 tip**（与 `_lib/verifier/branch.py::resolve_implementation_commit` 及归档门一致）；② 或在 context 里**同时**写 `codebase_commit`（分支 tip）与 `head_commit`（HEAD）并明确前者为权威；③ 加一条自检：context 的 `codebase_commit` 必须等于 `git rev-parse --verify --quiet openspec/<change>` |
+| **本仓是否间接覆盖** | **否**。本仓无 `iteration.json` ⇒ 走 legacy fallback ⇒ 该字段只影响**写端**与**门的一致性**，本仓的单测与 bats 套件都不触及它 |
+| **备注** | 本仓的处置：verdict cache 手工写**分支 tip**（`git rev-parse --verify --quiet openspec/<change>`）⇒ 归档门复用成功（`♻️ Reusing verifier verdict cache`）。⚠ 该字段属于**记账面**（`.rddf/state/verifier/`）⇒ 不随归档产物入库 ⇒ 换机器/换根时需重跑验证 |
+
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 
 这 4 条**归属本仓的 L2 harness**（探针脚本 + 测试骨架），不进上面的跨仓表；
