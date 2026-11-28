@@ -147,6 +147,10 @@ python3 -m unittest discover -s harness/tests -t .
 | `harness/manifest.py::build_eval` | `kind=eval` manifest（14 字段） | ADR-0005 §3 |
 | `harness/criteria/cases/*.json` + `harness/criteria/oracle.py` | cap 集首族 case（机械 oracle + reference / alternative / mutation） | ADR-0003 决策 3；主题文档 §6 |
 | `harness/eval/audit.py` | 判据审计三率 + 冻结扩量判定 | ADR-0005 指标定义；ADR-0003 决策 4 |
+| `harness/eval/probe.py` | **真实可达性采集器**（独立 uid 自报 euid + 真 open / 真建删；锚点前缀 ⇒ exit 2；每 glob ≤ 锚点 + 8 子项） | ADR-0006 §2 轻量档的「路径可达性探针」的采集侧 |
+| `harness/eval/preflight.py` | **每 trial 前断言**（`.rddf/state/**` 不存在于 trial 工作区 / solver HOME + 四类遮蔽对象按臂条件化，谓词全走 `masking.probe`） | ADR-0003 决策 3 / ADR-0008 决策 6 |
+| `harness/eval/feasibility.py` | **隔离机制可行性验证**（三键 attestation：`home_isolated` / `uid_switchable` / `arms_unreadable_by_solver`） | memo 硬门 (i) |
+| `harness/eval/trial_runner.py` | **trial 编排**（stub solver，不烧预算；先写臂索引 ⇒ 采集 ⇒ preflight ⇒ 判定） | memo 硬门 (i)(ii) |
 | `harness/eval/report.py` | 双路径对照报告生成器（闭集 schema · `pairs` 分类 · 四类翻转 · 结论词表 · Markdown 渲染） | ADR-0008 决策 3/4/5/8 |
 | `harness/tests/fixtures/dual-path-report/**` | 报告的**合成 fixture**（测试输入，**不是**判据资产）+ `template.golden.md`（章节 golden） | ADR-0008 :220（结构断言） |
 

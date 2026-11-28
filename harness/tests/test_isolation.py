@@ -208,3 +208,76 @@ class DerivationTest(unittest.TestCase):
         )
         self.assertNotEqual(before.unreadable, after.unreadable)
         self.assertNotEqual(before.gate_misses, after.gate_misses)
+
+
+class ReleasedGateTest(unittest.TestCase):
+    """`released` / `attestation` / `unreleased` —— 消灭 known-gaps #13 那类静默失效的守卫。"""
+
+    def _ctx(self):
+        return isolation.ResolveContext(
+            repo_root=Path("/fake/root"), home=Path("/fake/home"), env={"RDD_WORKFLOW_REPO": "/fake/rw"}
+        )
+
+    def _real_manifest(self):
+        from pathlib import Path as _P
+        return (_P(__file__).resolve().parents[2] / "harness" / "safety-core.manifest").read_text(
+            encoding="utf-8"
+        )
+
+    def test_baseline_by_default(self):
+        d = isolation.derive(FIXTURE_MANIFEST, self._ctx())
+        self.assertEqual(d.unreleased, ())          # fixture 只有一条 runtime 且它就是闸门项
+        self.assertTrue(d.unreadable)
+
+    def test_real_manifest_lists_unreleased_runtime(self):
+        """⚠ 真清单有 6 条 runtime，基线只放行 arms ⇒ 其余 5 条必须在 unreleased（不得静默）。"""
+        d = isolation.derive(self._real_manifest(), self._ctx())
+        self.assertEqual(
+            sorted(d.unreleased),
+            sorted([
+                "~/.local/share/rddf-harness/snapshots/**",
+                "~/.local/share/rddf-harness/traces/**",
+                "~/.local/share/rddf-harness/runs/**",
+                "~/.local/share/rddf-harness/proposals/**",
+                "~/.local/share/rddf-harness/datasets/**",
+            ]),
+        )
+
+    def test_attestation_all_true_releases_all_runtime(self):
+        d = isolation.derive(
+            self._real_manifest(),
+            self._ctx(),
+            attestation={"home_isolated": True, "uid_switchable": True, "arms_unreadable_by_solver": True},
+        )
+        self.assertEqual(d.unreleased, ())
+        self.assertEqual(len(d.unreadable), 7)       # 6 条 runtime + path-config（只不可读）
+        self.assertEqual(len(d.not_writable), 6)
+
+    def test_partial_attestation_keeps_baseline(self):
+        d = isolation.derive(
+            self._real_manifest(),
+            self._ctx(),
+            attestation={"home_isolated": True, "uid_switchable": False, "arms_unreadable_by_solver": True},
+        )
+        self.assertEqual(len(d.unreleased), 5)       # 仍只放行基线两条
+
+    def test_missing_attestation_keeps_baseline(self):
+        d = isolation.derive(self._real_manifest(), self._ctx(), attestation=None)
+        self.assertEqual(len(d.unreleased), 5)
+
+    def test_no_runtime_glob_is_silent(self):
+        """每个 `runtime:` glob 必须出现在「已放行」或 `unreleased` 之一 —— 不存在第三种去向。"""
+        from harness.eval.safety_core import parse_manifest
+        text = self._real_manifest()
+        d = isolation.derive(text, self._ctx())
+        runtime_globs = {e.glob for e in parse_manifest(text) if e.scope == "runtime"}
+        # ⚠ 形态必须对齐：unreadable/not_writable 是**解析后**的绝对路径，unreleased 是 **glob** 形态。
+        # 本条只用 glob 形态对账：放行集 = runtime_globs - unreleased。
+        released = runtime_globs - set(d.unreleased)
+        self.assertEqual(len(released), 1)
+        self.assertIn(isolation.GATE_UNREADABLE_AND_NOT_WRITABLE, released)
+        self.assertEqual(len(d.unreleased), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

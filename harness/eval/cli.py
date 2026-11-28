@@ -21,7 +21,9 @@ from pathlib import Path
 
 from . import arms_index as arms_index_mod
 from . import audit as audit_mod
+from . import feasibility as feasibility_mod
 from . import isolation as isolation_mod
+from . import trial_runner as trial_runner_mod
 from . import masking as masking_mod
 from . import path_config as path_config_mod
 from . import report as report_mod
@@ -189,6 +191,36 @@ def _cmd_dual_path_report(args: argparse.Namespace) -> int:
     return 0
 
 
+
+def _cmd_trial_run(args: argparse.Namespace) -> int:
+    """跑一个 trial（stub solver，**不烧模型预算**）。"""
+    result = trial_runner_mod.run_trial(
+        arm=args.arm,
+        solver=args.solver,
+        state_root=Path(args.state_root) if args.state_root else None,
+        solver_uid=args.solver_uid if args.solver_uid else None,
+    )
+    print(f"臂: {result.arm} | solver exit={result.solver_exit} | uid_switched={result.uid_switched}")
+    print(f"探针: effective={result.probe_effective} vacuous={len(result.probe_vacuous)}")
+    for problem in result.problems:
+        print(f"✗ {problem}")
+    return 0 if result.ok else 1
+
+
+def _cmd_isolation_feasibility(args: argparse.Namespace) -> int:
+    """可行性验证（memo 硬门 (i) 的证据产出）。⚠ 需 sudo，受 RDDF_HARNESS_ALLOW_SUID=1 保护。"""
+    if os.environ.get("RDDF_HARNESS_ALLOW_SUID") != "1":
+        print("✗ 需显式开关 RDDF_HARNESS_ALLOW_SUID=1（会以独立 uid 起子进程）", file=sys.stderr)
+        return 2
+    attestation = feasibility_mod.run_feasibility(solver_uid=args.solver_uid)
+    state_dir = Path(args.state_dir)
+    path = feasibility_mod.write_attestation(attestation, state_dir)
+    for key in feasibility_mod.REQUIRED_KEYS:
+        print(f"  {key}: {attestation[key]}")
+    print(f"✓ attestation: {path}")
+    return 0 if feasibility_mod.gate_open(attestation) else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="harness.eval.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -228,6 +260,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--budget-usd", default="0.0")
     p.add_argument("--cost-usd-actual", default="0.0")
     p.set_defaults(func=_cmd_eval_manifest)
+
+    p = sub.add_parser("trial-run", help="跑一个 trial（stub solver，不烧预算）")
+    p.add_argument("--arm", required=True, choices=["W0", "W1", "W2"])
+    p.add_argument("--solver", default="", help="stub solver（**.py**；无默认值 —— 缺省即 exit 2）")
+    p.add_argument("--state-root", default="", help="状态根（默认 tempfile.mkdtemp()）")
+    p.add_argument("--solver-uid", type=int, default=0, help="独立 uid（需 RDDF_HARNESS_ALLOW_SUID=1）")
+    p.set_defaults(func=_cmd_trial_run)
+
+    p = sub.add_parser("isolation-feasibility", help="隔离机制可行性验证（需 sudo）")
+    p.add_argument("--solver-uid", type=int, default=65534)
+    p.add_argument("--state-dir", default=".rddf/state")
+    p.set_defaults(func=_cmd_isolation_feasibility)
 
     p = sub.add_parser("dual-path-report", help="双路径对照报告（ADR-0008）")
     p.add_argument("--fixture", action="append", required=True, help="输入 fixture（可重复）")

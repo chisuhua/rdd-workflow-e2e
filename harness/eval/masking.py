@@ -133,7 +133,11 @@ def _check_paths(env: Environment, report: Report, expected: Expected) -> None:
         report.violations.append("有效断言集为空（全部 vacuous）—— 不得判绿")
 
 
-def probe(env: Environment, *, arm: str, expected: Expected) -> Report:
+def probe(env: Environment, *, arm: str, expected: Expected | None = None) -> Report:
+    """⚠ `expected=None` ⇒ **跳过路径断言**（只做遮蔽对象 / 臂方向断言）。
+
+    用于 trial 侧：trial 的 `arms/` 在 tmpdir，与 `derive()` 的派生集无关；
+    空 `Expected()` 仍按第 4 段的「空集判红」处理（只有显式 `None` 才跳过）。"""
     report = Report(arm=arm)
     rdd_present = bool(_rdd_skills(env))
     if arm in DISABLED_ARMS:
@@ -168,5 +172,6 @@ def probe(env: Environment, *, arm: str, expected: Expected) -> Report:
             report.violations.append("启用臂的 PATH 上没有 rddf")
         if env.env_injected is not True:
             report.violations.append("启用臂未注入 PYTHONPATH / RDD_WORKFLOW_REPO")
-    _check_paths(env, report, expected)
+    if expected is not None:
+        _check_paths(env, report, expected)
     return report

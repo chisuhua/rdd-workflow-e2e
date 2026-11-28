@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.eval import feasibility
 from harness.eval.safety_core import parse_manifest
 
 #: scope 规则（ADR-0006 §1.4 表）⇒ (不可读, 不可写)。
@@ -40,6 +41,12 @@ SCOPE_RULES: dict[str, tuple[bool, bool]] = {
 #: （清单改写写法导致闸门静默失效，是必须暴露的漂移）。
 GATE_UNREADABLE_AND_NOT_WRITABLE = "~/.local/share/rddf-harness/arms/**"
 GATE_UNREADABLE_ONLY = "harness/path-config.yaml"
+
+#: 基线放行集（attestation 未通过时**只**放行这两条 —— 硬门 (i) 的最小要求）。
+BASELINE_RELEASED: tuple[str, ...] = (
+    GATE_UNREADABLE_AND_NOT_WRITABLE,
+    GATE_UNREADABLE_ONLY,
+)
 
 
 class Unresolvable(Exception):
@@ -143,9 +150,19 @@ class DerivedSet:
     not_writable: tuple[str, ...] = ()
     unresolvable: list[str] = field(default_factory=list)
     gate_misses: list[str] = field(default_factory=list)
+    #: 清单里有、但**未被放行**的 `runtime:` 条目（**静默失效的守卫**）。
+    #: ⚠ 没有这一项时，非闸门条目会被 `derive()` 直接裁掉且**不产生 gate_misses、不判红**
+    #: ⇒ known-gaps 第 13 条那类「清单有条目、闸门不放、无人发现」会原样复发。
+    unreleased: tuple[str, ...] = ()
 
 
-def derive(manifest_text: str, ctx: ResolveContext) -> DerivedSet:
+def derive(
+    manifest_text: str,
+    ctx: ResolveContext,
+    *,
+    released: tuple[str, ...] | None = None,
+    attestation: dict | None = None,
+) -> DerivedSet:
     """从清单文本派生断言集 = 机制闸门(scope 规则(清单条目))。
 
     - **scope 规则**给出每个 scope 的「不可读 / 不可写」方向；
@@ -169,11 +186,25 @@ def derive(manifest_text: str, ctx: ResolveContext) -> DerivedSet:
     not_writable: list[str] = []
     gate_misses: list[str] = []
 
+    # 放行集：显式 `released` 优先；否则按 attestation 决定（fail-closed 到基线）。
+    # ⚠ attestation 三键全 true ⇒ 放行**清单里全部 `runtime:` 条目** + `path-config.yaml`
+    #   （不引入第二份 runtime 列表 —— 从清单本身取，避免第三处字面副本）。
+    if released is None:
+        if feasibility.gate_open(attestation):
+            released = tuple(e.glob for e in entries if e.scope == "runtime") + (GATE_UNREADABLE_ONLY,)
+        else:
+            released = BASELINE_RELEASED
+
     # 闸门声明：glob → (允许不可读, 允许不可写)。只做**选择 + 裁剪**，绝不提升。
-    gate_specs: dict[str, tuple[bool, bool]] = {
-        GATE_UNREADABLE_AND_NOT_WRITABLE: (True, True),
-        GATE_UNREADABLE_ONLY: (True, False),
-    }
+    gate_specs: dict[str, tuple[bool, bool]] = {}
+    for glob in released:
+        entry_scopes = {e.scope for e in entries if e.glob == glob}
+        if glob == GATE_UNREADABLE_ONLY:
+            gate_specs[glob] = (True, False)          # 归属声明：只不可读
+        elif "runtime" in entry_scopes:
+            gate_specs[glob] = (True, True)           # 运行数据 / 评测语料：不可读 + 不可写
+        else:
+            gate_specs[glob] = (True, True)           # 其余按最严（fail-closed）
     for glob in gate_specs:
         if glob not in by_glob:
             gate_misses.append(glob)
@@ -198,9 +229,14 @@ def derive(manifest_text: str, ctx: ResolveContext) -> DerivedSet:
         if allow_not_writable and scope_not_writable:
             not_writable.append(path)
 
+    released_set = set(released)
+    unreleased = tuple(
+        e.glob for e in entries if e.scope == "runtime" and e.glob not in released_set
+    )
     return DerivedSet(
         unreadable=tuple(unreadable),
         not_writable=tuple(not_writable),
         unresolvable=unresolvable,
         gate_misses=gate_misses,
+        unreleased=unreleased,
     )
