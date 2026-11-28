@@ -1,0 +1,8 @@
+## Tasks
+
+- [x] ### Task 1: 可行性验证 + attestation
+- [x] ### Task 2: trial runner（stub solver，不烧预算）
+- [x] ### Task 3: 真实可达性采集器
+- [x] ### Task 4: 每 trial 前 preflight
+- [x] ### Task 5: 闸门放行 + `unreleased` 守卫
+- [x] ### Task 6: 硬门 (iii) 机读核验 + 文档同步
