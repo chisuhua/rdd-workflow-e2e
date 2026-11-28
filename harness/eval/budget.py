@@ -1,0 +1,76 @@
+"""预算熔断（**三件套**，不是单一美元上限）与 trial 失败分类。
+
+⚠ 为什么不是单一美元上限：**成本在 trial 结束后才可读**（且实测是**异步**更新的 ——
+session 行先写 `cost=0`，随后才被填充）⇒ 美元上限只能是**事后检测器**，不是刹车。
+
+| 件 | 作用 |
+|---|---|
+| **前置闸门** | 启动下一 trial 前查「累计已花 + 下一 trial 的预留」≥ 总上限 ⇒ 不启动 + `partial` |
+| **墙钟** | trial 的 subprocess timeout（600–900s）。实测一次真实委托 >600s 不自愈 |
+| **后置判定** | trial 结束后：超 per-trial 上限 ⇒ `budget_exceeded` + `partial` |
+
+⚠ 单 trial 的**真实止损靠墙钟与 `--auto`**，不是靠美元上限。
+"""
+
+from __future__ import annotations
+
+#: 失败分类（四类；`solver_timeout` 是新增的）。
+FAILURE_KINDS = frozenset({
+    "solver_error",       # 非零退出 / 无法解析
+    "solver_timeout",     # 墙钟超时
+    "budget_exceeded",    # 超预算
+    "isolation_violation",  # 隔离断言失败（preflight / 探针）
+})
+
+#: trial 的墙钟上限（秒）。600–900s 区间；取 900 给 model-fallback 的冷却留余量。
+DEFAULT_TIMEOUT_SECONDS = 900
+
+
+def may_start(*, spent: float, cap: float, reserve: float = 0.0) -> bool:
+    """前置闸门：累计已花 + 下一 trial 的预留 ≥ 总上限 ⇒ 不启动。"""
+    return (spent + reserve) < cap
+
+
+def after_trial(*, spent: float, per_cap: float, trial_cost: float | None) -> dict:
+    """后置判定。返回 `{partial, reason}`。
+
+    ⚠ `trial_cost is None` ⇒ 成本**不可读**（不得当 0）：标 `cost_unavailable`，
+    但**不**据此判 partial（否则读不到成本就全废）——由调用方决定是否走备选口径。
+    """
+    if trial_cost is None:
+        return {"partial": False, "reason": "cost_unavailable"}
+    if trial_cost > per_cap:
+        return {"partial": True, "reason": f"per-trial 超限: {trial_cost:.6f} > {per_cap:.6f}"}
+    if spent > per_cap * 3:   # 累计异常的兜底（防单 trial 静默重试）
+        return {"partial": True, "reason": f"累计异常: {spent:.6f}"}
+    return {"partial": False, "reason": ""}
+
+
+def classify(*, returncode: int | None = None, timeout: bool = False,
+             preflight_failed: bool = False, over_budget: bool = False) -> str:
+    """失败分类（优先级从硬到软）。"""
+    if timeout:
+        return "solver_timeout"
+    if preflight_failed:
+        return "isolation_violation"
+    if over_budget:
+        return "budget_exceeded"
+    return "solver_error"
+
+
+def read_cost_polling(read_once, *, attempts: int = 10, delay: float = 3.0,
+                      sleep=None) -> float | None:
+    """轮询读成本（⚠ 实测 cost 异步更新：session 行先 0、后填充）。
+
+    `read_once()` 返回当前累计 cost（`None` / `0` 都可能是「还没更新」）。
+    ⇒ 轮询直到拿到 **> 0** 的值，或次数用尽 ⇒ `None`（**不猜 0**）。
+    """
+    import time as _time
+
+    wait = sleep or _time.sleep
+    for _ in range(attempts):
+        value = read_once()
+        if value:
+            return float(value)
+        wait(delay)
+    return None
