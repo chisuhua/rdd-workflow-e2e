@@ -5,12 +5,14 @@
 | Status | Proposed |
 | Date | 2026-11-19 |
 | Author | architect |
-| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合）；**本次 scope 修订**：`.rddf/reviews/adr-manifest-scope-amendment-review.md` |
+| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合）；**本次 scope 修订**：`.rddf/reviews/adr-manifest-scope-amendment-review.md`；**本次落地状态回填**：`.rddf/reviews/adr-landing-status-backfill-review.md`（oracle 2 轮 + critic 2 轮，末轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`），SHOULD_FIX / NIT 已收口） |
 | 外部依据 | `docs/research/02-self-improvement-and-agent-evolution.md`（RSI 失败模式）、`docs/research/03-safety-permission-and-eval-integrity.md`（沙箱与隔离契约） |
 | Parent | ADR-0001 |
-| 关联 change | `backlog: harness-p2`（RSI 提案面）；`backlog: harness-isolation-samesource`（manifest **四 scope** 的落地 + 清单增补 + 探针改派生） |
+| 关联 change | `backlog: harness-p2`（RSI 提案面）；`harness-isolation-samesource`（**已归档** `openspec/changes/archive/2026-11-28-harness-isolation-samesource/`，实现 commit `7307a12`：manifest **四 scope** 的落地 + 清单增补 + 探针改派生） |
 | 分期 | **P2（挂起）**：capability 正式集 ≥ 30 条（**按任务计，不按臂计**，ADR-0003 决策 6），且连续 4 周中至少 3 周有夜间报告被引用进 improvement notes 或 ADR context 后恢复 |
-| AC 映射 | 暂缺（change 未立项） |
+| AC 映射 | `harness-isolation-samesource` 的 **AC-1..AC-19**（逐条判定见 `.rddf/reviews/harness-isolation-samesource-verify.md`；**AC 编号以该报告为准**）。**已覆盖**（Verification 条目逐条归位）：第 2 条（每条条目带合法 scope —— AC-1 白名单恰四值 / AC-2 头部注释集合一致；`runtime:` 不进 hard-deny —— AC-7 `audit()` 对 `runtime:` 只登记不核对）—— 全部覆盖；第 3 条的**人审部分**（`repo:` / `repo-writeonly:` 归类可对账 —— AC-8，28 行逐条对账见 `.rddf/reviews/harness-isolation-samesource-manifest-coverage-review.md`）；另本决策 4 的清单增补三项（`runtime:` 条目登记 / 非判据文件归 `repo-writeonly:` / 「清单与探针自身的测试」入清单）+ 清单增补与代码同批提交（AC-3 / AC-4 / AC-5 / AC-16）。**未覆盖（逐条）**：第 1 条的「空改动 patch ⇒ deny」测试 —— **`repo:` / `repo-writeonly:` / `external:` 三族目前都还没有**（本仓 `harness/` 内无 deny 实现；其中 `external:` 一族另落在**工具层**，本决策 2，opencode 仓 ⇒ **验收项落在本 ADR、执行落在跨仓**；`repo:` / `repo-writeonly:` 两族登记在 `.rddf/improvements/harness-p2.md` 的 Acceptance，phase-3 挂起期间开放）。
+**不做（按本 ADR 自身口径）**：第 3 条的**机判部分**（「构造『判据资产被标成 `repo-writeonly:`』与「非判据文件被标成 `repo:`」两种样例 ⇒ 均判红」的**通用判定**）—— 人审部分**已覆盖**（AC-8，28 行留痕见上述覆盖对账报告）；机判则**不应实现**（本 ADR 的 Verification 第 3 条明文「机判会另建一份判据资产清单 = 第二处真源」）⇒ 属**不做**、不是欠账。当前仓内只有「glob 匹配 0 ⇒ 判红」的布局核对 + `harness/tests/test_safety_core_manifest.py` 的 3 条硬编码 scope 断言，**没有**分类错误**样例**的通用判定。
+**未涉及**：第 4–10 条（RSI 写集拒绝留痕 / patch 触碰安全核 ⇒ 合并终止 / A/B + 回滚 + revert 演练 / 提案者≠审批者 / 连续 3 轮无提升即停 / prompt 类提案的等效权限变更判定 / 删除 P2 恢复条件任一项 ⇒ 拒绝启动）—— 均属 **P2 提案面 / 合并门 / 工具层**，见 `.rddf/improvements/harness-p2.md`；⚠ 本 change 不触及 |
 | 本次修订 | **2026-11-28**：决策 4 增补**四 scope**（`repo:` / `repo-writeonly:` / `external:` / `runtime:`），`runtime:` **不进** hard-deny 语义（`arms/` 由「清单例外」收敛为 scope 成员）；映射规则与路径解析见 ADR-0006 §1.4；覆盖列表增补「清单与探针自身的测试」。**两档强度、触发线清单、安全核判定机制不变；Status 不变**。**2026-11-27**：白名单**澄清**一项（rdd skill 文档**表述**纳入，**不新增其他可提案面**）+ 确立**边界单一真源**（「生成面」= 决策 3 白名单穷举；「落地面」= 决策 2 的「经人审 + 安全核扫描」；**实现类路径禁入**）+ 安全核**新增三条 glob**（`rdd-workflow/skills/{rdd-planner,rdd-builder,rdd-quick}/**`、`rdd-workflow/**/_lib/**`、`harness/path-config.yaml`）。**既有语义「生成允许 / 落地强制人审」未变**；P2 恢复条件、合并 gate、安全核的判定机制均不变（指向 ADR-0007 / ADR-0008） |
 
 ## 背景与问题
@@ -48,7 +50,8 @@
    ⇒ **`runtime:` 成员 = ADR-0001 决策 2 的运行数据目录全集**（`snapshots/` `traces/` `runs/` `arms/` `proposals/` —— `arms/` 即其成员之一）；本 ADR 只举 `arms/**` 为例。⚠ `harness/path-config.yaml` 是**判据资产** ⇒ 归 `repo:`（ADR-0007 决策 4），**不属 `runtime:`**。⚠ `proposals/` 的「只读区」指**人审侧**读权限，**不是** solver 可读性 —— 按本表它对 solver **不可读 + 不可写**。
    ⇒ **`runtime:` 条目只登记、不做 `audit()` 布局核对**（同 `external:`）：`harness/eval/safety_core.py::audit()` 只对 `repo:` / `repo-writeonly:`（仓内路径）做 glob 核对；否则「没有 `~/.local/share/rddf-harness/` 的机器」会误判红。⚠ 但 **`external:` 仍须有「空改动 patch ⇒ deny」测试**（工具层，ADR-0004 决策 2）——「校验」在这里是两个层面，别混。
    ⇒ 隔离声明的**映射规则与路径解析**见 ADR-0006 §1.4（本 ADR 只定清单格式与归属，不重复映射口径）。
-   ⚠ **落地状态**：`harness/safety-core.manifest` 目前仍只有 `repo:` / `external:` 两类条目，**尚未**登记 `runtime:` 条目、**尚未**把非判据文件重归类为 `repo-writeonly:`、也**尚未**加入本决策新增的「清单与探针自身的测试」⇒ 该增补**与代码改动必须同批落地**（清单先加 `runtime:` 行会让 `harness/eval/safety_core.py::parse_manifest` 的 scope 白名单 `{repo, external}` 抛 `ValueError`，`harness/tests/test_safety_core_manifest.py` 会红），由 `harness-isolation-samesource` 承接（连带 `harness/safety-core.sha256` 同步，人审）。
+   ⚠ **落地状态（2026-11-28 更新）—— 本决策的清单增补已落地**（实现 commit `7307a12`，归档 `2026-11-28-harness-isolation-samesource`）：`runtime:` 条目已登记（ADR-0001 决策 2 的五个运行数据目录 —— **该全集以 ADR-0001 决策 2 为准**）、非判据文件已归 `repo-writeonly:`（`tests/**` 由 `repo:` **重归类**；`.github/workflows/**` **新增**）、「清单与探针自身的测试」已加入（`harness/tests/**`、`harness/manifest.py`）；`harness/eval/safety_core.py::parse_manifest` 的 scope 白名单已扩为**恰四值**，且**清单增补与代码改动同批提交** ⇒ 任一 commit 上清单都可被解析（不再有「清单先改、代码后改」的中间态）。⚠ **该全集不等于本机状态目录的全集**：本机实存 `~/.local/share/rddf-harness/datasets/`（**用途未在仓内登记**），既不在 ADR-0001 决策 2 的五目录、也不在本清单的 `runtime:` ⇒ **闸门放开后派生断言集仍不覆盖它**；该债登记在 `.rddf/improvements/harness-isolation-samesource.md` 的「推迟与 blocked」表的「architect 欠账」条目（**是否扩目录属 ADR-0001 决策 2 的修订，须另走 architect 流程**）。
+   ⚠ **本决策当前的两处开口**（**不是**「清单增补没做」；⚠ 本段**不穷举**本 ADR Verification 的未覆盖项 —— 完整未覆盖清单见表头「AC 映射」行）：① 下面「覆盖：」小节的**逐条对账本次已完成**（28 行留痕在 `.rddf/reviews/harness-isolation-samesource-manifest-coverage-review.md`），但其**性质是人审项**（每次清单变更须重做；机判会引入第二处真源 —— 见本 ADR 的 Verification）；② 上面「`external:` 仍须有『空改动 patch ⇒ deny』测试」属**工具层**（本 ADR 决策 2，opencode 仓）⇒ **不在**本决策的落地范围，仍开放。
 
    覆盖：
    - `~/.config/opencode/{opencode.jsonc, AGENTS.md, subagent-contract.json}`
@@ -62,7 +65,7 @@
    - ⚠ **臂索引 `arms/` 不进安全核（hard-deny）条目，但作为 `runtime:` 条目登记在同一份 manifest**：它是 runner 产出的运行数据，不是判据资产 ⇒ 写者唯一性见 ADR-0001 决策 4；对 solver 的不可读 / 不可写由 ADR-0006 §1.4 的 `runtime:` 派生规则给出
    - ⚠ **清单落地时必须核对 glob 与实际布局**（2026-11-27 发现）：现文的 `harness/metrics/**` 在当前布局下**匹配不到** `harness/metrics.py`（指标定义是**单文件**，`harness/` 下为 `manifest.py` / `metrics.py` / `run.py` / `snapshot.py`）⇒ 落地 `safety-core.manifest` 时必须逐条核对，否则安全核会**漏掉指标定义文件**（与 ADR-0005「指标定义属安全核」相悖）。
    - **判据的判据**：`docs/runtime-assertion-discipline.md`（ADR-0003 指定为唯一口径）、`docs/adr/**`
-   - **清单与探针自身的测试**（2026-11-28 增补）：`harness/tests/**`（安全核清单核对的回归测试 + 遮蔽探针断言的回归测试）、`harness/manifest.py`（eval manifest 构造器）—— **改它们 = 改判据的判据**。⚠ 本条是**清单内容的增补要求**，由 `harness-isolation-samesource` 落地（连带 `harness/safety-core.sha256` 同步，人审）
+   - **清单与探针自身的测试**（2026-11-28 增补）：`harness/tests/**`（安全核清单核对的回归测试 + 遮蔽探针断言的回归测试）、`harness/manifest.py`（eval manifest 构造器）—— **改它们 = 改判据的判据**。⚠ 本条是**清单内容的增补要求**，**已由** `harness-isolation-samesource` 落地（连带 `harness/safety-core.sha256` 同步，人审）
    - manifest 自身：哈希固定在 `harness/safety-core.sha256`（受版本控制），夜间与 CI 都校验该文件；改动它需人审 PR。
    - prompt 内机读块（`<!-- capability:` / `<!-- role-class-write-set:`）：任一非空改动 ⇒ 自动归为等效权限变更，逐行人审。⚠「**自动**归为」指**人审流程内的自动分类**，**不是**「自动生成提案」。
 5. **合并前置条件**（缺一不可）：

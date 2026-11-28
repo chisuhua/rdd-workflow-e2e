@@ -153,8 +153,8 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 > 不主动遮蔽 + 不可写）/ `runtime:`（运行数据与隔离路径：不可读 + 不可写；如 `arms/` `snapshots/`
 > `traces/` `runs/` `proposals/`）。⚠ **臂索引 `arms/` 进清单，但归 `runtime:` 而非 `repo:`** ——
 > 它是 runner 产出的**运行数据**（写者唯一性见 ADR-0001 决策 4，对 solver 不可读见 ADR-0006 §1），
-> 不是本仓资产。⇒ 探针的断言集**从清单派生**（`harness/eval/isolation.py`），代码里不再有第二处定义；
-> 当前受**机制前置闸门**限制，断言集**恰为** `arms/**`（不可读且不可写）+ `path-config.yaml`（只不可读）两条。
+> 不是本仓资产。⇒ 探针的断言集**从清单派生**（`harness/eval/isolation.py`），**路径全集**只在 manifest 一处 —— 闸门只声明「哪两条已放行」，不是第二处全集；
+> 当前受**机制前置闸门**限制，派生断言集**恰为** `arms/**`（不可读且不可写）+ `path-config.yaml`（只不可读）两条 —— 即**不可读 2 条 + 不可写 1 条**。
 
 **enforcement**：RSI 进程的写集在工具权限层限制为 `proposals/`；安全核扫描失败即拒绝合并并留痕，不依赖提案者自觉。
 
@@ -182,6 +182,7 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 | **CI 不跑 python 单测**（2026-11-27 实测） | `.github/workflows/test.yml` 只跑 `bats tests/integration/ tests/_lib/` ⇒ `harness/tests/` 的单测（含 change-1 的 78 项）**只在本地验证** ⇒ 「本 change 不跑真模型」的 AST 守卫、改口径未升 `metrics_version` ⇒ CI 红 等门在 CI 里**落不了地** | 处置：① 在验收报告里显式标注「取证方式 = 本地实跑」；② CI 增加一步 `python3 -m unittest discover -s harness/tests -t .`（⚠ `.github/workflows/**` 在安全核内 ⇒ 改动须人审 + 安全核扫描） |
 | ~~**隔离路径清单与安全核清单两处定义**~~（2026-11-27 实测 → **2026-11-28 已处置**） | ADR-0006 决策 1.4 要求二者**同源**（不允许两处定义）；原状：安全核清单在 `harness/safety-core.manifest`，隔离路径清单在 `harness/eval/masking.py` 的常量 ⇒ 两份会漂移 | **已处置**：`harness-isolation-samesource` 把清单扩为四 scope 并**删除** `masking.py` 的 `REQUIRED_UNREADABLE` / `REQUIRED_NOT_WRITABLE` ⇒ 断言集改由 `harness/eval/isolation.py` **从清单派生**（scope 规则 × 机制前置闸门）。⚠ 派生关系由单测保证（手写字面期望 + 传播性 + 闸门恰为 2 条 + 空集判红），非「diff 为空可机判」 |
 | ~~**ADR-0007 与 ADR-0008 的结论字段取值域字面不一致**~~（2026-11-27 实测 / **同日已修**） | ADR-0007 写 `{归属声明修订, …}`、ADR-0008 曾写 `{阶段归属修订, …}` ⇒ 报告生成器必须二选一 | **已修**：统一到 **ADR-0007 的词表**（`归属声明修订` 命名的是**被改动的工件** `harness/path-config.yaml` ⇒ 与 ADR-0007 决策 3 第二行的四元组回滚集一一对应）；ADR-0008 决策 8 与 Verification 已同步，`阶段归属修订` 不再使用 |
+| **路径可达性采集器未实现**（2026-11-28 实测） | `masking` CLI 的 `path_states` 只能由**外部**提供 ⇒ 探针从未在真实环境上取到过事实（至今只在**手写 `path_states`** 的单测与绿样例上跑过）；ADR-0006 §1.4 的**声明侧**已落地，**观测输入端**（solver 进程侧 open 尝试的路径可达性探针）与**机制端**（轻量档机制对仓内判据路径的作用范围扩展）未落地 | 处置：采集器与作用范围扩展均归 `harness-dual-path-run` 硬门 (i)；本仓只冻结**观测契约**（env JSON 的 `path_states` = 绝对路径 → {exists, readable, writable}）。⚠ 机制端未落地 ⇒ 派生断言集仍只含**不可读 2 条 + 不可写 1 条**（`arms/**` 不可读且不可写、`path-config.yaml` 只不可读），其余 `repo:` 条目**不按红处理** |
 
 ## 9. 术语对照与外部依据
 

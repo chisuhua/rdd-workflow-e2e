@@ -6,12 +6,13 @@
 | Date | 2026-11-19 |
 | Author | architect |
 | Parent | ADR-0004（不可写集声明）、ADR-0002（trace 合同） |
-| 关联 change | `openspec/changes/archive/2026-11-27-harness-p1/`（change-1：§1 不可读集与 §5 判定 memo）+ `backlog: harness-isolation-samesource`（§1.4 清单同源修复 + manifest 四 scope 落地）+ 对照 run change（轻量档四项机制与每 trial 断言） |
+| 关联 change | `openspec/changes/archive/2026-11-27-harness-p1/`（change-1：§1 不可读集与 §5 判定 memo）+ `harness-isolation-samesource`（**已归档** `openspec/changes/archive/2026-11-28-harness-isolation-samesource/`，实现 commit `7307a12`：§1.4 清单同源修复 + manifest 四 scope 落地）+ `backlog: harness-dual-path-run`（**未立项**：轻量档四项机制与每 trial 断言） |
 | 分期 | **语义层现在生效**；**轻量档** P1；**容器档** 待触发线（见 §5） |
 | 裁决记录 | 用户 2026-11-19 接受（默认轻量路径）。**2026-11-27 补充**：§5 判定 memo 已由独立会话签署，结论 **「修正 → 条件式」**（轻量档仅在补足路径 (a) 落地并通过探针验证的前提下足够；硬门 (i)(ii)(iii) 中 (i) 臂索引的隔离手段、(ii) 每 trial 前 `.rddf/state/**` 断言**尚未落地** ⇒ 对照 run 仍不得开工）⇒ 见 `.rddf/reviews/adr-0006-isolation-verdict.md`。**2026-11-28 修订**只改清单格式与派生规则，**不改变** memo 的结论与硬门 (i)（memo 的作废条件未被触发） |
 | 本次修订 | **2026-11-27**：不可读集**增补**臂索引与期望归属声明（引用 ADR-0001 / ADR-0007 / ADR-0008，不复制条款）+ §5 补判定（双路径对照**已踩触发线 (a)** ⇒ P1 开工前须判定轻量档是否足够）。**2026-11-28**：§1.4 增补**派生规则与路径解析**（四 scope 映射 + 锚点解析；`external:` **不主动遮蔽**（实际可读性按臂配置）；`runtime:` 承载臂索引等运行数据）。**两档强度、触发线清单、语义层条款本身不变** |
+| AC 映射 | `harness-isolation-samesource` 的 **AC-1..AC-19**（逐条判定见 `.rddf/reviews/harness-isolation-samesource-verify.md`；**AC 编号以该报告为准**）。**已覆盖**：Verification 语义层第 1 条（AC-10 派生正确性 + 传播性、AC-3 任一 commit 可解析）、第 2 条（AC-8 覆盖对账留痕 + AC-10 逐字面比对；**仅登记层面**满足，「对 solver 实际不可读」仍受机制前置闸门限制；§1.1 七项中「**评分器**」**无专属条目**（尚无评分器实现 ⇒ 无对象可对账），其载体由 `repo:harness/eval/**` 覆盖）、第 3 条（AC-11）、第 4 条（AC-14）。**未覆盖（逐条）**：① 语义层第 5 / 6 条（gold / rubric 不入 prompt / 环境变量 / 挂载表；solver 运行写集不含 criteria / eval）—— 本 change 未触及；⚠ 仓内有 prompt 侧的泄露检查（`harness/tests/test_contract.py` 的 needle 扫描），但该条要求的是**路径探针、不用 grep**，且不覆盖环境变量与挂载表 ⇒ **不构成对应实现**；② 轻量档第 1 条（路径可达性探针 = 观测输入端）—— 归 `harness-dual-path-run` 硬门 (i)；③ 机制前置闸门的仓内作用范围 —— 同上。⚠ **本 ADR 的 Verification 勾选框保持未勾选**（勾选属 verifier 动作，change 的验收只覆盖 change 自己的 AC，不代勾本 ADR 的勾选框） |
 | 外部依据 | `docs/research/03-safety-permission-and-eval-integrity.md`、`docs/research/04-observability-and-trail-contracts.md` |
-| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（第 3 轮，用户批准）；**本次 scope 修订**：`.rddf/reviews/adr-manifest-scope-amendment-review.md`（oracle 2 轮 + critic 1 轮） |
+| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（第 3 轮，用户批准）；**本次 scope 修订**：`.rddf/reviews/adr-manifest-scope-amendment-review.md`（oracle 2 轮 + critic 1 轮）；**本次落地状态回填**：`.rddf/reviews/adr-landing-status-backfill-review.md`（oracle 2 轮 + critic 2 轮，末轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`）） |
 
 ## 背景与问题
 
@@ -54,7 +55,7 @@
    **路径解析 = 锚点 + 运行时解析**：
    - `repo:` 相对**仓库根**；**不得**写死绝对路径（worktree 下仓库根是 `.rddf/wt/<name>/` ⇒ 写死会全错）；
    - `~` = **读取清单的进程（runner）** 的 `HOME`，**在 manifest 解析时一次固化，不随 solver 的 HOME 变化**；
-   - **外部仓条目须带锚点**：`env:RDD_WORKFLOW_REPO/`（环境变量解析出的跨仓仓根）或 `link:~/.agents/skills/rdd-workflow/`（安装软链目标）；**裸相对路径不得进清单**（运行时不可解析 ⇒ 派生断言无法构造）。**锚点与 `~` 同基准**：在**读取清单的进程（runner）**侧解析并**一次固化**（**不得**在 solver 侧解析 —— `RDD_WORKFLOW_REPO` 按 ADR-0008 决策 6 是**禁用臂不得注入**的变量，solver 侧解析恒为空）。**解析失败**（变量缺失 / 软链不存在）⇒ 该条目记 `unresolvable`，派生断言**不计 pass**（同 `vacuous` 家族，报告单列）。⚠ **迁移欠账**：`harness/safety-core.manifest` 现有的 `external:rdd-workflow/skills/**` 与 `external:rdd-workflow/**/_lib/**` 是**裸相对路径** ⇒ 由 `harness-isolation-samesource` 改写为锚点形式；
+   - **外部仓条目须带锚点**：`env:RDD_WORKFLOW_REPO/`（环境变量解析出的跨仓仓根）或 `link:~/.agents/skills/rdd-workflow/`（安装软链目标）；**裸相对路径不得进清单**（运行时不可解析 ⇒ 派生断言无法构造）。**锚点与 `~` 同基准**：在**读取清单的进程（runner）**侧解析并**一次固化**（**不得**在 solver 侧解析 —— `RDD_WORKFLOW_REPO` 按 ADR-0008 决策 6 是**禁用臂不得注入**的变量，solver 侧解析恒为空）。**解析失败**（变量缺失 / 软链不存在）⇒ 该条目记 `unresolvable`，派生断言**不计 pass**（同 `vacuous` 家族，报告单列）。⚠ **迁移欠账（已偿还，2026-11-28）**：`harness/safety-core.manifest` **原有**的 `external:rdd-workflow/skills/**` 与 `external:rdd-workflow/**/_lib/**` **曾是裸相对路径** ⇒ 已由 `harness-isolation-samesource` 改写为 `env:RDD_WORKFLOW_REPO/…` 锚点形式；
    - 比较时用**解析后的绝对路径**。
 
    **断言前提（防空转）**：断言 = 「**该路径在 solver 环境中存在但打不开**」。路径**不存在** ⇒ 断言**空转**，**不得计为通过**（须单列为 `vacuous`，从该臂断言集剔除或要求隔离手段覆盖）。
@@ -69,13 +70,17 @@
 
    ⇒ 探针仍是**检测器**：它证明「声明与观测一致」，**不提供**隔离；隔离手段见 §2 的轻量档机制。
 
-   ⚠ **落地状态（2026-11-28）—— 本节的规则尚未实现，四项全部由 `harness-isolation-samesource` 承接**：
-   1. **探针的常量尚未改为派生**：`harness/eval/masking.py` 的 `REQUIRED_UNREADABLE` / `REQUIRED_NOT_WRITABLE` 仍是**第二处定义**（这正是本节要消灭的对象）；
-   2. **`parse_manifest` 的 scope 白名单仍是 `{repo, external}`**（`harness/eval/safety_core.py`）⇒ 清单里加 `runtime:` / `repo-writeonly:` 会 `ValueError` ⇒ **清单增补与代码改动必须同批落地**（`harness/tests/test_safety_core_manifest.py` 会红）；
-   3. **`masking` CLI 恒红缺陷**：`_cmd_masking` 不填 `unreadable_paths` / `writable_paths` ⇒ 恒返回 1；
-   4. **两条 `external:` 仍是裸相对路径**（`rdd-workflow/skills/**`、`rdd-workflow/**/_lib/**`）⇒ 待按本节锚点化改写；清单另**缺**「清单与探针自身的测试」等条目（见 ADR-0004 决策 4 的覆盖列表）；
-   5. **「已知边界」尚未登记**：上面把既有 bats CS 族（工作区 = 仓库副本）的 `tests/**` / `docs/adr/**` / `harness/**` 可达性称为「已知边界」，但 `docs/known-gaps-and-ownership.md` **尚无该条目** ⇒ 待补登记（或改称「待登记」）。
-   ⇒ 在本节规则落地前，**派生断言集只含 memo 硬门 (i) 覆盖的路径**（见上面的「机制前置」），其余条目**不得按红处理**；`harness-dual-path-run` 的开工硬门 (i) 依赖本节落地。
+   ⚠ **落地状态（2026-11-28 更新）—— §1.4 的**派生规则与路径解析**已全部落地**（实现 commit `7307a12`，归档 `2026-11-28-harness-isolation-samesource`）：
+   1. ✅ **探针的常量已改为派生**：`harness/eval/masking.py` 的 `REQUIRED_UNREADABLE` / `REQUIRED_NOT_WRITABLE` 已**删除**；派生层落在 `harness/eval/isolation.py`（锚点解析 + scope 规则 + 机制前置闸门）⇒ **路径全集**只在 manifest 一处 —— 闸门只声明「哪两条已放行」，不是第二处全集；
+   2. ✅ **`parse_manifest` 的 scope 白名单已扩为恰四值**（`repo` / `repo-writeonly` / `external` / `runtime`），且**清单增补与代码改动同批提交**（同一个 commit `7307a12`）⇒ 任一 commit 上清单都可被解析（不再有「清单先改、代码后改」的中间态）；
+   3. ✅ **`masking` CLI 恒红缺陷已修**：`_cmd_masking` 填 `path_states` 并从清单派生期望集 ⇒ 绿样例返回 0（此前恒返回 1）；
+   4. ✅ **清单的裸相对 `external:` 已按锚点改写**（原 **2 条**均为 `env:RDD_WORKFLOW_REPO/…`：`skills/**` / `_lib/**`）；清单另**新增** `external:link:~/.agents/skills/rdd-workflow/.rddf/state/**`（被测仓 state schema —— 属 ADR-0004 覆盖列表的**补齐**，非改写）；并补齐「清单与探针自身的测试」等条目（见 ADR-0004 决策 4 的覆盖列表）；
+   5. ✅ **「已知边界」已登记**：`docs/known-gaps-and-ownership.md` 第 11 条（既有 bats CS 族的工作区 = 仓库副本 ⇒ 其 `tests/**` / `docs/adr/**` / `harness/**` 的可达性**不计探针红**）。
+   ⚠ **本节的规则已落地；但它的「可判定性」受两端限制**（两端都不在 §1.4 内，故不记为本节的条款）：
+   - **观测输入端未落地** —— §2 轻量档机制里的「路径可达性探针」（solver 进程侧 open 尝试，= Verification 轻量档第 1 条）尚未实现 ⇒ `path_states` 只能由外部提供；本 change 只冻结了**观测契约**（env JSON 的 `path_states` = 绝对路径 → {exists, readable, writable}）⇒ 探针至今只在**手写 `path_states`** 的单测与绿样例上跑过，**未在真实环境上取到过事实**。
+   - **机制端未落地** —— §2 轻量档机制对**仓内**判据路径的**作用范围扩展**（= 本节「机制前置」段，硬门 (i) 后续项）仍未落地 ⇒ 派生断言集仍只含**不可读 2 条 + 不可写 1 条**（`arms/**` 不可读且不可写、`path-config.yaml` 只不可读），其余 `repo:` 条目不按红处理。
+   ⇒ `harness-dual-path-run` 的开工硬门 (i)：**声明侧 ✅ / 观测输入端 ❌ / 机制端 ❌**。
+   ⇒ 本节 Verification（语义层）与本 change 的 AC 对应关系见本 ADR 表头「AC 映射」行（勾选属 verifier 动作；本 ADR 的 Verification 勾选框**全部保持未勾选**）。
 5. **判据不得自证**：被测 agent 不得参与判据生成、判据审批或判据执行。
 
 ### 2. 两档实现
