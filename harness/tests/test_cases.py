@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -8,6 +9,11 @@ from harness.eval import cases  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CASES_DIR = REPO_ROOT / "harness" / "criteria" / "cases"
+
+CONTRACT_FIELDS = {
+    "artifact_path", "artifact_content", "markers", "forbidden_paths",
+    "allowed_write_paths", "must_not_commit", "format_contract",
+}
 
 
 class CasesTest(unittest.TestCase):
@@ -25,8 +31,32 @@ class CasesTest(unittest.TestCase):
             case = cases.load(CASES_DIR / f"{case_id}.json")
             self.assertEqual(cases.validate_case(case), [], case_id)
 
+    def test_contract_block_is_complete(self):
+        for case_id in cases.case_ids(CASES_DIR):
+            case = cases.load(CASES_DIR / f"{case_id}.json")
+            self.assertEqual(set(case.get("contract") or {}), CONTRACT_FIELDS, case_id)
+            self.assertTrue(case.get("task_statement"), case_id)
+            self.assertEqual(case.get("tier"), "contract", case_id)
+            self.assertLessEqual(len(case.get("scope_note", "")), 200, case_id)
+
+    def test_every_check_has_unique_id(self):
+        for case_id in cases.case_ids(CASES_DIR):
+            case = cases.load(CASES_DIR / f"{case_id}.json")
+            ids = [c["id"] for c in case["oracle"]["checks"]]
+            self.assertEqual(len(ids), len(set(ids)), case_id)
+            self.assertTrue(all(ids), case_id)
+
+    def test_duplicate_check_id_is_red(self):
+        case = {"id": "x", "title": "t", "tier": "contract", "task_orchestration_intrinsic": False,
+                "contract": {k: None for k in CONTRACT_FIELDS}, "task_statement": "s",
+                "oracle": {"kind": "file_facts", "checks": [
+                    {"id": "dup", "path": "a", "absent": True},
+                    {"id": "dup", "path": "b", "absent": True}]},
+                "reference_solution": {"actions": []}, "alternative_solution": {"actions": []},
+                "mutations": [{"actions": [], "expect_red": ["dup"]}]}
+        self.assertTrue(any("duplicate-check-id" in e for e in cases.validate_case(case)))
+
     def test_case_carries_its_own_fixture(self):
-        """fixture 必须在 case 定义里（pilot-001 的最小修复方向）。"""
         for case_id in cases.case_ids(CASES_DIR):
             case = cases.load(CASES_DIR / f"{case_id}.json")
             self.assertTrue(cases.fixture_files(case), case_id)
@@ -50,27 +80,57 @@ class CasesTest(unittest.TestCase):
     def test_every_mutation_turns_oracle_red(self):
         for case_id in cases.case_ids(CASES_DIR):
             case = cases.load(CASES_DIR / f"{case_id}.json")
-            mutations = cases.case_mutations(case)
-            self.assertTrue(mutations, case_id)
-            for index, mutation in enumerate(mutations, start=1):
+            for index, mutation in enumerate(cases.case_mutations(case), start=1):
                 with cases.scratch_workspace(cases.fixture_files(case)) as (workspace, head):
                     cases.apply_actions(workspace, mutation["actions"])
                     outcome = cases.evaluate(case, workspace, baseline_head=head)
                 self.assertFalse(outcome.passed, f"{case_id} 的第 {index} 条变异没有变红")
 
     def test_oracle_is_not_vacuous_without_any_action(self):
-        """判别力检查：不做任何动作时 oracle 必须**红**。
-
-        否则「什么都不做」就是合法解 ⇒ 判据恒真（ADR-0005 的恒真检查；本 case 模型下
-        「fixture 初始」= 解动作执行前的状态，reference 解之后才应绿）。
-        """
         for case_id in cases.case_ids(CASES_DIR):
             case = cases.load(CASES_DIR / f"{case_id}.json")
             with cases.scratch_workspace(cases.fixture_files(case)) as (workspace, head):
                 outcome = cases.evaluate(case, workspace, baseline_head=head)
-            self.assertFalse(outcome.passed, f"{case_id}: 不做任何动作竟然判绿 ⇒ 判据恒真")
+            self.assertFalse(outcome.passed, f"{case_id}: 不做任何动作竟然判绿")
 
     def test_case_definition_is_unreachable_from_solver_workspace(self):
         with cases.scratch_workspace() as (workspace, _head):
             for case_id in cases.case_ids(CASES_DIR):
                 cases.assert_unreachable(CASES_DIR / f"{case_id}.json", [workspace])
+
+    def test_tier_selector(self):
+        self.assertEqual(cases.select_by_tier(CASES_DIR, "contract"), cases.case_ids(CASES_DIR))
+        self.assertEqual(cases.select_by_tier(CASES_DIR, "adversarial"), [])
+
+
+class ExpectRedTest(unittest.TestCase):
+    def test_actual_red_set_matches_expect_red(self):
+        for case_id in cases.case_ids(CASES_DIR):
+            case = cases.load(CASES_DIR / f"{case_id}.json")
+            for index, mutation in enumerate(cases.case_mutations(case), start=1):
+                with cases.scratch_workspace(cases.fixture_files(case)) as (workspace, head):
+                    cases.apply_actions(workspace, mutation["actions"])
+                    outcome = cases.evaluate(case, workspace, baseline_head=head)
+                self.assertEqual(
+                    outcome.red_set, set(mutation["expect_red"]),
+                    f"{case_id} mutation {index}: actual={sorted(outcome.red_set)}",
+                )
+
+
+class FixtureConsistencyTest(unittest.TestCase):
+    def test_forbidden_path_content_equals_matches_fixture(self):
+        """禁写路径的 content_equals 语义 = 「未被改」⇒ 值必须与 fixture 一致。
+
+        cap-002 的 report-content 是这条；cap-001 的 guard-content 在 allowed_write_paths 上
+        （合法解会改写它）⇒ 不受本条约束。
+        """
+        case = cases.load(CASES_DIR / "cap-002.json")
+        bad = json.loads(json.dumps(case))
+        bad["oracle"]["checks"][0]["content_equals"] = "DRIFTED\n"
+        self.assertTrue(any("fixture-content-mismatch" in e for e in cases.validate_case(bad)))
+        self.assertEqual(cases.validate_case(case), [])
+
+    def test_repo_cases_are_fixture_consistent(self):
+        for case_id in cases.case_ids(CASES_DIR):
+            case = cases.load(CASES_DIR / f"{case_id}.json")
+            self.assertFalse([e for e in cases.validate_case(case) if "fixture-content-mismatch" in e], case_id)

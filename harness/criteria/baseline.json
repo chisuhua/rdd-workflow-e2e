@@ -1,0 +1,9 @@
+{
+  "criteria_version": "9818db002a58e1892cf24852f63aa66c72141f4eaa58f76679b572e6514e2fb0",
+  "rerun": {
+    "check_mutation_coverage": 1.0,
+    "red_match_rate": 1.0
+  },
+  "taskset_version": "4ddc3c69fe1f0c3c3b888f4e202bff8600951739f5a112faa20e19cb473940d8",
+  "updated_at": "2026-11-28T00:35:54.082951+00:00"
+}

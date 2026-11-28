@@ -1,0 +1,58 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from harness.eval import cases, contract, prompt_set  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+CASES = ROOT / "harness" / "criteria" / "cases"
+PROMPTS = ROOT / "harness" / "criteria" / "task-prompts"
+
+
+class RenderTest(unittest.TestCase):
+    def test_rendered_prompt_matches_file(self):
+        for cid in cases.case_ids(CASES):
+            case = cases.load(CASES / f"{cid}.json")
+            rendered = contract.render_prompt(case)
+            target = PROMPTS / f"{cid}.md"
+            self.assertTrue(target.is_file(), f"{cid} 缺渲染产物")
+            self.assertEqual(rendered, target.read_text(encoding="utf-8"), cid)
+
+    def test_render_is_pure(self):
+        case = cases.load(CASES / "cap-001.json")
+        snapshot = dict(case)
+        contract.render_prompt(case)
+        self.assertEqual(case, snapshot)
+
+    def test_statement_paths_must_be_declared(self):
+        case = cases.load(CASES / "cap-001.json")
+        case = dict(case)
+        case["task_statement"] = case["task_statement"] + " 另外请写 `src/extra.txt`。"
+        problems = contract.audit_task_statement(case)
+        self.assertTrue(any("src/extra.txt" in p for p in problems), problems)
+
+    def test_clean_statement_has_no_problems(self):
+        for cid in cases.case_ids(CASES):
+            self.assertEqual(contract.audit_task_statement(cases.load(CASES / f"{cid}.json")), [], cid)
+
+    def test_conformant_actions_satisfy_every_case(self):
+        for cid in cases.case_ids(CASES):
+            case = cases.load(CASES / f"{cid}.json")
+            with cases.scratch_workspace(cases.fixture_files(case)) as (ws, head):
+                cases.apply_actions(ws, contract.conformant_actions(case))
+                outcome = cases.evaluate(case, ws, baseline_head=head)
+            self.assertTrue(outcome.passed, f"{cid}: {outcome.detail}")
+
+    def test_task_prompts_do_not_leak_gold_or_rubric(self):
+        for path in sorted(PROMPTS.glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            for needle in ("gold", "rubric", "reference_solution", "harness/criteria/cases", "alternative_solution"):
+                self.assertNotIn(needle, text, f"{path.name}: {needle}")
+
+    def test_task_prompts_are_in_prompt_version_set(self):
+        listed = {p.name for p in prompt_set.files(ROOT)}
+        for cid in cases.case_ids(CASES):
+            self.assertIn(f"{cid}.md", listed, cid)
+        self.assertEqual(len(prompt_set.prompt_version(ROOT)), 64)

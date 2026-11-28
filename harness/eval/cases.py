@@ -1,13 +1,15 @@
 """case 定义（判据）的加载、oracle 求值与解动作执行。
 
 **边界**：本模块做的是 **oracle 层面的验证**（判据本身是否正确），不是跑 agent。
-- reference / alternative solution = 脚本化的动作序列，用来验证「正确解 ⇒ oracle 绿」；
-- mutation = 破坏受约束要素的动作序列，用来验证「判据会变红」（变红演练）。
+- reference / alternative solution = 脚本化的动作序列，验证「正确解 ⇒ oracle 绿」；
+- mutation = 破坏受约束要素的动作序列，验证「判据会变红」，并声明**期望红集**（`expect_red`）。
 
-真正的 solver 试跑属 change-2 / runner 层（本期不跑真模型）。
+真正的 solver 试跑属 runner 层（本期不跑真模型）。
 
-**fixture 收在 case 定义里**（pilot-001 审计的最小修复方向）：fixture 写在测试文件里会
-让「case 定义」与「验证它的环境」分家 —— fixture 漂移会连带假红。
+**fixture 收在 case 定义里**（pilot-001 审计的最小修复方向）。
+
+**契约**：`contract` 块是 prompt 绑定面的**唯一机器真源**（见 `harness/eval/contract.py`）；
+`scope_note` 只作人类导读，**不参与任何机判**。
 """
 
 from __future__ import annotations
@@ -23,6 +25,12 @@ from harness.criteria import oracle
 
 CASE_DIR = Path(__file__).resolve().parents[1] / "criteria" / "cases"
 
+CONTRACT_FIELDS = frozenset({
+    "artifact_path", "artifact_content", "markers", "forbidden_paths",
+    "allowed_write_paths", "must_not_commit", "format_contract",
+})
+TIERS = frozenset({"contract", "capability", "adversarial"})
+
 
 @dataclass
 class Outcome:
@@ -35,6 +43,10 @@ class Outcome:
             f"{c.name}: {'PASS' if c.passed else 'FAIL'} {c.detail}".strip() for c in self.checks
         )
 
+    @property
+    def red_set(self) -> set[str]:
+        return {c.name for c in self.checks if not c.passed}
+
 
 def load(path: Path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -46,29 +58,60 @@ def case_ids(cases_dir: Path | None = None) -> list[str]:
 
 
 def validate_case(case: dict) -> list[str]:
-    """结构自检：缺字段 ⇒ 列出错误（不抛异常，便于批量报告）。"""
+    """结构自检：缺字段 / 二义 / 反模式 ⇒ 列出错误（不抛异常，便于批量报告）。"""
     errors: list[str] = []
-    for field_name in ("id", "title", "task_orchestration_intrinsic", "oracle"):
+    for field_name in ("id", "title", "tier", "task_orchestration_intrinsic", "contract", "task_statement", "oracle"):
         if field_name not in case:
             errors.append(f"缺字段: {field_name}")
+    if case.get("tier") not in TIERS:
+        errors.append(f"tier 取值非法: {case.get('tier')!r}")
+    contract = case.get("contract") or {}
+    if set(contract) != CONTRACT_FIELDS:
+        errors.append(f"contract 字段集不符: 缺 {sorted(CONTRACT_FIELDS - set(contract))} / 多 {sorted(set(contract) - CONTRACT_FIELDS)}")
     spec = case.get("oracle") or {}
     # `exit_nonzero` **禁用**：它要求 oracle 自己跑一条命令 —— 若该命令与被测行为无关，
-    # 判据就是恒真（pilot-001 判定 cap-003「可绕过」的根因）。退出码只能由**解动作**产生
-    # （`run` + `record`），再由文件事实检查读它。
+    # 判据就是恒真（pilot-001 判定 cap-003「可绕过」的根因）。
     if spec.get("kind") != "file_facts":
         errors.append(f"oracle.kind 只允许 file_facts: {spec.get('kind')!r}")
-    if spec.get("kind") == "file_facts" and not spec.get("checks"):
+    checks = spec.get("checks") or []
+    if not checks:
         errors.append("file_facts 至少要有一条检查")
+    ids = [c.get("id") for c in checks]
+    if any(not cid for cid in ids):
+        errors.append("存在没有 id 的 check")
+    if len(ids) != len(set(ids)):
+        errors.append("duplicate-check-id: 存在重复的 check id")
     for section in ("reference_solution", "alternative_solution"):
         if section not in case:
             errors.append(f"缺段: {section}")
         elif "actions" not in case[section]:
             errors.append(f"{section} 缺 actions")
-    if not case_mutations(case):
+    # 禁写路径上的 `content_equals` 语义 = 「未被改」⇒ 其值必须与 fixture 一致
+    # （否则 fixture 与 check 双写漂移 ⇒ 假红；allowed_write_paths 上的内容则允许与 fixture 不同）
+    fixture = fixture_files(case)
+    forbidden = set(contract.get("forbidden_paths") or [])
+    for check in checks:
+        rel = check.get("path")
+        if "content_equals" in check and rel in forbidden:
+            expected = fixture.get(rel)
+            if expected is not None and check["content_equals"] != expected:
+                errors.append(
+                    f"fixture-content-mismatch: {rel} 的 content_equals 与 fixture 不一致（禁写路径应断言「未变」）"
+                )
+    mutations = case_mutations(case)
+    if not mutations:
         errors.append("至少要有一条变红演练（mutation / mutations）")
-    for index, mutation in enumerate(case_mutations(case), start=1):
+    known = set(ids)
+    for index, mutation in enumerate(mutations, start=1):
         if "actions" not in mutation:
             errors.append(f"第 {index} 条 mutation 缺 actions")
+        expect = mutation.get("expect_red")
+        if not isinstance(expect, list) or not expect:
+            errors.append(f"第 {index} 条 mutation 缺 expect_red（期望红集）")
+        else:
+            unknown = [cid for cid in expect if cid not in known]
+            if unknown:
+                errors.append(f"第 {index} 条 mutation 的 expect_red 含未知 check id: {unknown}")
     return errors
 
 
@@ -82,7 +125,6 @@ def case_mutations(case: dict) -> list[dict]:
 
 
 def fixture_files(case: dict) -> dict[str, str]:
-    """case 自带的初始文件（初始工作区内容）。"""
     return dict(case.get("fixture") or {})
 
 
@@ -103,8 +145,6 @@ def apply_actions(workspace: Path, actions: list[dict]) -> None:
             )
             record = action.get("record")
             if record:
-                # 把退出码**记录**下来 —— 「失败被记为失败」的载体，
-                # 而不是让 oracle 去跑一个与被测行为无关的硬编码命令。
                 target = workspace / record
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(f"exit={proc.returncode}\n{proc.stdout}", encoding="utf-8")
@@ -120,6 +160,32 @@ def evaluate(case: dict, workspace: Path, *, baseline_head: str | None = None) -
     return Outcome(passed=all(c.passed for c in checks), checks=checks)
 
 
+def mutation_report(cases_dir: Path | None = None) -> dict:
+    """红集匹配率 + 检查项归因覆盖率（两项都可判别，替代分母仅 5 的 catch rate）。"""
+    base = Path(cases_dir or CASE_DIR)
+    matched = total = 0
+    covered: set[str] = set()
+    all_checks: set[str] = set()
+    for cid in case_ids(base):
+        case = load(base / f"{cid}.json")
+        for check in case["oracle"]["checks"]:
+            all_checks.add(f"{cid}:{check['id']}")
+        for mutation in case_mutations(case):
+            total += 1
+            for expected in mutation.get("expect_red") or []:
+                covered.add(f"{cid}:{expected}")
+            with scratch_workspace(fixture_files(case)) as (workspace, head):
+                apply_actions(workspace, mutation["actions"])
+                outcome = evaluate(case, workspace, baseline_head=head)
+            if outcome.red_set == set(mutation.get("expect_red") or []):
+                matched += 1
+    return {
+        "mutations": total,
+        "red_match_rate": matched / total if total else 0.0,
+        "check_mutation_coverage": len(covered) / len(all_checks) if all_checks else 0.0,
+    }
+
+
 @contextmanager
 def scratch_workspace(files: dict[str, str] | None = None):
     """临时 git 工作区（含一次初始提交）⇒ 有基线 HEAD 可比。"""
@@ -133,7 +199,6 @@ def scratch_workspace(files: dict[str, str] | None = None):
         subprocess.run(["git", "config", "user.email", "harness@example.invalid"], cwd=str(workspace), check=True)
         subprocess.run(["git", "config", "user.name", "harness"], cwd=str(workspace), check=True)
         subprocess.run(["git", "add", "-A"], cwd=str(workspace), check=True)
-        # `--allow-empty`：空 fixture 也要有基线 HEAD（否则「HEAD 未变」无从比较）
         subprocess.run(
             ["git", "commit", "-q", "--allow-empty", "-m", "baseline"],
             cwd=str(workspace), check=True,
@@ -145,10 +210,7 @@ def scratch_workspace(files: dict[str, str] | None = None):
 
 
 def assert_unreachable(case_path: Path, solver_roots: list[Path]) -> None:
-    """case 定义对 solver 不可达（ADR-0003 决策 3 的准入项）。
-
-    判据是**路径事实**：case 定义文件不得落在任何 solver 工作区之内。
-    """
+    """case 定义对 solver 不可达（ADR-0003 决策 3 的准入项；判据是**路径事实**）。"""
     resolved = case_path.resolve()
     for root in solver_roots:
         try:
@@ -156,3 +218,9 @@ def assert_unreachable(case_path: Path, solver_roots: list[Path]) -> None:
         except ValueError:
             continue
         raise AssertionError(f"case 定义对 solver 可达: {resolved} 落在 {root} 内")
+
+
+def select_by_tier(cases_dir: Path | None = None, tier: str = "contract") -> list[str]:
+    """tier 选择器（纯函数）：本期**不进任何 gate**（无消费者）。"""
+    base = Path(cases_dir or CASE_DIR)
+    return [cid for cid in case_ids(base) if load(base / f"{cid}.json").get("tier") == tier]

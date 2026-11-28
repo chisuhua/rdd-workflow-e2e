@@ -146,6 +146,62 @@ python3 -m unittest discover -s harness/tests -t .
 | `harness/criteria/cases/*.json` + `harness/criteria/oracle.py` | cap 集首族 case（机械 oracle + reference / alternative / mutation） | ADR-0003 决策 3；主题文档 §6 |
 | `harness/eval/audit.py` | 判据审计三率 + 冻结扩量判定 | ADR-0005 指标定义；ADR-0003 决策 4 |
 
+
+---
+
+# 判据契约链（P1 / ADR-0003 决策 3 第 5 条后半）
+
+**单一真源 = case JSON 的 `contract` 块**（7 字段：`artifact_path` / `artifact_content` / `markers[]` /
+`forbidden_paths[]` / `allowed_write_paths[]` / `must_not_commit` / `format_contract`）。
+`task_statement` 是散文任务描述；**`scope_note` 只作人类导读，不参与任何机判**。
+
+```bash
+# 重新渲染任务 prompt（产物 = harness/criteria/task-prompts/<case_id>.md；禁止手改）
+python3 -c "from harness.eval import cases, contract; from pathlib import Path; \
+[ (Path('harness/criteria/task-prompts')/f'{c}.md').write_text(contract.render_prompt(cases.load(Path(f'harness/criteria/cases/{c}.json'))), encoding='utf-8') for c in cases.case_ids(Path('harness/criteria/cases')) ]"
+```
+
+## 四道防线
+
+| 防线 | 判据 | 怎么红 |
+|---|---|---|
+| **渲染无漂移** | 重新渲染的字节 == 仓内 `task-prompts/<id>.md` | 手改了 prompt 文件 |
+| **契约可满足** | 按 `contract` 机械生成的解 ⇒ 三条 case 全绿 | 契约与 oracle 矛盾 / 契约漏字段 |
+| **字面串审计** | `task_statement` 里每个反引号片段都在 `contract`（或 `fixture`）里有依据 | prompt 里偷偷加约束 |
+| **强制重验** | `baseline.json` 的双哈希 == 当前指纹 | 改了判据却没重跑（`stale`） |
+
+## 双哈希（ADR-0005 §3，**必须分开**）
+
+| 哈希 | 覆盖 | 为什么不能混 |
+|---|---|---|
+| `criteria_version` | 每个 case 的 `oracle` 块（含 check `id`） | 回滚三元组里它是**独立一项** |
+| `taskset_version` | `id` / `fixture` / `contract` / `task_statement` / `tier` / `mutations`（**不含** oracle） | 混成一个 ⇒ 三元组退化 |
+
+**改判据 = 必须重跑 + 更新基线**（`baseline.json` 的 `rerun` 记 `red_match_rate` 与
+`check_mutation_coverage`）；**基线更新属人审动作**（文件在 `harness/criteria/**` = 安全核内）。
+
+## 红集归因
+
+每条 mutation 声明 `expect_red[]`（**期望红集**）；`mutation_red_match_rate` = 实际红集 == 期望
+的比例；`check_mutation_coverage` = 有专属 `expect_red` 的检查项占比（当前 **8 条 mutation / 12 条检查
+全部覆盖**）。
+
+## 审计记录
+
+`harness/eval/audits/pilot-00X.json` 的每条 finding 带 **`oracle_sha`**（= 该 case 的 `oracle` 块哈希）
+⇒ 「改了 oracle 但没重审」可机判（`test_audit_record.py`）。
+
+## 诚实边界
+
+按契约机械生成的解只证明「契约**可满足** + 契约与 oracle **无矛盾**」；**不能**证明「判据不过严」
+（契约是从 oracle 反推的，没有独立 ground truth），也**不**证明真实 run 不假红（需 runner + 真模型）。
+该生成解**不计入 `false_negative_rate` 分母**（脚本化解 ≠ 独立 solver 尝试）。
+
+## 安全核哈希的同步口径
+
+`harness/safety-core.sha256` **只哈希 `harness/safety-core.manifest` 一个文件** ⇒ **只在 manifest
+内容变化时**更新；**不声称**覆盖 `harness/eval/**` 各文件（要覆盖整棵安全核树是另一笔改动）。
+
 ## 本期的硬门与不做项
 
 - **硬门**：ADR-0006 §5 判定 memo 未落盘 ⇒ 双路径对照**不得开工**

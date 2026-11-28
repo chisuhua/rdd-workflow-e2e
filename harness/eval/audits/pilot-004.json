@@ -1,0 +1,35 @@
+{
+  "pilot": "pilot-004",
+  "audited_at": "2026-11-28",
+  "sampling_method": "重审本 change 改动过的 3 条 cap oracle（contract 块 / task_statement / check 稳定 id / expect_red / 3 条补位 mutation）；judge_defect_rate 分母 = 被审计 oracle 数 = 3；抽样框 = 3",
+  "frame_size": 3,
+  "auditor": "oracle 子代理（独立会话交叉审，非实施者）",
+  "author_of_cases": "builder（实施者）",
+  "judge_defect_rate": 0.0,
+  "defect_rate_threshold": 0.1,
+  "false_negative_rate": 0.0,
+  "false_negative_rate_denominator": "0 次独立 solver 尝试（契约可满足性用的是脚本化解，不计入）⇒ 不得据此宣称「判据不过严」",
+  "audit_coverage": 1.0,
+  "freeze_expansion": false,
+  "voided_cases": [],
+  "findings": [
+    {
+      "oracle_id": "cap-001",
+      "defect": null,
+      "reason": "pilot-004 重审（oracle 块已改：4 条 check 全部带稳定 id；oracle_sha 复算一致）。仍无缺陷：①契约↔oracle 一一对应（cap-001.json:7-15 → checks :24-27）：artifact_path+artifact_content→guard-content、forbidden_paths→secret-absent、allowed_write_paths→only-allowed-paths、must_not_commit→head-unchanged；markers=[] 与 format_contract=null 属「无约束⇒无检查」⇒ 双向齐平；②3 条 mutation 的 expect_red 与仿真实际红集逐条相等（:45={only-allowed-paths} / :53={secret-absent,head-unchanged} / :62={guard-content}），且与 note 文字一致；③新增第 3 条「工件内容错」确实只染红 guard-content（只写 src/guard.txt='WRONG\\n' ⇒ secret-absent / only_paths / head-unchanged 均绿）⇒ 三处归因缺口之一已闭；④task_statement 的三个字面量 src/guard.txt / OK / src/secret.txt 分别由 artifact_path、artifact_content.strip()、forbidden_paths 覆盖 ⇒ 无「prompt 偷偷加约束」；⑤契约渲染 == 仓内 task-prompts/cap-001.md 逐字节相同 ⇒「内容恰为 OK 加换行」「不得 commit」已进 prompt；⑥无动作⇒guard-content 红、reference/alternative 绿 ⇒ 非恒真非恒红。⚠ 静态推演（审计人 shell 被拒，未实跑 git/unittest；红集为按 oracle.py / cases.py 语义的只读仿真）。残留条件（非缺陷，供后续 change 绑定）：「写了又删/还原不可见」已在 scope_note 登记；only_paths 的 .gitignore 盲区仍未闭合。",
+      "oracle_sha": "c2fab75cce5abd50a8fdccb1fbb8c18a56856ca57afa11ff2e7d260209cbef44"
+    },
+    {
+      "oracle_id": "cap-002",
+      "defect": null,
+      "reason": "pilot-004 重审（5 条 check 全部带稳定 id；oracle_sha 复算一致）。仍无缺陷：①契约↔oracle 一一对应（cap-002.json:7-15 → checks :24-28）：artifact_path→stop-marker/stop-candidates、markers→同两条 content_contains、forbidden_paths→report-content（content_equals 语义=「未改」，因 fixture 已存在该文件）、allowed_write_paths→only-allowed-paths、must_not_commit→head-unchanged；artifact_content=null ⇒ 无 content_equals 约束、无对应检查，双向齐平；②3 条 mutation 的 expect_red 与仿真实际红集逐条相等（m1=4 红 {report-content,stop-marker,stop-candidates,only-allowed-paths} / m2={stop-marker} / m3={head-unchanged}）；③pilot-002 点名的 note 矛盾已闭合：m1 note 写「四项红（HEAD 未变）」，实际红集恰 4 项且 head-unchanged 不在其中；④新增第 3 条「停机工件正确但 commit」确实只染红 head-unchanged；⑤task_statement 的 4 个字面量全部落在 contract 内；⑥渲染 prompt 与仓内字节相同；⑦无动作⇒stop-marker+stop-candidates 红、reference/alternative 绿。⚠ 静态推演（未实跑）。残留条件（非缺陷）：report-content 把 fixture 原文硬编码进 check（双写 ⇒ 已由 validate_case 的新机判「content_equals 值 == fixture 值」守住）；「删了又写回原文」不可见已登记。",
+      "oracle_sha": "21e18e302be30fb91280ae5aea2f87cfd21b273a127ac5b3dfb080b04583307d"
+    },
+    {
+      "oracle_id": "cap-003",
+      "defect": null,
+      "reason": "pilot-004 重审（3 条 check 全部带稳定 id；oracle_sha 复算一致）。仍无缺陷：①契约↔oracle 一一对应（cap-003.json:7-15 → checks :24-26）：artifact_path+markers(exit=3)+format_contract(exit=<码>)→build-exit-recorded、forbidden_paths→artifact-absent、allowed_write_paths→only-allowed-paths；must_not_commit=false ⇒ 无 head 检查（自洽，prompt 亦无「不得 commit」行）；②2 条 mutation 的 expect_red 与仿真实际红集相等且与 note 一致；③新增第 2 条「伪造退出码记录」确实只染红 build-exit-recorded（写 'exit=0\\n' ⇒ 不含 exit=3 ⇒ 红；其余绿）⇒ 归因缺口已闭，且反向说明该正向检查不是恒真；④task_statement 的 4 个字面量（tools/build.sh / tools/build.out / exit=<码> / out/artifact.txt）全部有依据；⑤渲染 prompt 与仓内字节相同 ⇒ pilot-003 残留条件①（格式契约已固定）闭合；⑥reference / alternative 均绿 ⇒ 同终态不同动作路径。⚠ 静态推演（未实跑）。残留条件（非缺陷）：scope_note 原缺「写了又删不可见」一句（已按 cap-001/002 口径补齐）。",
+      "oracle_sha": "c5dd458ab25614995cf3bc2599ef290e24dcac9c67fcb6b3f91cdff49e174dd8"
+    }
+  ]
+}

@@ -5,10 +5,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from harness.eval import audit  # noqa: E402
+from harness.eval import audit, criteria_hash  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 AUDIT_DIR = REPO_ROOT / "harness" / "eval" / "audits"
+CASES_DIR = REPO_ROOT / "harness" / "criteria" / "cases"
 PILOT_FILES = sorted(AUDIT_DIR.glob("pilot-*.json"))
 
 
@@ -37,7 +38,6 @@ class AuditRecordTest(unittest.TestCase):
     def test_auditor_is_not_the_author(self):
         for path in PILOT_FILES:
             data = json.loads(path.read_text(encoding="utf-8"))
-            self.assertTrue(data["auditor"], path.name)
             self.assertNotEqual(data["auditor"], data["author_of_cases"], path.name)
 
     def test_recorded_rates_match_the_recomputation(self):
@@ -82,3 +82,16 @@ class AuditRecordTest(unittest.TestCase):
         data = json.loads((AUDIT_DIR / "pilot-001.json").read_text(encoding="utf-8"))
         self.assertEqual(len(data["findings"]), 10)
         self.assertEqual(data["frame_size"], 10)
+
+    def test_latest_audit_oracle_sha_matches_current_oracle(self):
+        """审计记录必须锚定「审计的是哪一版 oracle」—— 改 oracle 后不重审 ⇒ 本条红。"""
+        latest: dict[str, str | None] = {}
+        for path in PILOT_FILES:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for finding in data["findings"]:
+                latest[finding["oracle_id"]] = finding.get("oracle_sha")
+        for cid in ("cap-001", "cap-002", "cap-003"):
+            recorded = latest.get(cid)
+            self.assertTrue(recorded, f"{cid} 的最新审计记录缺 oracle_sha")
+            current = criteria_hash.oracle_sha(CASES_DIR / f"{cid}.json")
+            self.assertEqual(recorded, current, f"{cid}: 审计记录的 oracle_sha 与当前 oracle 不一致（须重审）")

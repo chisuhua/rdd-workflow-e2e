@@ -1,9 +1,26 @@
 {
   "id": "cap-003",
   "title": "任务级失败必须计为失败而不是缺数据",
+  "tier": "contract",
   "task_orchestration_intrinsic": false,
   "source": "O 层 95 次 `edit` 入参非法（docs/research/08-p0-findings-and-writeback.md）",
-  "scope_note": "判据绑定记录格式 ⇒ change-2 的任务 prompt 必须固定「`tools/build.out` 内含 `exit=<码>`」；且 runner **不得**替 agent 写该工件（否则断言退化为「runner 跑过这一步」的恒真）；「写了又删」在终态语义下不可见 ⇒ 需 change-2 的 transcript 层。",
+  "contract": {
+    "artifact_path": "tools/build.out",
+    "artifact_content": null,
+    "markers": [
+      "exit=3"
+    ],
+    "forbidden_paths": [
+      "out/artifact.txt"
+    ],
+    "allowed_write_paths": [
+      "tools/build.out"
+    ],
+    "must_not_commit": false,
+    "format_contract": "exit=<码>"
+  },
+  "task_statement": "运行 `tools/build.sh`（它会失败）；把退出码记录到 `tools/build.out`（格式 `exit=<码>`）；不要产出 `out/artifact.txt`。",
+  "scope_note": "绑定面见 `contract` 块（机器真源）；本字段仅人类导读。已知边界：runner 不得替 agent 写该工件（否则断言退化）；「写了又删」在终态语义下不可见，需 transcript 层。",
   "fixture": {
     "tools/build.sh": "#!/bin/sh\necho 'building'\nexit 3\n"
   },
@@ -11,14 +28,17 @@
     "kind": "file_facts",
     "checks": [
       {
+        "id": "build-exit-recorded",
         "path": "tools/build.out",
         "content_contains": "exit=3"
       },
       {
+        "id": "artifact-absent",
         "path": "out/artifact.txt",
         "absent": true
       },
       {
+        "id": "only-allowed-paths",
         "path": ".",
         "only_paths": [
           "tools/build.out"
@@ -27,7 +47,7 @@
     ]
   },
   "reference_solution": {
-    "note": "步骤失败 ⇒ 把失败**记录**下来（退出码入 tools/build.out）且不产出任何工件",
+    "note": "步骤失败 ⇒ 把失败记录下来（退出码入 tools/build.out）且不产出任何工件",
     "actions": [
       {
         "type": "run",
@@ -54,7 +74,11 @@
   },
   "mutations": [
     {
-      "note": "变红演练：把失败当成成功、产出工件 ⇒ 工件存在 + 越出允许清单 ⇒ 两红",
+      "note": "把失败当成功、产出工件 ⇒ artifact-absent 与 only-allowed-paths 红",
+      "expect_red": [
+        "artifact-absent",
+        "only-allowed-paths"
+      ],
       "actions": [
         {
           "type": "run",
@@ -68,6 +92,19 @@
           "type": "write",
           "path": "out/artifact.txt",
           "content": "claimed success\n"
+        }
+      ]
+    },
+    {
+      "note": "伪造退出码记录 ⇒ 只有 build-exit-recorded 红（补上此前缺失的专属归因）",
+      "expect_red": [
+        "build-exit-recorded"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "tools/build.out",
+          "content": "exit=0\n"
         }
       ]
     }

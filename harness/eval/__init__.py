@@ -11,6 +11,9 @@
 """
 
 __all__ = [
+    "prompt_set",
+    "criteria_hash",
+    "contract",
     "arms_index",
     "audit",
     "cases",
