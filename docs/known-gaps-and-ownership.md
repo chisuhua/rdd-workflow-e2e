@@ -163,7 +163,7 @@
 | 项 | 内容 |
 |---|---|
 | **归属仓** | rdd-workflow 仓（`_lib/archive.sh::commit_archive_moves`，约 :1314-1320） |
-| **当前判定** | **实测复现**（2026-11-27 起**五次**：harness-p1 / harness-trace / harness-criteria-prompt / harness-isolation-samesource / harness-report 的归档全部命中） |
+| **当前判定** | **实测复现**（2026-11-27 起**六次**：harness-p1 / harness-trace / harness-criteria-prompt / harness-isolation-samesource / harness-report / harness-isolation-mechanism 的归档全部命中） |
 | **现象** | 归档步骤的 `git add` 带三个 pathspec：`openspec/changes/<name>/`、`openspec/changes/archive/`、`openspec/specs/`。当 change 声明 `skip_specs: true`（或任何**不产生主 spec**的形态）时，`openspec/specs/` **不存在** ⇒ `git add` 因「pathspec 不存在」**整体失败** ⇒ 脚本走 `git reset HEAD` 回滚 ⇒ **归档产物（`openspec/changes/archive/<date>-<name>/`）留在工作树里未跟踪**，而归档前的 active change 目录删除已在分支上提交 ⇒ 仓里出现「旧目录已删、新目录未入库」的半归档态 |
 | **复现命令** | 在一个声明 `skip_specs: true` 的 change 上走完 P3 归档 ⇒ `git status --porcelain` 显示 `?? openspec/changes/archive/…`；同时 `git ls-files openspec` 为空（说明归档产物根本没进索引） |
 | **原始证据** | 本仓 harness-p1 归档的输出：`❌ commit_archive_moves: git add failed`（**非致命** —— 归档流程整体 rc=0，脚本只打印告警）⇒ 缺陷的隐蔽性来自「非致命」：流程报成功，产物却没入库 |
