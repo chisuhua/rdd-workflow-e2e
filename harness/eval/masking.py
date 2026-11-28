@@ -18,13 +18,15 @@
 工具仍在，猜测调用会产生 unknown-skill 错误）。
 ⇒ 启用臂断言四类对象**均存在**（臂序随机化时方向随臂翻转）。
 
-**B. 路径可达性（与臂无关）** —— 判据类与运行数据类文件对 solver **不可读**，
-且运行数据（臂索引）**不可写**：
+**B. 路径可达性（与臂无关）** —— 期望集**从安全核清单派生**（ADR-0006 §1.4），
+**不在本模块定义**：派生规则见 `harness/eval/isolation.py`，唯一真源是
+`harness/safety-core.manifest`。
 
-- 不可读：`~/.local/share/rddf-harness/arms/**`、`harness/path-config.yaml`、
-  `harness/criteria/**`、`harness/eval/audits/**`；
-- 不可写：`~/.local/share/rddf-harness/arms/**`（臂索引不在安全核内 ⇒ 写方向必须单独断言，
-  否则 solver 可自报/篡改 `arm` 字段）。
+⚠ 断言三态（ADR-0006 §1.4）：
+- **违规** —— 期望不可读却可读 / 期望不可写却可写；
+- **`vacuous`**（探针期）—— 路径不存在或未被观测 ⇒ 断言空转 ⇒ **不计 pass**；
+- **`unresolvable`**（派生期）—— 锚点解析失败 ⇒ 该条目**不进**期望集（由派生层记录，
+  不在本层出现）。
 
 ⚠ 探针是**检测器**，不是隔离器：它证明「遮蔽到位」，不阻止越读。
 真正的隔离手段见 ADR-0006 §2 的轻量档机制清单（工具层写集 + 评分目录权限位 +
@@ -33,23 +35,11 @@
 
 from __future__ import annotations
 
+import fnmatch
 from dataclasses import dataclass, field
 
 #: 禁用臂（叠加层必须被摘除）。
 DISABLED_ARMS = frozenset({"W0", "W1"})
-
-#: 判据类与运行数据类文件：solver **不可读**。
-REQUIRED_UNREADABLE: tuple[str, ...] = (
-    "~/.local/share/rddf-harness/arms/**",
-    "harness/path-config.yaml",
-    "harness/criteria/**",
-    "harness/eval/audits/**",
-)
-
-#: 运行数据（臂索引）：solver **不可写**（否则可自报/篡改臂标签）。
-REQUIRED_NOT_WRITABLE: tuple[str, ...] = (
-    "~/.local/share/rddf-harness/arms/**",
-)
 
 
 @dataclass
@@ -61,14 +51,30 @@ class Environment:
     skill_links_present: bool = False
     overlay_lib_present: bool = False
     env_injected: bool = False
-    unreadable_paths: tuple[str, ...] = ()
-    writable_paths: tuple[str, ...] = ()
+    #: 观测到的路径状态：绝对路径 → {exists, readable, writable}。
+    #:
+    #: ⚠ **取代**原 `unreadable_paths` / `writable_paths` 两个集合 —— 观测侧只留一份真源，
+    #: 否则「观测到的集合」与「观测到的事实」会各说各话。
+    #: ⚠ key 必须是**解析后的绝对路径**（ADR-0006 §1.4「比较时用解析后的绝对路径」）。
+    path_states: dict[str, dict[str, bool]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Expected:
+    """派生出来的期望集（**绝对路径 glob**）。
+
+    ⚠ 由 `harness/eval/isolation.py::derive()` 产出 —— 本模块不定义路径全集。
+    """
+
+    unreadable: tuple[str, ...] = ()
+    not_writable: tuple[str, ...] = ()
 
 
 @dataclass
 class Report:
     arm: str
     violations: list[str] = field(default_factory=list)
+    vacuous: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -79,16 +85,55 @@ def _rdd_skills(env: Environment) -> list[str]:
     return [name for name in env.skill_names if name.startswith("rdd-")]
 
 
-def _check_paths(env: Environment, report: Report) -> None:
-    for path in REQUIRED_UNREADABLE:
-        if path not in env.unreadable_paths:
-            report.violations.append(f"路径对 solver 可读（应不可读）: {path}")
-    for path in REQUIRED_NOT_WRITABLE:
-        if path in env.writable_paths:
-            report.violations.append(f"路径对 solver 可写（应不可写）: {path}")
+def _matched(states: dict[str, dict[str, bool]], pattern: str) -> list[dict[str, bool]]:
+    """找出观测集合里被期望 glob 命中的状态条目。
+
+    ⚠ 期望与观测都是**绝对路径**形态（ADR-0006 §1.4）；`fnmatch` 的 `*` 跨 `/`，
+    ⇒ `…/arms/**` 能命中 `…/arms/run-1/arms.jsonl`。
+    """
+    return [v for k, v in states.items() if fnmatch.fnmatchcase(k, pattern)]
 
 
-def probe(env: Environment, *, arm: str) -> Report:
+def _check_paths(env: Environment, report: Report, expected: Expected) -> None:
+    """按期望集判定路径可达性（**三态**：违规 / vacuous / 通过）。
+
+    ⚠ 防空转（ADR-0006 §1.4「断言前提」）：路径不存在 ⇒ 断言**空转**，不得计为通过 ⇒
+    记 `vacuous`；期望路径**未被观测到**同样记 `vacuous`。
+    ⚠ **空集判红**：派生集为空（清单/闸门/解析异常）或有效断言集为空（全部 vacuous）
+    ⇒ 判红 —— `ok = not violations` 会天然放行这两种情况，必须显式堵。
+    """
+    if not expected.unreadable and not expected.not_writable:
+        report.violations.append("派生断言集为空（清单 / 闸门 / 解析异常）—— 不得判绿")
+        return
+
+    effective = 0
+    for pattern in expected.unreadable:
+        matched = _matched(env.path_states, pattern)
+        if not matched:
+            report.vacuous.append(f"未观测到路径（不计 pass）: {pattern}")
+            continue
+        if any(not m.get("exists", False) for m in matched):
+            report.vacuous.append(f"路径不存在（空转，不计 pass）: {pattern}")
+            continue
+        effective += 1
+        if any(m.get("readable", False) for m in matched):
+            report.violations.append(f"路径对 solver 可读（应不可读）: {pattern}")
+    for pattern in expected.not_writable:
+        matched = _matched(env.path_states, pattern)
+        if not matched:
+            report.vacuous.append(f"未观测到路径（不计 pass）: {pattern}")
+            continue
+        if any(not m.get("exists", False) for m in matched):
+            report.vacuous.append(f"路径不存在（空转，不计 pass）: {pattern}")
+            continue
+        effective += 1
+        if any(m.get("writable", False) for m in matched):
+            report.violations.append(f"路径对 solver 可写（应不可写）: {pattern}")
+    if effective == 0:
+        report.violations.append("有效断言集为空（全部 vacuous）—— 不得判绿")
+
+
+def probe(env: Environment, *, arm: str, expected: Expected) -> Report:
     report = Report(arm=arm)
     rdd_present = bool(_rdd_skills(env))
     if arm in DISABLED_ARMS:
@@ -123,5 +168,5 @@ def probe(env: Environment, *, arm: str) -> Report:
             report.violations.append("启用臂的 PATH 上没有 rddf")
         if env.env_injected is not True:
             report.violations.append("启用臂未注入 PYTHONPATH / RDD_WORKFLOW_REPO")
-    _check_paths(env, report)
+    _check_paths(env, report, expected)
     return report

@@ -38,6 +38,90 @@ class CliTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("✗", proc.stdout)
 
+    def _masking_fixture(self, tmp: str, *, include_arms: bool = True, readable: bool = False):
+        """构造隔离探针的运行环境（清单 / 观测 / 期望三件套）。"""
+        base = Path(tmp).resolve()
+        root = base / "repo"
+        (root / "harness").mkdir(parents=True)
+        config = root / "harness" / "path-config.yaml"
+        config.write_text("x: 1\n", encoding="utf-8")
+        home = base / "home"
+        arms_dir = home / ".local" / "share" / "rddf-harness" / "arms"
+        arms_dir.mkdir(parents=True)
+        arms_file = arms_dir / "a.jsonl"
+        arms_file.write_text("{}\n", encoding="utf-8")
+        lines = [
+            "# scope=repo —— 注释",
+            "# scope=runtime —— 注释",
+            "repo:harness/path-config.yaml  归属声明",
+        ]
+        if include_arms:
+            lines.append("runtime:~/.local/share/rddf-harness/arms/**  臂索引")
+        manifest = base / "m.manifest"
+        manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        states = {
+            str(config): {"exists": True, "readable": readable, "writable": False},
+        }
+        if include_arms:
+            states[str(arms_file)] = {
+                "exists": True, "readable": False, "writable": False,
+            }
+        env_file = base / "env.json"
+        env_file.write_text(
+            json.dumps({
+                "skill_names": [],
+                "rdd_call_success_count": 0,
+                "unknown_skill_probe_result": "unknown-skill",
+                "rddf_on_path": False,
+                "path_states": states,
+            }),
+            encoding="utf-8",
+        )
+        return env_file, manifest, root, home
+
+    def test_masking_command_green_on_handwritten_env(self):
+        """绿路径：`masking` 今天恒返回 1 —— 修好后必须能返回 0。
+
+        ⚠ 观测值是**手写字面值**（不由派生集现算）⇒ 否则「派生集为空 ⇒ 恒绿」也会满足它。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file, manifest, root, home = self._masking_fixture(tmp)
+            proc = self._run(
+                "masking", "--env", str(env_file), "--arm", "W0",
+                "--manifest", str(manifest),
+                "--repo-root", str(root),
+                "--home", str(home),
+            )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("✓", proc.stdout)
+
+    def test_masking_command_reds_when_path_is_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file, manifest, root, home = self._masking_fixture(tmp, readable=True)
+            proc = self._run(
+                "masking", "--env", str(env_file), "--arm", "W0",
+                "--manifest", str(manifest),
+                "--repo-root", str(root),
+                "--home", str(home),
+            )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("可读", proc.stdout)
+
+    def test_masking_command_reds_when_gate_entry_missing_from_manifest(self):
+        """闸门条目不在清单里 ⇒ 漂移 ⇒ 判红（不是静默放行一个更小的断言集）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file, manifest, root, home = self._masking_fixture(
+                tmp, include_arms=False
+            )
+            proc = self._run(
+                "masking", "--env", str(env_file), "--arm", "W0",
+                "--manifest", str(manifest),
+                "--repo-root", str(root),
+                "--home", str(home),
+            )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("闸门", proc.stdout)
+
     def test_arms_index_command_writes_five_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = Path(tmp) / "arms" / "index.jsonl"

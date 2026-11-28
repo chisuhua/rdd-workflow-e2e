@@ -137,14 +137,50 @@ python3 -m unittest discover -s harness/tests -t .
 |---|---|---|
 | `harness/path-config.yaml` | 期望归属声明（五列 + 证据集） | ADR-0007 决策 4 |
 | `harness/eval/path_config.py` | 声明 lint、阶段集合对账、迁空 tripwire、`path_config_version` | ADR-0007 Verification |
-| `harness/safety-core.manifest` + `.sha256` | 安全核路径清单（`repo:` / `external:` 两类 scope） | ADR-0004 决策 4 |
-| `harness/eval/safety_core.py` | glob ↔ 实际布局核对（清单与布局不符 ⇒ 判红） | ADR-0004 决策 4（含 `harness/metrics/**` 匹配不到单文件的教训） |
-| `harness/eval/masking.py` | 遮蔽探针（四项断言 + 按臂条件化） | ADR-0008 决策 6 |
+| `harness/safety-core.manifest` + `.sha256` | 安全核路径清单（**四类 scope**：`repo:` 判据资产 / `repo-writeonly:` 非判据 / `external:` 跨仓载体 / `runtime:` 运行数据与隔离路径） | ADR-0004 决策 4 |
+| `harness/eval/safety_core.py` | 清单读取 + glob ↔ 实际布局核对（清单与布局不符 ⇒ 判红；`repo:` 与 `repo-writeonly:` 核对，`external:` / `runtime:` 只登记） | ADR-0004 决策 4（含 `harness/metrics/**` 匹配不到单文件的教训） |
+| `harness/eval/isolation.py` | **派生层**：锚点解析（`repo:` 相对仓库根 · `~` · `env:VAR` · `link:PATH`）+ scope 规则 + 机制前置闸门 ⇒ 派生断言集 | ADR-0006 §1.4 |
+| `harness/eval/masking.py` | 遮蔽探针（四项断言 + 按臂条件化 + 路径可达性三态：违规 / `vacuous` / 期望集） | ADR-0008 决策 6 |
 | `harness/eval/prompts/w0-base.md` + `markers.yaml` | W0 通用 prompt 副本 + 角色矩阵关键段清单（版本化） | ADR-0008 决策 1 |
 | `harness/eval/arms_index.py` | 臂索引 writer（五字段；标签只在此） | ADR-0008 决策 2；ADR-0001 决策 4 |
 | `harness/manifest.py::build_eval` | `kind=eval` manifest（14 字段） | ADR-0005 §3 |
 | `harness/criteria/cases/*.json` + `harness/criteria/oracle.py` | cap 集首族 case（机械 oracle + reference / alternative / mutation） | ADR-0003 决策 3；主题文档 §6 |
 | `harness/eval/audit.py` | 判据审计三率 + 冻结扩量判定 | ADR-0005 指标定义；ADR-0003 决策 4 |
+
+
+---
+
+# 隔离声明的单一真源（ADR-0006 §1.4）
+
+**路径全集只在 `harness/safety-core.manifest` 里**；探针的断言集**从清单派生**
+（`harness/eval/isolation.py`），不在代码里另立一份。
+
+| 层 | 做什么 | 规则 |
+|---|---|---|
+| **scope 规则** | 每个 scope ⇒ (不可读, 不可写) | `repo:` ⇒ 不可读+不可写；`repo-writeonly:` ⇒ 可读+不可写；`external:` ⇒ 不主动遮蔽+不可写；`runtime:` ⇒ 不可读+不可写。⚠ **不可提升** —— 不得从写保护反推不可读 |
+| **机制前置闸门** | 只保留「隔离手段已落地」的路径 | **当前恰为 2 条**：`~/.local/share/rddf-harness/arms/**`（不可读**且**不可写）+ `harness/path-config.yaml`（**只**不可读）。仓内判据路径的不可读机制落地后闸门才放开 |
+
+**路径锚点**（runner 侧解析并一次固化；`~` = runner 的 HOME，不是 solver 的）：
+
+| 锚点 | 基准 |
+|---|---|
+| 无前缀（`repo:` / `repo-writeonly:`） | 仓库根 |
+| `~` | runner 的 HOME |
+| `env:VAR` | 环境变量 `VAR` |
+| `link:PATH` | 软链目标（允许指向**真实目录**） |
+
+**三态**：`unresolvable`（派生期：锚点解析失败 ⇒ 该条目**不进**断言集）/ `vacuous`
+（探针期：路径不存在或未被观测 ⇒ **不计 pass**）/ 违规。**空集判红**（派生集为空或
+有效断言集全 vacuous ⇒ 不得报绿）。
+
+```bash
+# 探针（退出码 0 = 符合该臂断言方向）
+python3 -m harness.eval.cli masking --env <环境状态.json> --arm W1 \
+  --manifest harness/safety-core.manifest --repo-root . --home "$HOME"
+```
+
+观测契约：env JSON 的 `path_states` = `{绝对路径: {exists, readable, writable}}`
+（⚠ 必须能区分「不存在」/ 可读 / 不可读，否则 `vacuous` 不可判定）。
 
 
 ---

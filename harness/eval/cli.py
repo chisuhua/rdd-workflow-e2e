@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from . import arms_index as arms_index_mod
 from . import audit as audit_mod
+from . import isolation as isolation_mod
 from . import masking as masking_mod
 from . import path_config as path_config_mod
 from . import taskset as taskset_mod
@@ -26,6 +28,7 @@ from . import taskset as taskset_mod
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DECL = REPO_ROOT / "harness" / "path-config.yaml"
 DEFAULT_CASES = REPO_ROOT / "harness" / "criteria" / "cases"
+DEFAULT_MANIFEST = REPO_ROOT / "harness" / "safety-core.manifest"
 
 
 def _cmd_path_config(args: argparse.Namespace) -> int:
@@ -53,9 +56,40 @@ def _cmd_masking(args: argparse.Namespace) -> int:
         rdd_call_success_count=int(payload.get("rdd_call_success_count", 0)),
         unknown_skill_probe_result=str(payload.get("unknown_skill_probe_result", "")),
         rddf_on_path=bool(payload.get("rddf_on_path", False)),
+        skill_links_present=bool(payload.get("skill_links_present", False)),
+        overlay_lib_present=bool(payload.get("overlay_lib_present", False)),
+        env_injected=bool(payload.get("env_injected", False)),
+        path_states=dict(payload.get("path_states", {})),
     )
-    report = masking_mod.probe(env, arm=args.arm)
+    # 解析上下文：仓库根与 HOME **注入**（runner 侧一次固化）。
+    # ⚠ 默认值来自**当前 checkout**（`__file__` 推导）而非 CWD —— CWD 不是仓根时会全错。
+    ctx = isolation_mod.ResolveContext(
+        repo_root=Path(args.repo_root).resolve() if args.repo_root else REPO_ROOT,
+        home=Path(args.home).resolve() if args.home else (
+            Path(os.environ["HOME"]).resolve() if os.environ.get("HOME") else None
+        ),
+        env=dict(os.environ),
+    )
+    derived = isolation_mod.derive(
+        Path(args.manifest).read_text(encoding="utf-8"), ctx
+    )
+    expected = masking_mod.Expected(
+        unreadable=derived.unreadable, not_writable=derived.not_writable
+    )
+    report = masking_mod.probe(env, arm=args.arm, expected=expected)
+    for item in derived.gate_misses:
+        report.violations.append(
+            f"机制闸门条目不在清单中或无法解析（清单与闸门漂移）: {item}"
+        )
     print(f"臂: {args.arm}")
+    print(
+        f"派生断言集: 不可读 {len(derived.unreadable)} 条 / "
+        f"不可写 {len(derived.not_writable)} 条"
+    )
+    for item in derived.unresolvable:
+        print(f"⚠ unresolvable（派生期，不进断言集）: {item}")
+    for item in report.vacuous:
+        print(f"⚠ vacuous（探针期，不计 pass）: {item}")
     for violation in report.violations:
         print(f"✗ {violation}")
     if report.ok:
@@ -133,6 +167,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("masking", help="遮蔽探针")
     p.add_argument("--env", required=True, help="环境状态 JSON 文件")
     p.add_argument("--arm", required=True, choices=["W0", "W1", "W2"])
+    p.add_argument("--manifest", default=str(DEFAULT_MANIFEST), help="安全核清单")
+    p.add_argument("--repo-root", default="", help="仓库根（注入；默认当前 checkout）")
+    p.add_argument("--home", default="", help="runner 的 HOME（注入；~ 锚点的基准）")
     p.set_defaults(func=_cmd_masking)
 
     p = sub.add_parser("arms-index", help="臂索引追加")

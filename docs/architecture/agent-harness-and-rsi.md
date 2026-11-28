@@ -145,7 +145,16 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 
 > **唯一真源**：安全核清单**只在该 manifest 里定义**，本节不复述 glob（ADR-0006 决策 1.4：「一份 manifest、两处引用，不允许两处定义」）。清单覆盖的类别为：治理面配置与 prompt（含 `<!-- capability:` / `<!-- role-class-write-set:` 机读块）、治理面机制面（`lib/**` / `plugins/**`）、被测仓的判据与门禁资产（`rdd-workflow` 的 gate 脚本与 `.rddf/state` schema）、本仓的判据资产（指标定义、oracle 定义、评测定义与 rubric、期望归属声明）、本仓的回归面（`tests/**`、`KNOWN_FAILURES.txt`、CI 工作流）、以及 manifest 自身（哈希固定在 `harness/safety-core.sha256`，夜间/CI 校验，改动需人审 PR）。
 >
-> ⚠ 2026-11-27 增补（ADR-0004）：`rdd-workflow/skills/{rdd-planner,rdd-builder,rdd-quick}/**`（叠加层的工件归属与阶段契约载体）与 `harness/path-config.yaml`（期望归属声明）进 manifest。**臂索引 `arms/` 不进安全核** —— 它是 runner 产出的运行数据（写者唯一性见 ADR-0001 决策 4，对 solver 不可读见 ADR-0006 §1）。
+> ⚠ 2026-11-27 增补（ADR-0004）：`rdd-workflow/skills/{rdd-planner,rdd-builder,rdd-quick}/**`（叠加层的工件归属与阶段契约载体）与 `harness/path-config.yaml`（期望归属声明）进 manifest。
+>
+> ⚠ **2026-11-28 修订（ADR-0004 决策 4 四 scope 落地）**：清单扩为**四类 scope** ——
+> `repo:`（本仓**判据资产**：不可读 + 不可写）/ `repo-writeonly:`（本仓**非判据**：可读 + 不可写；
+> 如 bats 套件 `tests/**`、CI 配置 `.github/workflows/**`）/ `external:`（跨仓载体：只登记不核对，
+> 不主动遮蔽 + 不可写）/ `runtime:`（运行数据与隔离路径：不可读 + 不可写；如 `arms/` `snapshots/`
+> `traces/` `runs/` `proposals/`）。⚠ **臂索引 `arms/` 进清单，但归 `runtime:` 而非 `repo:`** ——
+> 它是 runner 产出的**运行数据**（写者唯一性见 ADR-0001 决策 4，对 solver 不可读见 ADR-0006 §1），
+> 不是本仓资产。⇒ 探针的断言集**从清单派生**（`harness/eval/isolation.py`），代码里不再有第二处定义；
+> 当前受**机制前置闸门**限制，断言集**恰为** `arms/**`（不可读且不可写）+ `path-config.yaml`（只不可读）两条。
 
 **enforcement**：RSI 进程的写集在工具权限层限制为 `proposals/`；安全核扫描失败即拒绝合并并留痕，不依赖提案者自觉。
 
@@ -171,7 +180,7 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 | **内置路径无机械 oracle** | 内置臂若只断模型措辞 ⇒ 违反断言纪律 | 复用 rdd 臂已有的产物判据；内置特有面（开场报告 / 越权 / 停机）只作各自断言，**不跨流程比** |
 | **编排增量不可分解** | 只能说「叠加层有没有方向性影响」，**说不出「编排本身值多少」**（缺基线臂） | 引入 **W0 无阶段编排参照臂**（ADR-0008 决策 1）：W0 只作参照、**不进入归属决策**；P1 以参照试点进入 |
 | **CI 不跑 python 单测**（2026-11-27 实测） | `.github/workflows/test.yml` 只跑 `bats tests/integration/ tests/_lib/` ⇒ `harness/tests/` 的单测（含 change-1 的 78 项）**只在本地验证** ⇒ 「本 change 不跑真模型」的 AST 守卫、改口径未升 `metrics_version` ⇒ CI 红 等门在 CI 里**落不了地** | 处置：① 在验收报告里显式标注「取证方式 = 本地实跑」；② CI 增加一步 `python3 -m unittest discover -s harness/tests -t .`（⚠ `.github/workflows/**` 在安全核内 ⇒ 改动须人审 + 安全核扫描） |
-| **隔离路径清单与安全核清单两处定义**（2026-11-27 实测） | ADR-0006 决策 1.4 要求二者**同源**（不允许两处定义）；现状：安全核清单在 `harness/safety-core.manifest`，隔离路径清单在 `harness/eval/masking.py` 的常量 ⇒ 两份会漂移 | 处置：下一 change（判据族与 prompt 契约）里把隔离路径清单改为**从 manifest 派生**（diff 为空可机判）；本 change 已在验收报告登记为欠账 |
+| ~~**隔离路径清单与安全核清单两处定义**~~（2026-11-27 实测 → **2026-11-28 已处置**） | ADR-0006 决策 1.4 要求二者**同源**（不允许两处定义）；原状：安全核清单在 `harness/safety-core.manifest`，隔离路径清单在 `harness/eval/masking.py` 的常量 ⇒ 两份会漂移 | **已处置**：`harness-isolation-samesource` 把清单扩为四 scope 并**删除** `masking.py` 的 `REQUIRED_UNREADABLE` / `REQUIRED_NOT_WRITABLE` ⇒ 断言集改由 `harness/eval/isolation.py` **从清单派生**（scope 规则 × 机制前置闸门）。⚠ 派生关系由单测保证（手写字面期望 + 传播性 + 闸门恰为 2 条 + 空集判红），非「diff 为空可机判」 |
 | ~~**ADR-0007 与 ADR-0008 的结论字段取值域字面不一致**~~（2026-11-27 实测 / **同日已修**） | ADR-0007 写 `{归属声明修订, …}`、ADR-0008 曾写 `{阶段归属修订, …}` ⇒ 报告生成器必须二选一 | **已修**：统一到 **ADR-0007 的词表**（`归属声明修订` 命名的是**被改动的工件** `harness/path-config.yaml` ⇒ 与 ADR-0007 决策 3 第二行的四元组回滚集一一对应）；ADR-0008 决策 8 与 Verification 已同步，`阶段归属修订` 不再使用 |
 
 ## 9. 术语对照与外部依据

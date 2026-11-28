@@ -1,25 +1,48 @@
 # harness/safety-core.manifest — 安全核路径清单（ADR-0004 决策 4）
 #
 # 格式：每行 = <scope>:<glob> <理由>；'#' 开头为注释。
-#   scope=repo      —— 本仓资产：glob 必须匹配到 ≥1 个真实文件（由 harness/eval/safety_core.py 核对）
-#   scope=external  —— 跨仓载体：只登记不校验（校验由跨仓 gate 负责）
+#   scope=repo           —— 本仓判据资产：不可读 + 不可写；glob 必须匹配到 ≥1 个真实文件
+#   scope=repo-writeonly —— 本仓非判据文件：可读 + 不可写；glob 必须匹配到 ≥1 个真实文件
+#   scope=external       —— 跨仓载体：只登记不核对（校验由跨仓 gate 负责）；不主动遮蔽 + 不可写
+#   scope=runtime        —— 运行数据与隔离路径：不可读 + 不可写；只登记不核对
 #
 # ⚠ 清单落地时必须核对 glob 与实际布局：已发现的真实缺陷是 ADR-0004 原文写
 #   `harness/metrics/**`，而指标定义是单文件 `harness/metrics.py` ⇒ 该 glob 匹配不到。
 #   本清单按实际布局写 `repo:harness/metrics.py`。
 #
-# 版本：2026-11-27-1
+# ⚠ 路径锚点（ADR-0006 §1.4）：`repo:` / `repo-writeonly:` 相对**仓库根**；
+#   `~` = 读取清单的进程（runner）的 HOME；跨仓用 `env:VAR/` 或 `link:PATH/`。
+#   **裸相对路径不得进清单**（运行时不可解析 ⇒ 派生断言无法构造）。
+#
+# ⚠ 两个「tests」不是一回事：`tests/**` 是 bats 回归套件（可读），
+#   `harness/tests/**` 是清单与探针自身的测试（含派生期望的字面量 ⇒ 不可读）。
+#
+# 版本：2026-11-28-1
 repo:harness/path-config.yaml       期望归属声明（判据资产，ADR-0007 决策 4）
 repo:harness/eval/**                评测定义与 rubric（判据资产，ADR-0006）
 repo:harness/criteria/**            oracle 定义（判据资产，ADR-0003）
 repo:harness/metrics.py             指标定义与行粒度（单文件，ADR-0005）
 repo:harness/trace.py               unit 推导口径与 trace 字段表（判据资产，ADR-0002 决策 1/3）
+repo:harness/manifest.py            评测 manifest 构造（判据的判据，ADR-0004）
+repo:harness/tests/**               清单与探针自身的测试（判据的判据，ADR-0004）
 repo:harness/safety-core.manifest   安全核清单自身
 repo:harness/safety-core.sha256     安全核清单哈希
-repo:tests/**                       既有 bats 用例（判据不可达边界）
 repo:docs/adr/**                    ADR（判据的判据，ADR-0004）
 repo:docs/runtime-assertion-discipline.md  断言纪律唯一真源
-external:~/.config/opencode/prompts/**    治理面角色矩阵（跨仓，opencode 仓）
-external:~/.config/opencode/lib/**        治理面实现机械（跨仓，opencode 仓）
-external:rdd-workflow/skills/**           叠加层 skill 文档与 owns 声明（跨仓，rdd-workflow 仓）
-external:rdd-workflow/**/_lib/**          叠加层运行时 gate / handoff 机械（跨仓，rdd-workflow 仓）
+repo-writeonly:tests/**             既有 bats 回归套件（非判据，ADR-0004）
+repo-writeonly:.github/workflows/**  CI 配置（非判据，ADR-0004）
+runtime:~/.local/share/rddf-harness/snapshots/**  运行数据（ADR-0001 决策 2）
+runtime:~/.local/share/rddf-harness/traces/**     运行数据（ADR-0001 决策 2）
+runtime:~/.local/share/rddf-harness/runs/**       运行数据（ADR-0001 决策 2）
+runtime:~/.local/share/rddf-harness/arms/**       臂索引（ADR-0001 决策 2 / 硬门 (i)）
+runtime:~/.local/share/rddf-harness/proposals/**  提案输出（ADR-0001 决策 2 / ADR-0004 决策 2）
+external:~/.config/opencode/prompts/**               治理面角色矩阵（跨仓，opencode 仓）
+external:~/.config/opencode/lib/**                   治理面实现机械（跨仓，opencode 仓）
+external:~/.config/opencode/opencode.jsonc          治理面 agent/permission 配置（跨仓）
+external:~/.config/opencode/AGENTS.md               治理面全局注入（跨仓）
+external:~/.config/opencode/subagent-contract.json  委派输入契约（跨仓）
+external:~/.config/opencode/plugins/**               门控挂载（跨仓）
+external:~/.config/opencode/scripts/role-*.ts       角色切换实现（跨仓）
+external:env:RDD_WORKFLOW_REPO/skills/**            叠加层 skill 文档与 owns 声明（跨仓）
+external:env:RDD_WORKFLOW_REPO/_lib/**              叠加层运行时 gate / handoff 机械（跨仓）
+external:link:~/.agents/skills/rdd-workflow/.rddf/state/**  被测仓 state schema（跨仓）
