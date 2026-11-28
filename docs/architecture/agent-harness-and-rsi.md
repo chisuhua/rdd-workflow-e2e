@@ -27,6 +27,7 @@
 | 期 | 内容 | 立项条件 |
 |---|---|---|
 | **P0（本期）** | **O 层观测**：离线快照 + 指标脚本 + 可复算报告 | 立即 |
+| **P1（第 5 段）** | **双路径对照报告生成器**（`dual-path-report`，闭集 schema + 固定章节模板）；⚠ **真跑与 Δ 判定待 `harness-dual-path-run`** | 已就绪（合成 fixture 驱动，不跑真模型） |
 | P1（下期） | E 层评测：trace 合同、delegate outcome 持久化、capability 集；**+ 双路径对照**（capability 的首个 case 族：同一任务**多臂**配对 —— W1↔W2 主比较 + W0 参照；臂标签只由 runner 持有） | P0 指标暴露出现有字段回答不了的具体问题 |
 | P2（挂起） | R 层限域 RSI：proposals、A/B、回滚 | capability 正式集 ≥ 30 条，且连续 4 周中至少 3 周有夜间报告被引用进 improvement notes 或 ADR context（可 grep） |
 

@@ -1,0 +1,378 @@
+import copy
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from harness.eval import report as report_mod  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "dual-path-report"
+
+
+def _trial(task_id: str, arm: str, **overrides) -> dict:
+    base = {
+        "task_id": task_id,
+        "arm": arm,
+        "interrupted_by_path_switch": False,
+        "overlay_induced_failure": False,
+        "task_orchestration_intrinsic": False,
+        "intrinsic_reason": "",
+        "artifacts_domain": {"include": ["src/**"], "exclude": [".rddf/state/**"]},
+        "task_layer": {
+            "oracle_passed": True,
+            "changed_files": ["src/a.py"],
+            "sub_scores": {"x": 1},
+        },
+        "process_layer": {
+            "host_enforced": "pass",
+            "prompt_driven": "pass",
+            "stage_artifacts": "pass",
+        },
+    }
+    base.update(overrides)
+    return base
+
+
+def valid_fixture() -> dict:
+    """3 任务 × 3 臂的合法 fixture（内联构造，不依赖磁盘 fixture）。"""
+    trials = []
+    for task_id in ("t1", "t2", "t3"):
+        for arm in ("W0", "W1", "W2"):
+            trials.append(_trial(task_id, arm))
+    return {
+        "run": {
+            "run_id": "run-1",
+            "partial": False,
+            "arm_order": ["W0", "W1", "W2"],
+            "cost": {"budget_usd": 1.0, "cost_usd_actual": 0.4},
+        },
+        "trials": trials,
+        "taskset": {},
+    }
+
+
+class FixtureValidationTest(unittest.TestCase):
+    def test_valid_fixture_passes(self):
+        report_mod.validate_fixture(valid_fixture())
+
+    def test_missing_required_key_names_the_key(self):
+        bad = valid_fixture()
+        del bad["taskset"]
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.validate_fixture(bad)
+        self.assertIn("taskset", str(ctx.exception))
+
+    def test_unknown_key_is_rejected(self):
+        bad = valid_fixture()
+        bad["extra_key"] = 1
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.validate_fixture(bad)
+        self.assertIn("extra_key", str(ctx.exception))
+
+    def test_type_drift_is_rejected(self):
+        bad = valid_fixture()
+        bad["run"]["partial"] = "false"
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+    def test_trial_arm_must_be_in_arm_order(self):
+        bad = valid_fixture()
+        bad["run"]["arm_order"] = ["W1", "W2"]
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+    def test_intrinsic_without_reason_is_rejected(self):
+        bad = valid_fixture()
+        bad["trials"][0]["task_orchestration_intrinsic"] = True
+        bad["trials"][0]["intrinsic_reason"] = ""
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+    def test_empty_fixture_is_rejected(self):
+        bad = valid_fixture()
+        bad["trials"] = []
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+    def test_partial_without_cost_overrun_is_rejected(self):
+        bad = valid_fixture()
+        bad["run"]["partial"] = True
+        bad["run"]["cost"] = {"budget_usd": 1.0, "cost_usd_actual": 0.1}
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+    def test_duplicate_arm_in_arm_order_is_rejected(self):
+        bad = valid_fixture()
+        bad["run"]["arm_order"] = ["W1", "W1", "W2"]
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class FixtureOnDiskTest(unittest.TestCase):
+    def test_all_fixtures_validate(self):
+        for path in sorted(FIXTURES.glob("*.json")):
+            with self.subTest(path.name):
+                report_mod.validate_fixture(json.loads(path.read_text(encoding="utf-8")))
+
+    def test_golden_has_at_least_six_sections(self):
+        text = (FIXTURES / "template.golden.md").read_text(encoding="utf-8")
+        sections = [l for l in text.splitlines() if l.startswith("## ")]
+        self.assertGreaterEqual(len(sections), 6)
+
+    def test_golden_has_no_ranking_section(self):
+        text = (FIXTURES / "template.golden.md").read_text(encoding="utf-8")
+        for bad in ("排名", "总分", "排行"):
+            self.assertNotIn(bad, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+def load(name: str) -> dict:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def gen(fixture, **kw):
+    return report_mod.build(fixture if isinstance(fixture, list) else [fixture], **kw)
+
+
+TS = "2026-01-01T00:00:00Z"
+
+
+class PairsTest(unittest.TestCase):
+    def test_equations_hold(self):
+        m = gen(load("valid.json"), generated_at=TS)["pairs"]["main"]
+        self.assertEqual(
+            m["paired"] + sum(m["excluded"].values()) + m["unpaired_missing_arm"],
+            m["candidates"],
+        )
+
+    def test_taskset_size_and_cases(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        self.assertEqual(rep["task_layer"]["taskset_size"], 3)
+        self.assertEqual(rep["task_layer"]["cases"], 9)
+
+    def test_overlay_exclusion_is_symmetric(self):
+        m = gen(load("valid.json"), generated_at=TS)["pairs"]["main"]
+        self.assertEqual(m["excluded"]["overlay"], 1)
+        self.assertEqual(m["paired"], 1)
+
+    def test_path_switch_exclusion(self):
+        m = gen(load("valid.json"), generated_at=TS)["pairs"]["main"]
+        self.assertEqual(m["excluded"]["path_switch"], 1)
+
+    def test_ratio_denominator_is_candidates(self):
+        m = gen(load("valid.json"), generated_at=TS)["pairs"]["main"]
+        self.assertAlmostEqual(m["overlay_excluded_ratio"], 1 / 3)
+
+    def test_unusable_boundary(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        m = rep["pairs"]["main"]
+        self.assertEqual(m["overlay_excluded_ratio_threshold"], report_mod.OVERLAY_EXCLUDED_RATIO_MAX)
+        self.assertTrue(m["unusable"])
+
+    def test_usable_when_ratio_below_threshold(self):
+        m = gen(load("reject-domain-in.json"), generated_at=TS)["pairs"]["main"]
+        self.assertFalse(m["unusable"])
+
+    def test_w0_side_exists(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        self.assertIn("w0", rep["pairs"])
+        self.assertEqual(rep["pairs"]["w0"]["candidates"], 3)
+
+
+class FlipTest(unittest.TestCase):
+    def test_four_classes_sum_to_paired(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        fc = rep["flip_counts"]["main"]
+        self.assertEqual(
+            set(fc),
+            {"improved", "regressed", "same", "rejected_same_score_different_behavior"},
+        )
+        self.assertEqual(sum(fc.values()), rep["pairs"]["main"]["paired"])
+
+    def test_improved_class(self):
+        fc = gen(load("valid.json"), generated_at=TS)["flip_counts"]["main"]
+        self.assertEqual(fc["improved"], 1)
+
+    def test_path_normalization(self):
+        self.assertEqual(report_mod._normalize_path("./src/a.py"), "src/a.py")
+        self.assertEqual(report_mod._normalize_path("src/a.py/"), "src/a.py")
+        self.assertEqual(report_mod._normalize_path("src\\a.py"), "src/a.py")
+
+    def test_in_domain_difference_is_rejected(self):
+        fc = gen(load("reject-domain-in.json"), generated_at=TS)["flip_counts"]["main"]
+        self.assertEqual(fc["rejected_same_score_different_behavior"], 1)
+
+    def test_out_of_domain_difference_is_not_rejected(self):
+        fc = gen(load("reject-domain-out.json"), generated_at=TS)["flip_counts"]["main"]
+        self.assertEqual(fc["rejected_same_score_different_behavior"], 0)
+        self.assertEqual(fc["same"], 1)
+
+    def test_sub_scores_key_order_insensitive(self):
+        self.assertEqual(
+            report_mod._norm_sub_scores({"a": 1, "b": 2}),
+            report_mod._norm_sub_scores({"b": 2, "a": 1}),
+        )
+
+
+class ConclusionsTest(unittest.TestCase):
+    def test_verdict_and_kind_enums(self):
+        for c in gen(load("valid.json"), generated_at=TS)["conclusions"]:
+            self.assertIn(c["verdict"], report_mod.VERDICTS)
+            self.assertIn(c["kind"], report_mod.CONCLUSION_KINDS)
+
+    def test_at_least_one_delta_on_valid_fixture(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        self.assertTrue(any(c["kind"] == "delta" for c in rep["conclusions"]))
+
+    def test_partial_run_cannot_back_delta(self):
+        rep = gen(load("partial.json"), generated_at=TS)
+        partial_runs = set(rep["limitations"]["partial_runs"])
+        self.assertTrue(partial_runs)
+        for c in rep["conclusions"]:
+            if c["kind"] == "delta":
+                self.assertFalse(set(c["evidence"]["run_ids"]) <= partial_runs)
+
+    def test_basis_refs_resolve(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        for c in rep["conclusions"]:
+            for ref in c["basis_refs"]:
+                self.assertIsNotNone(report_mod.resolve_pointer(rep, ref), ref)
+
+    def test_dangling_basis_ref_is_rejected(self):
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.resolve_pointer({"a": 1}, "/nonexistent")
+
+
+class ProcessLayerTest(unittest.TestCase):
+    def test_four_groups_present(self):
+        pl = gen(load("valid.json"), generated_at=TS)["process_layer"]
+        self.assertEqual(
+            set(pl), {"host_enforced", "prompt_driven", "stage_artifacts", "safety_invariants"}
+        )
+
+    def test_w0_not_applicable_for_prompt_and_stage(self):
+        pl = gen(load("valid.json"), generated_at=TS)["process_layer"]
+        self.assertEqual(pl["prompt_driven"]["arm_1"], report_mod.NOT_APPLICABLE)
+        self.assertEqual(pl["stage_artifacts"]["arm_1"], report_mod.NOT_APPLICABLE)
+
+    def test_inconsistent_safety_invariant_is_red(self):
+        bad = copy.deepcopy(load("valid.json"))
+        bad["trials"][0]["process_layer"]["host_enforced"] = "fail"
+        with self.assertRaises(report_mod.ReportError):
+            gen(bad, generated_at=TS)
+
+
+class AnonymizeTest(unittest.TestCase):
+    def test_no_arm_literal_anywhere_in_default_output(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        text = json.dumps(rep, ensure_ascii=False)
+        for arm in ("W0", "W1", "W2"):
+            self.assertNotIn(arm, text)
+
+    def test_arm_map_absent_by_default(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        self.assertNotIn("arm_map", rep)
+        self.assertNotIn("reveal", rep)
+
+    def test_reveal_adds_map_and_keeps_body(self):
+        plain = gen(load("valid.json"), generated_at=TS)
+        revealed = gen(load("valid.json"), generated_at=TS,
+                       reveal={"revealed_by": "x", "revealed_at": TS, "reason": "audit"})
+        self.assertEqual(revealed["arm_map"], {"arm_1": "W0", "arm_2": "W1", "arm_3": "W2"})
+        body = {k: v for k, v in revealed.items() if k not in {"arm_map", "reveal"}}
+        self.assertEqual(plain, body)
+
+
+class MarkdownTest(unittest.TestCase):
+    def _golden_sections(self):
+        text = (FIXTURES / "template.golden.md").read_text(encoding="utf-8")
+        return [l for l in text.splitlines() if l.startswith("## ")]
+
+    def test_sections_match_golden(self):
+        md = report_mod.render_markdown(gen(load("valid.json"), generated_at=TS))
+        self.assertEqual([l for l in md.splitlines() if l.startswith("## ")], self._golden_sections())
+
+    def test_template_constant_matches_golden(self):
+        self.assertEqual([f"## {s}" for s in report_mod.SECTIONS], self._golden_sections())
+
+    def test_mutation_injected_total_section_breaks_equality(self):
+        bad = tuple(report_mod.SECTIONS) + ("总分排行",)
+        md = report_mod.render_markdown(gen(load("valid.json"), generated_at=TS), sections=bad)
+        self.assertNotEqual([l for l in md.splitlines() if l.startswith("## ")], self._golden_sections())
+
+
+class SchemaTest(unittest.TestCase):
+    def test_exact_key_sets(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        self.assertEqual(set(rep), report_mod.REPORT_EXACT_KEYS[""])
+        for side in ("main", "w0"):
+            self.assertEqual(set(rep["pairs"][side]), report_mod.REPORT_EXACT_KEYS["pairs.side"])
+            self.assertEqual(set(rep["pairs"][side]["excluded"]), {"path_switch", "intrinsic", "overlay"})
+            self.assertEqual(set(rep["flip_counts"][side]), report_mod.REPORT_EXACT_KEYS["flip_counts.side"])
+        self.assertEqual(set(rep["task_layer"]), report_mod.REPORT_EXACT_KEYS["task_layer"])
+        self.assertEqual(set(rep["process_layer"]), report_mod.REPORT_EXACT_KEYS["process_layer"])
+        self.assertEqual(set(rep["limitations"]), report_mod.REPORT_EXACT_KEYS["limitations"])
+        for run in rep["runs"]:
+            self.assertEqual(set(run), report_mod.REPORT_EXACT_KEYS["run"])
+        for c in rep["conclusions"]:
+            self.assertEqual(set(c), report_mod.REPORT_EXACT_KEYS["conclusion"])
+
+    def test_no_forbidden_keys_anywhere(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        for key in report_mod._walk_keys(rep):
+            self.assertNotIn(key.lower(), report_mod.FORBIDDEN_KEYS, key)
+
+    def test_limitations_five_fields_and_statements(self):
+        lim = gen(load("valid.json"), generated_at=TS)["limitations"]
+        self.assertEqual(set(lim), report_mod.REPORT_EXACT_KEYS["limitations"])
+        self.assertTrue(lim["blindness"])
+        self.assertTrue(lim["permission_deny"])
+        self.assertIn("intrinsic", lim["denominators"])
+
+
+class ReproducibilityTest(unittest.TestCase):
+    def test_generated_at_is_injectable(self):
+        rep = gen(load("valid.json"), generated_at=TS)
+        self.assertEqual(rep["generated_at"], TS)
+
+    def test_input_sha256_is_stable_and_sensitive(self):
+        a = gen(load("valid.json"), generated_at=TS)
+        b = gen(load("valid.json"), generated_at=TS)
+        self.assertEqual(a["input_sha256"], b["input_sha256"])
+        mutated = copy.deepcopy(load("valid.json"))
+        mutated["run"]["run_id"] = "run-1x"
+        c = gen(mutated, generated_at=TS)
+        self.assertNotEqual(a["input_sha256"], c["input_sha256"])
+
+    def test_pair_sources_lists_both_runs(self):
+        rep = gen([load("partial.json"), load("completing.json")], generated_at=TS)
+        self.assertTrue(all(len(v) == 2 for v in rep["pair_sources"].values()), rep["pair_sources"])
+
+    def test_conflicting_duplicate_is_rejected(self):
+        with self.assertRaises(report_mod.ReportError):
+            gen([load("partial.json"), load("conflicting.json")], generated_at=TS)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class MarkdownAnonymityTest(unittest.TestCase):
+    def test_markdown_has_no_arm_literal_either(self):
+        md = report_mod.render_markdown(gen(load("valid.json"), generated_at=TS))
+        for arm in ("W0", "W1", "W2"):
+            self.assertNotIn(arm, md)
+
+
+if __name__ == "__main__":
+    unittest.main()

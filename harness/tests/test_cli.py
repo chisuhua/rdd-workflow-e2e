@@ -151,3 +151,59 @@ class CliTest(unittest.TestCase):
         self.assertEqual(manifest["kind"], "eval")
         self.assertEqual(len(manifest["path_config_version"]), 64)
         self.assertEqual(manifest["budget_usd"], 0.0)
+
+
+class DualPathReportCliTest(unittest.TestCase):
+    FIXTURES = Path(__file__).resolve().parent / "fixtures" / "dual-path-report"
+
+    def _run(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            CLI + list(args), cwd=str(REPO_ROOT), capture_output=True, text=True, check=False
+        )
+
+    def test_green_path_writes_both_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = self._run(
+                "dual-path-report",
+                "--fixture", str(self.FIXTURES / "valid.json"),
+                "--out", tmp,
+                "--generated-at", "2026-01-01T00:00:00Z",
+            )
+            out = Path(tmp)
+            names = sorted(p.name for p in out.iterdir())
+            payload = json.loads((out / "dual-path-report.json").read_text(encoding="utf-8"))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(names, ["dual-path-report.json", "dual-path-report.md"])
+        self.assertEqual(payload["generated_at"], "2026-01-01T00:00:00Z")
+
+    def test_reveal_without_revealed_by_exits_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = self._run(
+                "dual-path-report",
+                "--fixture", str(self.FIXTURES / "valid.json"),
+                "--out", tmp,
+                "--reveal",
+            )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+
+    def test_reveal_with_operator_writes_arm_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = self._run(
+                "dual-path-report",
+                "--fixture", str(self.FIXTURES / "valid.json"),
+                "--out", tmp,
+                "--reveal", "--revealed-by", "alice", "--reason", "audit",
+            )
+            payload = json.loads((Path(tmp) / "dual-path-report.json").read_text(encoding="utf-8"))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(payload["arm_map"], {"arm_1": "W0", "arm_2": "W1", "arm_3": "W2"})
+        self.assertEqual(payload["reveal"]["revealed_by"], "alice")
+
+    def test_invalid_fixture_exits_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text("{}", encoding="utf-8")
+            proc = self._run(
+                "dual-path-report", "--fixture", str(bad), "--out", tmp,
+            )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)

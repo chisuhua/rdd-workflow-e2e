@@ -146,6 +146,8 @@ python3 -m unittest discover -s harness/tests -t .
 | `harness/manifest.py::build_eval` | `kind=eval` manifest（14 字段） | ADR-0005 §3 |
 | `harness/criteria/cases/*.json` + `harness/criteria/oracle.py` | cap 集首族 case（机械 oracle + reference / alternative / mutation） | ADR-0003 决策 3；主题文档 §6 |
 | `harness/eval/audit.py` | 判据审计三率 + 冻结扩量判定 | ADR-0005 指标定义；ADR-0003 决策 4 |
+| `harness/eval/report.py` | 双路径对照报告生成器（闭集 schema · `pairs` 分类 · 四类翻转 · 结论词表 · Markdown 渲染） | ADR-0008 决策 3/4/5/8 |
+| `harness/tests/fixtures/dual-path-report/**` | 报告的**合成 fixture**（测试输入，**不是**判据资产）+ `template.golden.md`（章节 golden） | ADR-0008 :220（结构断言） |
 
 
 ---
@@ -246,3 +248,28 @@ python3 -c "from harness.eval import cases, contract; from pathlib import Path; 
 - **判据资产**：`harness/path-config.yaml`、`harness/safety-core.manifest`、
   `harness/eval/**`、`harness/criteria/**` 均在安全核内 ⇒ 落地强制人审 + 安全核扫描
   （ADR-0004 决策 2）。
+
+
+---
+
+# 两类报告（别混）
+
+| | `report`（O 层指标报告） | `dual-path-report`（双路径对照报告） |
+|---|---|---|
+| 入口 | `python3 -m harness.run` → `runs/<ts>/report.md` | `python3 -m harness.eval.cli dual-path-report` |
+| 实现 | `harness/run.py::render_report` | `harness/eval/report.py` |
+| 回答什么 | **一次 run** 的指标（O 层观测） | **W1 ↔ W2**（主比较）与参照臂的**归属边界**，不是排名 |
+| 产物 | `runs/<ts>/report.md` | `dual-path-report.json`（唯一真源）+ `.md`（从 JSON 渲染） |
+| 判据 | ADR-0001 / ADR-0005 | ADR-0008 决策 3/4/5/8 |
+
+⚠ **双路径对照报告禁止排名 / 单一总分**：由**闭集 schema**（每层恰好哪些 key + 未知 key ⇒ 报错）
+与**固定章节模板**（golden + 变异测试）保证，**不靠措辞 grep**。
+
+```bash
+# 生成（默认匿名臂名；报告正文用 arm_1..arm_N）
+python3 -m harness.eval.cli dual-path-report --fixture <fixture.json> --out /tmp/report
+
+# 揭盲（必须署名 + 留痕；正文仍用 arm_*，只额外追加 arm_map / reveal）
+python3 -m harness.eval.cli dual-path-report --fixture <fixture.json> --out /tmp/report \
+  --reveal --revealed-by <name> --reason <为什么>
+```

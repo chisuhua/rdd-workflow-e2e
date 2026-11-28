@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import arms_index as arms_index_mod
@@ -23,6 +24,7 @@ from . import audit as audit_mod
 from . import isolation as isolation_mod
 from . import masking as masking_mod
 from . import path_config as path_config_mod
+from . import report as report_mod
 from . import taskset as taskset_mod
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -156,6 +158,37 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+
+def _cmd_dual_path_report(args: argparse.Namespace) -> int:
+    """双路径对照报告（ADR-0008）。⚠ 与 `harness/run.py` 的 O 层指标报告是两类不同的报告。"""
+    if args.reveal and not args.revealed_by:
+        print("✗ --reveal 必须同时给 --revealed-by（防「无名揭盲」）", file=sys.stderr)
+        return 2
+    fixtures = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.fixture]
+    reveal = None
+    if args.reveal:
+        reveal = {
+            "revealed_by": args.revealed_by,
+            "revealed_at": args.generated_at,
+            "reason": args.reason,
+        }
+    try:
+        report = report_mod.build(fixtures, generated_at=args.generated_at, reveal=reveal)
+    except report_mod.ReportError as exc:
+        print(f"✗ {exc}", file=sys.stderr)
+        return 1
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "dual-path-report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (out / "dual-path-report.md").write_text(
+        report_mod.render_markdown(report), encoding="utf-8"
+    )
+    print(f"✓ 报告已产出: {out / 'dual-path-report.json'} / {out / 'dual-path-report.md'}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="harness.eval.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -195,6 +228,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--budget-usd", default="0.0")
     p.add_argument("--cost-usd-actual", default="0.0")
     p.set_defaults(func=_cmd_eval_manifest)
+
+    p = sub.add_parser("dual-path-report", help="双路径对照报告（ADR-0008）")
+    p.add_argument("--fixture", action="append", required=True, help="输入 fixture（可重复）")
+    p.add_argument("--out", required=True, help="输出目录")
+    p.add_argument("--generated-at", default=datetime.now(timezone.utc).isoformat())
+    p.add_argument("--reveal", action="store_true")
+    p.add_argument("--revealed-by", default="")
+    p.add_argument("--reason", default="")
+    p.set_defaults(func=_cmd_dual_path_report)
 
     p = sub.add_parser("audit", help="判据审计汇总")
     p.add_argument("--findings", required=True)

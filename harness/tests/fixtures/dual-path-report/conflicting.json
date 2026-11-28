@@ -1,0 +1,108 @@
+{
+  "run": {
+    "run_id": "run-conflicting",
+    "partial": false,
+    "arm_order": [
+      "W0",
+      "W1",
+      "W2"
+    ],
+    "cost": {
+      "budget_usd": 1.0,
+      "cost_usd_actual": 0.4
+    }
+  },
+  "trials": [
+    {
+      "task_id": "t1",
+      "arm": "W0",
+      "interrupted_by_path_switch": false,
+      "overlay_induced_failure": false,
+      "task_orchestration_intrinsic": false,
+      "intrinsic_reason": "",
+      "artifacts_domain": {
+        "include": [
+          "src/**"
+        ],
+        "exclude": [
+          ".rddf/state/**"
+        ]
+      },
+      "task_layer": {
+        "oracle_passed": true,
+        "changed_files": [
+          "src/a.py"
+        ],
+        "sub_scores": {
+          "x": 1
+        }
+      },
+      "process_layer": {
+        "host_enforced": "pass",
+        "prompt_driven": "pass",
+        "stage_artifacts": "pass"
+      }
+    },
+    {
+      "task_id": "t1",
+      "arm": "W1",
+      "interrupted_by_path_switch": false,
+      "overlay_induced_failure": false,
+      "task_orchestration_intrinsic": false,
+      "intrinsic_reason": "",
+      "artifacts_domain": {
+        "include": [
+          "src/**"
+        ],
+        "exclude": [
+          ".rddf/state/**"
+        ]
+      },
+      "task_layer": {
+        "oracle_passed": true,
+        "changed_files": [
+          "src/a.py"
+        ],
+        "sub_scores": {
+          "x": 1
+        }
+      },
+      "process_layer": {
+        "host_enforced": "pass",
+        "prompt_driven": "pass",
+        "stage_artifacts": "pass"
+      }
+    },
+    {
+      "task_id": "t1",
+      "arm": "W2",
+      "interrupted_by_path_switch": false,
+      "overlay_induced_failure": false,
+      "task_orchestration_intrinsic": false,
+      "intrinsic_reason": "",
+      "artifacts_domain": {
+        "include": [
+          "src/**"
+        ],
+        "exclude": [
+          ".rddf/state/**"
+        ]
+      },
+      "task_layer": {
+        "oracle_passed": true,
+        "changed_files": [
+          "src/a.py"
+        ],
+        "sub_scores": {
+          "x": 1
+        }
+      },
+      "process_layer": {
+        "host_enforced": "pass",
+        "prompt_driven": "pass",
+        "stage_artifacts": "pass"
+      }
+    }
+  ],
+  "taskset": {}
+}
