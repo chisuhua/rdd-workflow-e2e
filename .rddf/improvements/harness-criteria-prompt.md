@@ -97,7 +97,7 @@ change-1 的判据审计（pilot-001 → 003）把 `judge_defect_rate` 从 1.0 �
 
 | 项 | 出处 | 归属 |
 |---|---|---|
-| **隔离清单与安全核清单同源**（ADR-0006 §1.4：现两处定义）+ manifest 第三 scope（承载 `~/.local/share/rddf-harness/arms/**`）+ 路径锚点化（`repo:`/`home:` 运行时解析，兼容 worktree）+ **修 `masking` CLI 恒红缺陷**（`_cmd_masking` 从不填 `unreadable_paths` ⇒ 恒返回 1） | ADR-0006 §1.4 / ADR-0004 决策 4 | **`harness-isolation-samesource`**（前置：**architect 先修订 ADR-0006 §1.4 / ADR-0004 决策 4 的 manifest scope 与映射规则**） |
+| **隔离清单与安全核清单同源**（ADR-0006 §1.4：现两处定义）+ **manifest 四 scope**（`repo:` 判据资产 / `repo-writeonly:` 非判据本仓文件 / `external:` 跨仓载体 / `runtime:` 运行数据与隔离路径，`arms/**` 归后者）+ **路径锚点化**（`repo:` 相对仓库根、`~` = runner 的 HOME 且解析时固化、外部仓 `env:` / `link:` 锚点）+ **探针断言集改派生** + **修 `masking` CLI 恒红缺陷** + 补清单欠覆盖条目 | ADR-0004 决策 4 / ADR-0006 §1.4（**ADR 修订已完成**） | **`harness-isolation-samesource`**（前置已满足；注意清单增补与 `parse_manifest` 白名单改动**必须同批**，否则 `ValueError`） |
 | `skip_rate` + `executed/pass/fail/skip` 四元组 gate | ADR-0003 决策 8 / ADR-0005 §1 | `harness-dual-path-run`（需 runner 产出运行结果 + skip 基线工件 + CI python 步骤） |
 | `oracle_mutation_catch_rate` 的**率形态**（分母足够大的候选评估口径 + 阈值数值） | ADR-0005 §2 / §5 | `harness-p2` 候选评估（本期只交付「红集匹配 + 覆盖率」两项可判别指标） |
 | ADR-0003 决策 3 ⑦ 的**运行面**（solver 读不到 case 定义的运行时探针） | ADR-0003 决策 3 / ADR-0006 §5 | `harness-dual-path-run`（memo 硬门 (i)） |
@@ -116,7 +116,7 @@ change-1 的判据审计（pilot-001 → 003）把 `judge_defect_rate` 从 1.0 �
 | 1 | `harness-p1` | 双路径对照就绪资产 | — | ✅ 已归档（17/17 AC） |
 | 2 | `harness-trace` | unit trace 投影 | 1 | ✅ 已归档（14/14 AC） |
 | 3 | **`harness-criteria-prompt`**（本文件） | 判据契约链（contract 真源 + prompt 渲染 + tier + 双哈希 + 重跑 gate + 红集归因 + 审计 `oracle_sha`） | 1 | 立项中 |
-| 4 | `harness-isolation-samesource` | 隔离清单同源 + manifest 第三 scope + 路径锚点化 + `masking` CLI 修复 | **ADR-0006 §1.4 / ADR-0004 修订**（architect） | 待立项（**被 ADR 前置阻塞**） |
+| 4 | `harness-isolation-samesource` | 隔离清单同源 + **manifest 四 scope** + 路径锚点化（`repo:`/`~`/`env:`/`link:`）+ 探针改派生 + `masking` CLI 修复 + 清单欠覆盖补齐 | **ADR-0006 §1.4 / ADR-0004 修订**（architect，✅ 已完成） | **立项中** |
 | 5 | `harness-report` | 对照报告生成器 + 输入 fixture schema | 3 | 待立项 |
 | 6 | `harness-dual-path-run` | 对照 run + runner + 轻量档隔离 + memo 硬门 (i)(ii) + 四元组 gate | 3/4/5 + **真模型预算** | 待立项 |
 
@@ -130,7 +130,7 @@ change-1 的判据审计（pilot-001 → 003）把 `judge_defect_rate` 从 1.0 �
 | P0-4 `oracle_mutation_catch_rate` 分母 5、恒 1.0 ⇒ 换成 `mutation_red_match_rate` + `check_mutation_coverage`；删 0.5 阈值；修 cap-002 note | ✅ 采纳（率形态推迟到 P2 候选评估） |
 | P0-5 `skip_rate` + 四元组 gate 在无 runner 下是空话 ⇒ 整条推迟 | ✅ 采纳（进推迟表 → `harness-dual-path-run`） |
 | P0-6 重跑 gate 缺状态模型；`criteria_version` 与 `taskset_version` 被混用 | ✅ 采纳（`baseline.json` 三件套 + 双哈希分开 + 基线更新人审） |
-| P0-7 隔离块的三个洞（manifest 无 arms scope / 派生把 W2 打死 / `masking` CLI 恒红） | ✅ 采纳 ⇒ 随 P0-1 拆走，并在推迟表写明修法要点与前置 |
+| P0-7 隔离块的三个洞（manifest 无 arms scope / 派生把 W2 打死 / `masking` CLI 恒红） | ✅ 采纳 ⇒ 随 P0-1 拆走，并在推迟表写明修法要点与前置（**最终形态 = 四 scope**，见 ADR-0004 决策 4 的 2026-11-28 修订） |
 | P0-8 `tier` 用 ADR 三值；`mutations` ≠ adversarial 层；命名口径债 | ✅ 采纳（adversarial 零成员；`cap-` 命名与 `task_orchestration_intrinsic` 登记为已知口径债） |
 | P0-9 审计记录缺 `oracle_sha`；改 oracle 后审计脱钩 | ✅ 采纳（AC 含 `oracle_sha` + `pilot-004` + 一致性断言） |
 | P0-10 sha256 AC 恒真（sidecar 只哈希 manifest 一个文件） | ✅ 采纳（改成「只在 manifest 变化时同步」；「覆盖整棵安全核树」进推迟表） |

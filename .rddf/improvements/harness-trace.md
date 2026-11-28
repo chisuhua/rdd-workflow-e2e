@@ -104,7 +104,7 @@ ADR-0002 已经把 trace 合同写死（字段表 / `trace_version` / 演化规�
 | 5 | `harness-dual-path-run` | 对照 run（三臂）+ runner + **轻量档隔离与臂索引的作用范围扩展**（ADR-0006 §5 memo 硬门 (i)(ii)(iii) 的门控对象即本 change）+ 每 trial 前 `.rddf/state/**` 断言 | change-2/3/4 | 待立项 |
 
 > ⚠ **本表已被后续拆分取代**：`harness-criteria-prompt` 立项时按 metis 的 P0 意见再拆出
-> `harness-isolation-samesource`（隔离清单同源 + manifest 第三 scope + 路径锚点化 + `masking` CLI 修复，
+> `harness-isolation-samesource`（隔离清单同源 + **manifest 四 scope** + 路径锚点化 + 探针改派生 + `masking` CLI 修复，
 > **前置是 architect 修订 ADR-0006 §1.4 / ADR-0004 决策 4**）⇒ **唯一真源改为
 > `.rddf/improvements/harness-criteria-prompt.md` 的「拆分后的 change 序列」**（6 段）。本表保留作历史记录。
 
