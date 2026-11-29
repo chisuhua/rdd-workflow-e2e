@@ -470,14 +470,29 @@ def build(fixtures, *, generated_at: str, reveal: dict | None = None, sections=N
     # ── 局限与分母声明 ──
     partial_runs = [f["run"]["run_id"] for f in fixtures if f["run"]["partial"]]
     intrinsic_count = pairs["main"]["excluded"]["intrinsic"]
+    tasks_n = len(by_task)
+    n1_note = (
+        "；n=1 ⇒ Δ **无分辨率意义**（1/1 = 100pp，5pp 阈值对其无抑制；"
+        "任一对称剔除即 paired=0 ⇒ 无 Δ）"
+        if tasks_n == 1
+        else ""
+    )
     limitations = {
-        "blindness": "臂不可完全盲化：skill 列表可反推（ADR-0008 决策 6）",
+        "blindness": (
+            "臂不可完全盲化：skill 列表可反推（ADR-0008 决策 6）；"
+            "且轻量档下 **API key 对 solver 进程可达** ⇒ 理论上可自行调 API 做额外的事，臂间差异可能失真；"
+            "真跑的遮蔽断言集只覆盖事实可得子集（skill 列表快照 / 软链存在性 / PATH / env），"
+            "`rdd_call_success_count` / `unknown_skill_probe_result` 两项**未覆盖**"
+        ),
         "permission_deny": (
             "权限拒绝事件进 trace，污染工具错误协变量（ADR-0008 :194；仅用于零 skill 需求任务）"
         ),
         "denominators": (
             f"剔除 task_orchestration_intrinsic 的 {intrinsic_count} 个任务 ⇒ 编排增量被低估（保守方向）；"
-            f"参照臂配对分母 {pairs['w0']['paired']} ≠ 主配对分母 {pairs['main']['paired']}，Δ 不可直接相减"
+            f"参照臂配对分母 {pairs['w0']['paired']} ≠ 主配对分母 {pairs['main']['paired']}，Δ 不可直接相减；"
+            f"tasks_n={tasks_n}{n1_note}；"
+            "对称剔除敏感性：任一次对称整对剔除（path_switch / overlay / intrinsic）都会清空 Δ"
+            "（n=1 时剔除一次即 paired=0 ⇒ 无 Δ ⇒ 这是预期结果，不是失败）"
         ),
         "excluded_counts": {
             "path_switch": pairs["main"]["excluded"]["path_switch"],
@@ -506,7 +521,13 @@ def build(fixtures, *, generated_at: str, reveal: dict | None = None, sections=N
                 "kind": "delta",
                 "verdict": "列入观察",
                 "basis_refs": ["/pairs/main/paired", "/flip_counts/main/improved"],
-                "evidence": {"task_ids": paired_tasks, "run_ids": non_partial_runs},
+                "evidence": {
+                    "task_ids": paired_tasks,
+                    "run_ids": non_partial_runs,
+                    "tasks_n": len(by_task),
+                    # ⚠ n=1 的 Δ 无分辨率意义 ⇒ 任何 Δ 引用无效（ADR-0008 决策 4 的期待管理）
+                    "no_decision_use": len(by_task) == 1,
+                },
             }
         )
     conclusions.append(

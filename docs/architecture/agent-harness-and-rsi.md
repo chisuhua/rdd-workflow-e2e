@@ -27,7 +27,8 @@
 | 期 | 内容 | 立项条件 |
 |---|---|---|
 | **P0（本期）** | **O 层观测**：离线快照 + 指标脚本 + 可复算报告 | 立即 |
-| **P1（第 5 段）** | **双路径对照报告生成器**（`dual-path-report`，闭集 schema + 固定章节模板）；⚠ **真跑与 Δ 判定待 `harness-dual-path-run`** | 已就绪（合成 fixture 驱动，不跑真模型） |
+| **P1（第 5 段）** | **双路径对照报告生成器**（`dual-path-report`，闭集 schema + 固定章节模板） | 已就绪（合成 fixture 驱动，不跑真模型） |
+| **P1（第 6 段后半）** | **真跑编排 + 阶段 A 实跑**（`harness-dual-path-run`：`dual-path-run` + 臂条件化 + 投影 + 熔断） | **链路已贯通**（2026-11-28：`cap-001` × {W0,W1,W2} = 3 trial 全跑完，oracle 全绿，实际 $0.00063 / 预算 $0.30）；⚠ **n=1 ⇒ Δ 无分辨率意义**（不产出归属结论） |
 | P1（下期） | E 层评测：trace 合同、delegate outcome 持久化、capability 集；**+ 双路径对照**（capability 的首个 case 族：同一任务**多臂**配对 —— W1↔W2 主比较 + W0 参照；臂标签只由 runner 持有） | P0 指标暴露出现有字段回答不了的具体问题 |
 | P2（挂起） | R 层限域 RSI：proposals、A/B、回滚 | capability 正式集 ≥ 30 条，且连续 4 周中至少 3 周有夜间报告被引用进 improvement notes 或 ADR context（可 grep） |
 
@@ -121,6 +122,21 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 **本环境的容器档能力已实测**（2026-11-19）：当前容器本身是 ECI 实例，可在容器内用 `aliyun eci CreateContainerGroup` 创建 spot 沙箱（无 NAS / 无 EIP），`eci ExecContainerCommand` 执行命令，`DeleteContainerGroup` 销毁；新实例 `/workspace` 为空、`/home/ubuntu` 仅默认 dotfiles ⇒ 判据与历史天然不可达。脚本：`~/my-docker-env/aliyun_sandbox.sh`。无需 Docker daemon（当前是 containerd 管理的 ECI）。
 
 **注意**：隔离 ≠ 确定性。隔离保证 agent 读不到评分器；确定性保证同一 artifacts 重跑同分（需要固定 seed/模型/参数与非 LLM 评分器）。两者判据不可混写。
+
+### 5.5 阶段 A 的真跑形态（2026-11-28，`harness-dual-path-run` 实测）
+
+轻量档下真跑的可复算形态（**每条都是实测结论**，不是设计意图）：
+
+| 项 | 形态 | 实测依据 |
+|---|---|---|
+| **臂隔离** | 每臂一个**独立 HOME**（治理面按白名单复制 + 叠加层按**软链目标**摘除）+ 每 HOME 一个**常驻 service**（`service set port` + `service start`） | 臂 HOME 的 `w0` agent 可用、session 落预期 DB；⚠ `--standalone` 的私有 server **不写成本** ⇒ 不用它 |
+| **成本来源** | 只能从**真实 DB** 的 `session_v2.cost` 读（solver env 显式 `OPENCODE_DB=<真实 DB>`） | 同 prompt / 同 10557 input tokens：arm 本地 DB ⇒ **0.0**，真实 DB ⇒ **8.71e-5** ⇒ 「不污染」= **不修改既有行**（只能追加） |
+| **宿主副作用** | 宿主写门在 trial 工作区留 `.rddf/state/role-claims.json`（`agent=build` 的臂才有）⇒ 投影前**定点删除**（只删「全部 claim 都属本 trial session」的那份），删了什么写进 run record | 三臂实测：W0 无、W1/W2 各 1 份 |
+| **独立 uid** | **skipped**：`opencode` 二进制在 `~/.home`（0750）下、真实 DB（0600）对其他 uid 不可写 ⇒ 无 sudo 可达路径 | AC 的 skip 条款：skipped **不计 pass** |
+| **判据与流程工件** | `cap-001` 的 `only_paths` 扫**整个工作区** ⇒ 流程工件（`.rddf/**` / `openspec/**`）会被判越权写 ⇒ Δ 极可能反映**工件差异**而非任务质量 | 本轮 W2 未写流程工件 ⇒ oracle 全绿；结构冲突仍在（**不改判据**，登记在 known-gaps） |
+
+⚠ **n=1 的 Δ 无分辨率意义**（1/1 = 100pp，5pp 阈值对其无抑制）⇒ 阶段 A 的合法结论只有
+`kind=limitation` + `verdict=列入观察`（`kind=delta` 若存在，`evidence.tasks_n == 1` 且 `no_decision_use == true`）。
 
 ## 6. R 层（改进，P2，挂起）
 

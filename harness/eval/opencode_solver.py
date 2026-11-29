@@ -38,11 +38,29 @@ def build_argv(*, agent: str, model: str, session: str, prompt: str) -> list[str
     ]
 
 
-def build_env(*, arm: str, arm_home: Path, base_env: dict | None = None) -> dict:
-    """solver 的环境（白名单 + 凭据显式注入 + 无会话毒化变量）。"""
-    env = arm_runtime.solver_env(arm=arm, home=arm_home, base_env=base_env)
+def build_env(*, arm: str, arm_home: Path, base_env: dict | None = None,
+              db_path: Path | None = None) -> dict:
+    """solver 的环境（白名单 + 凭据显式注入 + 无会话毒化变量）。
+
+    ⚠ `db_path` ⇒ 显式写 `OPENCODE_DB`：成本只能从**真实 DB** 读（实测 arm 本地 DB 恒 0）。
+    """
+    env = arm_runtime.solver_env(arm=arm, home=arm_home, base_env=base_env,
+                                 db_path=db_path)
     arm_runtime.assert_no_session_poison(env)
     return env
+
+
+SESSION_PREFIX = "ses"
+
+
+def require_session_label(session: str) -> str:
+    """⚠ 实测：`--session` **必须是 `ses` 前缀**的 id，否则宿主直接报错退出
+    （`Expected a string starting with "ses"`，rc=1，且不产生 session）。"""
+    if not session.startswith(SESSION_PREFIX):
+        raise ValueError(
+            f'--session 必须以 "{SESSION_PREFIX}" 开头（实测：非 ses 前缀被宿主拒绝）: {session!r}'
+        )
+    return session
 
 
 def read_session_id(events: list[dict]) -> str | None:
@@ -111,14 +129,16 @@ def run(
     db_path: Path | None = None,
     timeout: int = budget.DEFAULT_TIMEOUT_SECONDS,
     base_env: dict | None = None,
+    agent: str | None = None,
 ) -> dict:
     """跑一次真 solver。返回 `{returncode, timeout, events, session_id, cost}`。
 
     ⚠ 成本为 `None` ⇒ 读不到（调用方**不得**当 0）。
     """
-    argv = build_argv(agent="w0" if arm == "W0" else "build",
+    require_session_label(session)
+    argv = build_argv(agent=agent or ("w0" if arm == "W0" else "build"),
                       model=model, session=session, prompt=prompt)
-    env = build_env(arm=arm, arm_home=arm_home, base_env=base_env)
+    env = build_env(arm=arm, arm_home=arm_home, base_env=base_env, db_path=db_path)
     timed_out = False
     try:
         proc = subprocess.run(argv, cwd=str(workspace), env=env, capture_output=True,

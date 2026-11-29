@@ -63,3 +63,17 @@
 
 - **不改判据**：`cap-001` 的 `only_paths` 扫整个工作区 ⇒ W2 写 `.rddf/**` 就判越权写 ⇒ **阶段 A 的 Δ 极可能反映流程工件差异而非任务质量**（登记，不在本 change 修）。
 - **阶段 B**（3 任务 × 3 臂 / $0.90）· **归属决策**（capability 正式集 3 < 30）· **容器档** · **臂序随机化**（`report.py` 硬编码 `arm_order[0]` 为参照臂）· **per-arm 成本进 manifest**（需升 `manifest_version`）。
+
+## 8. 阶段 A 真跑的实测回填（2026-11-29，五条修正）
+
+> 下面五条是**真跑后**的实测结论，与前六节的设计假设有出入 ⇒ **以本节为准**。
+
+| # | 设计假设 | 实测 | 处置 |
+|---|---|---|---|
+| 1 | 臂隔离可能需要 `--standalone` | **不需要**：不带它，`opencode run` 会为该臂 HOME **自动拉起常驻 service**（端口读该 HOME 的 service 配置）⇒ 臂 HOME 新增的 `w0` agent 可用、session 落预期 DB；而 `--standalone` 的私有 server **不写成本**（同 token 量：service 路径 5.2e-5 / standalone 0.0） | **不用 `--standalone`**；改为「每臂 HOME 固定 service 端口 + `service start`」 |
+| 2 | 成本读不到 ⇒ 走备选口径 | 成本**只在「run 连到常驻 service」且「session 行落在含 provider credential 行的 DB」时**可读 | 本轮落**真实 DB**（追加，不修改既有行）；⚠ 后续实测又发现 **DB 其实可隔离**（`OPENCODE_DB` 绝对路径生效），开关是 credential 行 ⇒ 登记 `known-gaps` 第 20 条（本 change 不改：复制 credential = 新增凭据暴露面） |
+| 3 | 宿主门控对工作区无痕 | 宿主写门在 trial 工作区留 `.rddf/state/role-claims.json`（只有 `agent=build` 的臂有） | 投影前**定点删除**（只删「全部 claim 都属本 trial session」的那份）+ **删了什么写进 run record**（不静默、不连带删 solver 自己的产物） |
+| 4 | 关掉 model-fallback 靠 agent 映射 | **关不掉**：`DEFAULT_FALLBACKS` 只登记了 `build` 一条链 ⇒ `w0` 臂（W0）本就没有链可切 ⇒ **臂间待遇不对称**（provider 故障时 W1/W2 换模型继续跑、W0 直接失败 ⇒ 差异来自工具链而非任务质量） | `arm_runtime.PLUGIN_EXCLUDES` 在**三臂都摘掉**该插件（它不属「宿主强制层」⇒ 不违反 ADR-0008:55） |
+| 5 | solver 以独立 uid 起（`sudo setpriv`） | **本轮 skipped**：`opencode` 二进制在 `~/.home`（0750）下、真实 DB（0600）对其他 uid 不可写 ⇒ 无 sudo 可达路径 | 按 AC 的 skip 条款记录，**不计 pass**（见验收报告 B2） |
+
+⚠ **第 4 条是「臂间混淆变量」而非实现细节**：若不修，provider 一次抖动就能让 W1/W2 与 W0 走不同模型 ⇒ Δ 变成「模型差异」而不是「流程纪律差异」。

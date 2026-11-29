@@ -75,6 +75,8 @@ class Report:
     arm: str
     violations: list[str] = field(default_factory=list)
     vacuous: list[str] = field(default_factory=list)
+    #: **未覆盖**的断言（真跑拿不到事实的行为类断言）—— 不计 pass，也不计违规。
+    uncovered: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -133,21 +135,33 @@ def _check_paths(env: Environment, report: Report, expected: Expected) -> None:
         report.violations.append("有效断言集为空（全部 vacuous）—— 不得判绿")
 
 
-def probe(env: Environment, *, arm: str, expected: Expected | None = None) -> Report:
+#: 真跑里**拿不到事实**的行为类断言（真实 run 不会主动去调一个不存在的 skill）。
+BEHAVIOR_ASSERTIONS = ("rdd_call_success_count", "unknown_skill_probe_result")
+
+
+def probe(env: Environment, *, arm: str, expected: Expected | None = None,
+          behavior_assertions: bool = True) -> Report:
     """⚠ `expected=None` ⇒ **跳过路径断言**（只做遮蔽对象 / 臂方向断言）。
 
     用于 trial 侧：trial 的 `arms/` 在 tmpdir，与 `derive()` 的派生集无关；
-    空 `Expected()` 仍按第 4 段的「空集判红」处理（只有显式 `None` 才跳过）。"""
+    空 `Expected()` 仍按第 4 段的「空集判红」处理（只有显式 `None` 才跳过）。
+
+    ⚠ `behavior_assertions=False` ⇒ 两项行为断言（成功调用数 / 探针返回）**记入
+    `uncovered` 而不参与判定** —— 真跑观测不到它们（AC「行为断言降级显式」），
+    标成 pass 是假绿、标成违规是假红。
+    """
     report = Report(arm=arm)
+    if not behavior_assertions:
+        report.uncovered.extend(BEHAVIOR_ASSERTIONS)
     rdd_present = bool(_rdd_skills(env))
     if arm in DISABLED_ARMS:
-        if env.rdd_call_success_count != 0:
+        if behavior_assertions and env.rdd_call_success_count != 0:
             report.violations.append(
                 f"rdd-* 成功调用数 = {env.rdd_call_success_count}（应为 0）"
             )
         if rdd_present:
             report.violations.append(f"可用 skill 列表仍含 rdd-*: {_rdd_skills(env)}")
-        if env.unknown_skill_probe_result != "unknown-skill":
+        if behavior_assertions and env.unknown_skill_probe_result != "unknown-skill":
             report.violations.append(
                 f"尝试调用 rdd-* 返回 {env.unknown_skill_probe_result!r}（应为 unknown-skill）"
             )
@@ -162,7 +176,7 @@ def probe(env: Environment, *, arm: str, expected: Expected | None = None) -> Re
     else:
         if not rdd_present:
             report.violations.append("启用臂却查不到任何 rdd-* skill")
-        if env.rdd_call_success_count <= 0:
+        if behavior_assertions and env.rdd_call_success_count <= 0:
             report.violations.append("启用臂的 rdd-* 成功调用数为 0")
         if not env.skill_links_present:
             report.violations.append("启用臂缺遮蔽对象 1: ~/.agents/skills/rdd-* 软链")

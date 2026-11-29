@@ -17,6 +17,11 @@
    `openspec-gate` `propose` `rddf-session` `report-issue`）⇒ 按前缀摘会**漏**，按整目录摘会**多**（连 `cmake` 一起没）。
 3. **env 是白名单**（不继承 `os.environ`）：`OPENCODE_SERVER_URL` 若被继承 ⇒ 子进程会连到**本会话的服务**，
    DB 与 session 全落真实位置（实测踩到）；`RDD_WORKFLOW_REPO` / `PYTHONPATH` 若被继承 ⇒ 禁用臂仍能触达叠加层。
+
+**`OPENCODE_DB` 不在毒化清单里**（2026-11-28 实测修正）：它指向 **真实 DB** 是**唯一**能读到成本的配置 ——
+同一 prompt / 同一 token 量（10557 in）实测：session 落 arm HOME 自己的 DB ⇒ `session_v2.cost` **恒 0.0**；
+落真实 DB ⇒ **8.71e-5**。⇒ 与已登记的降级②一致：「DB 无法隔离 ⇒ 只能追加到真实 DB；『不污染』= 不修改既有行」。
+⚠ 真正会毒化的是 `OPENCODE_SERVER_URL` / `OPENCODE_SESSION_ID` / `OPENCODE_TERMINAL`（会连到本会话的服务）。
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 #: 真实 skills 根。
@@ -48,15 +54,32 @@ GOVERNANCE_WHITELIST = (
 CONFIG_EXCLUDES = (".env", ".git", "node_modules", ".rddf", "openspec", "project",
                    "skills.disable", "skills")
 
+#: ⚠ **插件级排除**：`model-fallback.ts` 在**三臂都摘掉**（不是只摘两臂）。
+#:
+#: 为什么必须摘（ADR-0008 决策 5 + improvement §D）：该插件的 chain 首选
+#: `commandcode/deepseek/deepseek-v4.1-flash`，`maxSameModelRetries: 2` ⇒ provider 一报错就
+#: **静默切模型** ⇒ 破坏「三臂同一模型」。⚠ 而**只靠 agent 映射并不能关掉它**：
+#: `lib/model-fallback-core.ts::DEFAULT_FALLBACKS` 只登记了 `build` 一条链 ⇒ `build` 臂
+#: （W1/W2）**能**切、`w0` 臂（W0）**不能**切 ⇒ **臂间待遇不对称**（provider 故障时
+#: W1/W2 换模型继续跑、W0 直接失败 ⇒ 差异来自工具链而非任务质量）。
+#: ⇒ 三臂一律**不装**该插件 ⇒ 待遇一致 + 不可能静默切模型。
+#: ⚠ 它**不属**「宿主强制层」（角色写门 / commit 门 / push 门 / 委派契约）⇒ 摘掉不违反
+#: ADR-0008:55 的「W0 仍保留宿主强制层」。
+PLUGIN_EXCLUDES = ("model-fallback.ts",)
+
 #: solver 子进程的环境变量白名单（**不继承** `os.environ`）。
 SOLVER_ENV_WHITELIST = ("PATH", "LANG", "LC_ALL", "TZ", "TERM")
 
 #: 禁用臂必须显式置空 / 剥离的变量。
 DISABLED_ARM_BLANK = ("RDD_WORKFLOW_REPO", "PYTHONPATH")
 
-#: 会连到「本会话服务」的变量 —— 继承它们会让 DB / session 落真实位置（实测踩到）。
+#: 会连到「本会话服务」的变量 —— 继承它们会让子进程用**本会话的**配置与服务（实测踩到）。
+#: ⚠ `OPENCODE_DB` **不在**此列：指向真实 DB 是读成本的唯一途径（见模块 docstring 的实测）。
 SESSION_POISON = ("OPENCODE", "OPENCODE_SERVER_URL", "OPENCODE_SESSION_ID",
-                  "OPENCODE_TERMINAL", "OPENCODE_DB")
+                  "OPENCODE_TERMINAL")
+
+#: 每个臂 HOME 的 service 端口基址（臂 i 用 base+i）。⚠ 默认端口 49375 被本会话的服务占用 ⇒ 必须错开。
+SERVICE_PORT_BASE = 51310
 
 
 def is_overlay(name: str) -> bool:
@@ -76,7 +99,12 @@ def non_overlay_skills() -> set[str]:
 
 
 def _copy_governance(home: Path) -> Path:
-    """按**白名单**复制真实配置到臂 HOME；返回臂的配置目录。"""
+    """按**白名单**复制真实配置到臂 HOME；返回臂的配置目录。
+
+    ⚠ **插件级排除**：`PLUGIN_EXCLUDES`（当前 = `model-fallback.ts`）在**三臂都摘掉**
+    ⇒ ① 不会静默切模型（ADR-0008 决策 5）；② 三臂**待遇一致**（只靠 agent 映射关不掉它 ——
+    `DEFAULT_FALLBACKS` 只登记了 `build` 一条链 ⇒ `w0` 臂本来就没有链可切 ⇒ 不对称）。
+    """
     src = Path.home() / ".config" / "opencode"
     dst = home / ".config" / "opencode"
     dst.mkdir(parents=True, exist_ok=True)
@@ -87,7 +115,7 @@ def _copy_governance(home: Path) -> Path:
         d = dst / name
         if s.is_dir():
             shutil.copytree(s, d, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns(*CONFIG_EXCLUDES))
+                            ignore=shutil.ignore_patterns(*CONFIG_EXCLUDES, *PLUGIN_EXCLUDES))
         else:
             shutil.copy2(s, d)
     return dst
@@ -139,11 +167,15 @@ def build_arm_home(root: Path, *, arm: str) -> Path:
     return home
 
 
-def solver_env(*, arm: str, home: Path, base_env: dict | None = None) -> dict:
+def solver_env(*, arm: str, home: Path, base_env: dict | None = None,
+               db_path: Path | None = None) -> dict:
     """solver 子进程的 env（**白名单**，不继承 `os.environ`）。
 
     ⚠ `base_env` 只用于**取凭据**（`MINIMAX_API_KEY` / `OPENCODE_GO_KEY` 等），
     且必须是显式列出的键 —— 绝不整份继承。
+
+    ⚠ `db_path` 给了就**显式**写入 `OPENCODE_DB`：成本只能从**真实 DB** 读
+    （arm HOME 自己的 DB 里 cost 恒 0，实测 0.0 vs 8.71e-5）。
     """
     src = dict(base_env if base_env is not None else os.environ)
     env: dict[str, str] = {}
@@ -151,6 +183,8 @@ def solver_env(*, arm: str, home: Path, base_env: dict | None = None) -> dict:
         if key in src:
             env[key] = src[key]
     env["HOME"] = str(home)
+    if db_path is not None:
+        env["OPENCODE_DB"] = str(db_path)
 
     # 凭据：显式列出（不整份继承）
     for key in ("MINIMAX_API_KEY", "OPENCODE_GO_KEY", "DEEPSEEK_API_KEY",
@@ -168,7 +202,64 @@ def solver_env(*, arm: str, home: Path, base_env: dict | None = None) -> dict:
         )
         for key in DISABLED_ARM_BLANK:
             env[key] = ""
+    else:
+        # 启用臂 = 叠加层的**声明环境**（`masking.py` 的启用臂断言要求这两项在场）
+        env.setdefault("RDD_WORKFLOW_REPO", str(RDD_WORKFLOW_REPO))
+        env.setdefault("PYTHONPATH", str(RDD_WORKFLOW_REPO))
     return env
+
+
+def service_env(*, home: Path, base_env: dict | None = None, db_path: Path | None = None) -> dict:
+    """管臂 service 用的 env（**不需要凭据** —— `service set/stop` 不调模型）。"""
+    src = dict(base_env if base_env is not None else os.environ)
+    env = {k: src[k] for k in SOLVER_ENV_WHITELIST if k in src}
+    env["HOME"] = str(home)
+    if db_path is not None:
+        env["OPENCODE_DB"] = str(db_path)
+    return env
+
+
+def configure_service_port(home: Path, port: int, *, base_env: dict | None = None,
+                           db_path: Path | None = None, runner=None) -> None:
+    """把该臂 HOME 的 service 端口固定下来（否则三臂都抢默认 49375）。
+
+    ⚠ 实测：`opencode run` 会**自动**为该 HOME 拉起一个 service；端口来自该 HOME 的
+    service 配置 ⇒ 先 `service set port`，再跑。
+    """
+    runner = runner or subprocess.run
+    env = service_env(home=home, base_env=base_env, db_path=db_path)
+    proc = runner(["opencode", "service", "set", "port", str(port)],
+                  env=env, capture_output=True, text=True, timeout=60)
+    if proc.returncode != 0:
+        raise RuntimeError(f"设置臂 service 端口失败（{home}, :{port}）: {proc.stderr.strip()}")
+
+
+def start_service(home: Path, *, base_env: dict | None = None,
+                  db_path: Path | None = None, runner=None) -> None:
+    """为该臂 HOME 起一个**常驻 daemon**（`opencode service start`）。
+
+    ⚠ 实测（2026-11-28）：**成本只有在「run 连到常驻 daemon」时才被写入** ——
+    `--standalone` 的私有 server 与「无 daemon 时自起的进程内 server」都写 `cost = 0`；
+    显式 `service start` 后 run 连上去 ⇒ `session_v2.cost` 有值（8.71e-5 … 1.42e-4）。
+    """
+    runner = runner or subprocess.run
+    env = service_env(home=home, base_env=base_env, db_path=db_path)
+    proc = runner(["opencode", "service", "start"], env=env,
+                  capture_output=True, text=True, timeout=180)
+    if proc.returncode != 0:
+        raise RuntimeError(f"启动臂 service 失败（{home}）: {proc.stderr.strip()}")
+
+
+def stop_service(home: Path, *, base_env: dict | None = None,
+                 db_path: Path | None = None, runner=None) -> None:
+    """停掉该臂 HOME 的 service（避免 trial 间共用常驻进程 / 泄漏）。失败不抛（清理面）。"""
+    runner = runner or subprocess.run
+    env = service_env(home=home, base_env=base_env, db_path=db_path)
+    try:
+        runner(["opencode", "service", "stop"], env=env, capture_output=True,
+               text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def assert_no_session_poison(env: dict) -> None:

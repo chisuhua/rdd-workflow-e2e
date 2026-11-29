@@ -74,6 +74,21 @@ class ArmHomeTest(unittest.TestCase):
             self.assertFalse((cfg_dir / "node_modules").exists())
             self.assertFalse((cfg_dir / "skills").exists())
 
+    def test_model_fallback_plugin_is_absent_in_all_arms(self):
+        """⚠ 三臂**一律**不装 model-fallback：它会静默切模型（ADR-0008 决策 5）。
+
+        ⚠ 只靠 agent 映射**关不掉**它：`DEFAULT_FALLBACKS` 只登记了 `build` 一条链 ⇒
+        W1/W2 能切、W0 不能切 ⇒ 臂间待遇不对称 ⇒ provider 故障时差异来自工具链而非任务质量。
+        """
+        for arm in ("W0", "W1", "W2"):
+            with tempfile.TemporaryDirectory() as tmp:
+                home = ar.build_arm_home(Path(tmp), arm=arm)
+                plugins = home / ".config/opencode/plugins"
+                self.assertFalse((plugins / "model-fallback.ts").exists(), arm)
+                # 治理面**仍在**（ADR-0008:55）
+                for name in ("commit-gate.ts", "role-gate.ts", "subagent-contract.ts"):
+                    self.assertTrue((plugins / name).is_file(), f"{arm}: {name} 应保留")
+
 
 class SolverEnvTest(unittest.TestCase):
     def test_disabled_arm_blanks_overlay_vars_and_path(self):
@@ -85,10 +100,25 @@ class SolverEnvTest(unittest.TestCase):
         self.assertEqual(env["PYTHONPATH"], "")
         self.assertNotIn(str(Path.home() / ".local" / "bin"), env["PATH"])
 
-    def test_w2_keeps_real_path(self):
+    def test_w2_keeps_real_path_and_declares_overlay_env(self):
+        """启用臂 = 叠加层的**声明环境**：`masking` 的启用臂断言要求这两项在场。"""
         env = ar.solver_env(arm="W2", home=Path("/tmp/h"),
                             base_env={"PATH": "/usr/bin:/bin", "OPENCODE_GO_KEY": "k"})
-        self.assertNotIn("RDD_WORKFLOW_REPO", env)
+        self.assertEqual(env["RDD_WORKFLOW_REPO"], str(ar.RDD_WORKFLOW_REPO))
+        self.assertEqual(env["PYTHONPATH"], str(ar.RDD_WORKFLOW_REPO))
+
+    def test_db_path_sets_opencode_db_and_is_not_poison(self):
+        """⚠ 实测：成本只能从**真实 DB** 读 ⇒ `OPENCODE_DB` 必须在白名单里（不是毒化变量）。"""
+        env = ar.solver_env(arm="W1", home=Path("/tmp/h"),
+                            base_env={"PATH": "/usr/bin", "OPENCODE_GO_KEY": "k"},
+                            db_path=Path("/real/opencode.db"))
+        self.assertEqual(env["OPENCODE_DB"], "/real/opencode.db")
+        ar.assert_no_session_poison(env)   # 不得因 OPENCODE_DB 抛错
+
+    def test_service_env_has_no_credentials(self):
+        env = ar.service_env(home=Path("/tmp/h"),
+                             base_env={"PATH": "/usr/bin", "OPENCODE_GO_KEY": "k"})
+        self.assertNotIn("OPENCODE_GO_KEY", env)
 
     def test_missing_credentials_is_fail_closed(self):
         with self.assertRaises(SystemExit):

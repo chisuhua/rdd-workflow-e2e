@@ -250,6 +250,58 @@
 | **代价（为何本轮不做）** | 新增第五个 scope 需同步 **5 处真源**：ADR-0004 决策 4 的 scope 表 · `harness/eval/safety_core.py::SCOPE_WHITELIST` · `test_scope_whitelist_is_exactly_four_values` · manifest 头部注释（受 `test_manifest_header_scope_set_equals_whitelist` 约束）· ADR-0006 §1.4 派生表 ⇒ 跨 3 个 change 面，不适合夹在「ADR-0001 目录增补」里做 |
 | **复现命令** | `grep -n "scope" harness/safety-core.manifest \| head; sed -n '38,52p' docs/adr/ADR-0004-rsi-write-boundary-and-safety-core.md` |
 
+## 2026-11-28 新发现：第 17–19 条 —— 阶段 A 真跑（`harness-dual-path-run`）暴露的三项**评测面**缺口
+
+> 三条都**归属本仓的评测面**（harness），不是 opencode 仓的缺口 ⇒ 登记在此，处置由本仓承担。
+> 事实来源：`cap-001` × {W0,W1,W2} 阶段 A 真跑（run `phase-a-20261128T184305Z`，3 trial 全跑完，
+> 实际 $0.00063 / 预算 $0.30；oracle 三臂全绿）。
+
+### 17. 轻量档下 **API key 对 solver 进程可达** ⇒ 臂间差异可能失真
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（评测面 · ADR-0006 §2 轻量档的已知边界） |
+| **当前判定** | **未闭合**（容器档才有凭据隔离 ⇒ 触发线未到） |
+| **事实** | 阶段 A 的 solver 进程内**可见** `OPENCODE_GO_KEY`（显式注入，`sudo setpriv` 的 `env_reset` 会剥 ⇒ 必须显式传）⇒ solver **理论上可自行调 API** 做任务之外的事 ⇒ 臂间差异可能失真 |
+| **影响** | ① 「Δ 反映流程纪律」这一读法有**未排除的混淆变量**（solver 自调 API 的行为差异）；② 报告的 `limitations.blindness` 已显式登记（API key 可达），但**不等于**已排除 |
+| **处置** | 已进 `limitations.blindness`（报告生成器 `report.py` 的 limitations 文本）；**不**在本 change 修 |
+| **复现命令** | `grep -n "OPENCODE_GO_KEY" harness/eval/arm_runtime.py; python3 -c "import json;print(json.load(open('/tmp/opencode/run-a/dual-path-report.json'))['limitations']['blindness'])"` |
+
+### 18. `masking.py` 的**遮蔽粒度**按 `rdd-` 前缀判 ⇒ 与「叠加层按软链目标判定」不一致（遮蔽断言可能**假绿**）
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（评测面 · `harness/eval/masking.py` 的判定口径） |
+| **当前判定** | **部分闭合**（本 change 已按软链目标判定叠加层；`masking.py` 的**行为断言**一侧仍按前缀） |
+| **事实** | `~/.agents/skills` 现 40 项，其中 **10+ 个不带 `rdd-` 前缀**但软链到 rdd-workflow 仓（`_lib` `add-improve` `contract-check` `cross-repo-protocol` `deps` `feature` `openspec-gate` `propose` `rddf-session` `report-issue`）⇒ `masking.py::_rdd_skills`（按 `rdd-` 前缀）**看不到**这些条目 ⇒ 禁用臂的「可用 skill 列表仍含 rdd-*」断言对它们**恒绿** |
+| **影响** | 禁用臂（W0/W1）的遮蔽断言存在**假绿**面：真正被摘除与否，判据看不见 |
+| **处置（本轮已做）** | ① 叠加层判定改按**软链目标**（`arm_runtime.is_overlay`，本 change 落地）；② `masking.probe` 增 `behavior_assertions=False` 开关 ⇒ 真跑只断言**事实可得**子集（skill 列表快照 / 软链存在性 / PATH / env），两项行为断言标**未覆盖**并进 limitations；③ `masking.py` 内部的**前缀口径本身**未改（改它属判据侧变更 ⇒ 需独立 change） |
+| **复现命令** | `ls -la ~/.agents/skills/ | grep -v "rdd-" | grep "\->" ; grep -n "startswith(\"rdd-\")" harness/eval/masking.py` |
+
+### 19. 成本**不可得**时的记账口径未定（`cost_usd_actual` 不得写 0）
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（评测面 · ADR-0005 §3 的 `cost_usd_actual` 口径） |
+| **当前判定** | **部分闭合**（本 change 实测出可读的路径，但「不可得」的备选口径**仍未定**） |
+| **事实** | 阶段 A 实测出**成本只在「run 连到常驻 service」时写入**，且**只在真实 DB** 里可读：① `--standalone` 的私有 server ⇒ `session_v2.cost` 恒 0.0；② session 落 arm HOME 自己的 DB ⇒ 恒 0.0（同 prompt / 同 10557 input tokens：真实 DB 8.71e-5 vs 本地 DB 0.0）；③ `OPENCODE_DB` 只支持 `:memory:`（实测）⇒ **无法隔离** ⇒ 只能追加到真实 DB（⇒「不污染」= 不修改既有行） |
+| **影响** | 「成本读不到」不是理论风险而是**常态路径**（前两条）⇒ 若沿用「读不到就写 0」，`cost_usd_actual` 会是**假数据** ⇒ 熔断与预算声明失去意义 |
+| **处置（本轮已做）** | ① `budget.read_cost_polling` 读不到 ⇒ 返回 `None`（**不写 0**）⇒ `budget.after_trial` 标 `cost_unavailable` 且**不**据此判 partial；② 阶段 A 走「每臂一个常驻 service + `OPENCODE_DB` 指真实 DB」的形态 ⇒ 三臂成本均可读（W0 1.20e-4 / W1 8.22e-5 / W2 4.28e-4） |
+| **仍未闭合** | 「成本确实不可得」时的**正式记账口径**（`cost_usd_actual` 记 `null` + `cost_coverage < 1`？`report.py` 现要求该字段为数值 ⇒ 需决策）**未做** ⇒ 归本仓待办 |
+| **复现命令** | `python3 -c "import sqlite3;c=sqlite3.connect('file:/home/ubuntu/.local/share/opencode/opencode.db?mode=ro',uri=True);print(c.execute(\"select id,cost from session_v2 where id='ses_harnessphasea20261128T184305Zw2'\").fetchall())"` |
+
+### 20. ⚠ **推翻**：DB **可以**隔离 —— 成本可读性的真正开关是「DB 里有没有 provider credential 行」
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（评测面 · 对本仓既有结论的**事实修正**） |
+| **当前判定** | **已澄清（2026-11-29）**：先前登记的「`OPENCODE_DB` 只支持 `:memory:` ⇒ DB 无法隔离」**不准确** ⇒ 本条取代它 |
+| **先前结论（已废）** | 「`OPENCODE_DB` 在 opencode 实现里**只支持 `:memory:`**，`XDG_DATA_HOME` 也不生效 ⇒ 只能追加到真实 DB」 |
+| **实测（本次）** | ① `OPENCODE_DB=<绝对路径>` **生效**：service 启动后该路径下**真的建出** `trial.db`（含 `-shm` / `-wal`），session 落在**该 trial 自己的 DB** 里 ⇒ **DB 隔离可行**；② 代价：**该 DB 内 `session_v2.cost` 恒 0.0**（即使 session 与 token 数与真实 DB 完全一致）；③ 把真实 DB 的 `credential` 表（10 行）**复制**进 trial DB 后 ⇒ **成本立刻可读**（7.275e-05）⇒ ⇒ **开关不是「DB 路径」，而是「DB 里有没有 provider credential 行」**（成本由 provider 侧的账户/凭据上下文算出，不是由 token 数算） |
+| **对既有结论的影响** | ① 「只能追加真实 DB ⇒ 不污染 = 不修改既有行」这条**降级不再必要** ⇒ 阶段 A 可做到**真隔离**（每个 trial 一个自己的 DB）；② 但**凭据复制进 trial DB** 意味着**凭据落盘到 trial 工作区** ⇒ 与「API key 对 solver 可达」是同一条风险线（见第 17 条），需要单独裁决（是否允许把 credential 行复制进可被 solver 触达的目录） |
+| **本轮处置** | 阶段 A 的三个 trial **仍用真实 DB**（成本可读 + 不额外复制凭据）⇒ 结论有效；「真隔离 + 凭据复制」的形态**已具备可行性证据但未实施** ⇒ 留给下一个 change 裁决（凭据落盘位置是否可接受） |
+| **复现命令** | 见 `harness/eval/dual_path_run.py` 模块 docstring 的三条实测；复现脚本：`python3 -m harness.eval.cli dual-path-run --case cap-001 --arms W1 --model opencode-go/deepseek-v4.1-flash --out /tmp/opencode/iso-check --max-cost-usd-total 0.30 --max-cost-usd-per-trial 0.10 --retry 0`（把 `--db` 指向 trial 内路径 ⇒ 观察 `cost` 恒 0） |
+
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 
 这 4 条**归属本仓的 L2 harness**（探针脚本 + 测试骨架），不进上面的跨仓表；

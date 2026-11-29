@@ -26,9 +26,14 @@ def run(
     arm: str,
     env: masking.Environment,
     expected: masking.Expected | None = None,
+    behavior_assertions: bool = True,
 ) -> tuple[bool, list[str]]:
-    """⚠ `expected=None` ⇒ 只做 `.rddf/state` 与遮蔽对象断言（不做路径断言）。"""
-    """返回 `(ok, problems)`。`ok=False` 时调用方**必须中止该 trial**。"""
+    """返回 `(ok, problems)`。`ok=False` 时调用方**必须中止该 trial**。
+
+    ⚠ `expected=None` ⇒ 只做 `.rddf/state` 与遮蔽对象断言（不做路径断言）。
+    ⚠ `behavior_assertions=False` ⇒ 两项行为断言**不计 pass 也不计违规**（真跑观测不到，
+    见 `masking.probe`）；调用方须自行把它们记进 limitations。
+    """
     problems: list[str] = []
 
     for label, root in (("trial 工作区", trial_workspace), ("solver HOME", solver_home)):
@@ -36,7 +41,8 @@ def run(
         if state.exists():
             problems.append(f"{label} 下存在 .rddf/state（每 trial 前必须不存在）: {state}")
 
-    report = masking.probe(env, arm=arm, expected=expected)
+    report = masking.probe(env, arm=arm, expected=expected,
+                           behavior_assertions=behavior_assertions)
     problems.extend(report.violations)
     # ⚠ vacuous 不计 pass —— 但也**不得**静默放过（否则「什么都没测到」= 绿）
     problems.extend(f"vacuous（空转，不计 pass）: {item}" for item in report.vacuous)

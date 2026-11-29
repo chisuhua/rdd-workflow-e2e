@@ -44,6 +44,21 @@ class EnvTest(unittest.TestCase):
             oc.build_env(arm="W1", arm_home=Path("/tmp/h"), base_env={"PATH": "/usr/bin"})
 
 
+class SessionLabelTest(unittest.TestCase):
+    def test_label_must_start_with_ses(self):
+        """⚠ 实测：非 `ses` 前缀会被宿主直接拒绝（rc=1，且不产生 session）。"""
+        with self.assertRaises(ValueError):
+            oc.require_session_label("smoke-w1")
+        self.assertEqual(oc.require_session_label("ses_abc"), "ses_abc")
+
+    def test_run_rejects_bad_label_before_spawning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                oc.run(arm="W1", arm_home=Path(tmp), workspace=Path(tmp),
+                       model=MODEL, session="bad-label", prompt="T",
+                       base_env={"PATH": "/usr/bin", "OPENCODE_GO_KEY": "k"})
+
+
 class SessionIdTest(unittest.TestCase):
     def test_read_from_first_event_with_session_id(self):
         events = [{"type": "step_start"}, {"type": "step_start", "sessionID": "ses_abc"}]

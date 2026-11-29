@@ -15,12 +15,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import arms_index as arms_index_mod
 from . import audit as audit_mod
+from . import cases as cases_mod
 from . import feasibility as feasibility_mod
 from . import isolation as isolation_mod
 from . import trial_runner as trial_runner_mod
@@ -161,6 +163,156 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 
 
 
+def _git_head(path: Path) -> str:
+    """某仓的 HEAD（拿不到 ⇒ 空串，**不猜**）。"""
+    proc = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=False)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _build_eval_manifest(*, run_id: str, model: str, arms_index_path: Path,
+                         budget_usd: float, cost_usd_actual: float,
+                         snapshot_sha: str) -> dict:
+    """`kind=eval` manifest（ADR-0005 §3 的 14 字段）。
+
+    ⚠ 三个 SHA 的口径（E 组）：`opencode_sha` = opencode 仓 HEAD ·
+    `product_sha` = rdd-workflow 仓 HEAD · `snapshot_sha` = **trial 基线提交 id**
+    （⚠ 它不是 ADR-0005 原义的「离线快照」—— 已在 limitations 登记）。
+    """
+    from harness import manifest as manifest_mod
+    from harness.eval import criteria_hash, path_config, prompt_set
+
+    index_file = Path(arms_index_path)
+    return manifest_mod.build_eval(
+        opencode_sha=_git_head(Path.home() / ".config" / "opencode"),
+        product_sha=_git_head(Path("/workspace/main/rdd-workflow")),
+        model_id=model,
+        prompt_version=prompt_set.prompt_version(REPO_ROOT),
+        criteria_version=criteria_hash.criteria_version(DEFAULT_CASES),
+        taskset_version=criteria_hash.taskset_version(DEFAULT_CASES),
+        snapshot_sha=snapshot_sha,
+        path_config_version=path_config.version(DEFAULT_DECL),
+        arms_index_sha256=path_config.sha256_file(index_file) if index_file.is_file() else "",
+        budget_usd=budget_usd,
+        cost_usd_actual=cost_usd_actual,
+    )
+
+
+def _cmd_dual_path_run(args: argparse.Namespace) -> int:
+    """阶段 A 真跑（**花钱**）：`cap-001` × {W0,W1,W2} + 报告产出。"""
+    from . import dual_path_run as dpr
+    from . import opencode_solver
+
+    arms = [a.strip() for a in args.arms.split(",") if a.strip()]
+    retry = int(args.retry)
+    total_cap = float(args.max_cost_usd_total)
+    per_trial = float(args.max_cost_usd_per_trial)
+    if retry != 0:
+        print(f"✗ retry 必须为 0（已批准预算：不重试），实际 {retry}", file=sys.stderr)
+        return 2
+
+    case_path = Path(args.case) if args.case.endswith(".json") else (
+        DEFAULT_CASES / f"{args.case}.json"
+    )
+    case = cases_mod.load(case_path)
+    prompt_file = Path(args.prompt_file) if args.prompt_file else (
+        REPO_ROOT / "harness" / "criteria" / "task-prompts" / f"{case['id']}.md"
+    )
+    # ⚠ solver 输入 = 任务 prompt 的**逐字节**内容（不现场渲染，防漂移）
+    prompt = prompt_file.read_text(encoding="utf-8")
+
+    run_id = args.run_id or datetime.now(timezone.utc).strftime("phase-a-%Y%m%dT%H%M%SZ")
+    run_dir = Path(args.out)
+    if args.arms_index:
+        arms_index_path = Path(args.arms_index)
+    else:
+        arms_index_path = (Path.home() / ".local" / "share" / "rddf-harness" / "arms"
+                           / run_id / "arms.jsonl")
+    db_path = Path(args.db) if args.db else opencode_solver.find_db_path()
+
+    result = dpr.run(
+        case=case,
+        arms=arms,
+        model=args.model,
+        prompt=prompt,
+        prompt_file=prompt_file,
+        run_id=run_id,
+        run_dir=run_dir,
+        arms_index_path=arms_index_path,
+        total_cap_usd=total_cap,
+        per_trial_cap_usd=per_trial,
+        db_path=db_path,
+        retry=retry,
+        timeout=int(args.timeout),
+        service_hooks=not args.no_service_hooks,
+    )
+
+    manifest = dpr.build_run_manifest(
+        run_id=run_id,
+        model=args.model,
+        plan=result["plan"],
+        trials=result["trials"],
+        retry=retry,
+        budget_usd=total_cap,
+        cost_usd_actual=result["spent_usd"],
+        partial=result["partial"],
+        uncovered=dpr.UNCOVERED_BEHAVIOR_ASSERTIONS,
+    )
+    (run_dir / "run-manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    # `kind=eval` manifest（ADR-0005 §3 的 14 字段；**不升** manifest_version）
+    eval_manifest = _build_eval_manifest(
+        run_id=run_id, model=args.model, arms_index_path=arms_index_path,
+        budget_usd=total_cap, cost_usd_actual=result["spent_usd"],
+        snapshot_sha=next((t.baseline_head for t in result["trials"] if t.baseline_head), ""),
+    )
+    (run_dir / "eval-manifest.json").write_text(
+        json.dumps(eval_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    for trial in result["trials"]:
+        print(f"{trial.arm}: {trial.status} session={trial.session_id} "
+              f"cost={trial.cost_usd} oracle={trial.oracle and trial.oracle.get('passed')}")
+        for problem in trial.problems:
+            print(f"  ✗ {problem}")
+
+    fixture = dpr.build_fixture(
+        run_id=run_id,
+        arms=result["plan"],
+        trials=result["trials"],
+        partial=result["partial"],
+        budget_usd=total_cap,
+        cost_usd_actual=result["spent_usd"],
+    )
+    (run_dir / "fixture.json").write_text(
+        json.dumps(fixture, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    if not fixture["trials"]:
+        print("✗ 没有任何成功的 trial ⇒ 不产出报告（链路未贯通）", file=sys.stderr)
+        return 1
+    if len(result["plan"]) < 3:
+        print("⚠ 臂数 < 3：`report.build` 的主比较要 `arm_order[1]` vs `[2]` ⇒ 不产出报告", file=sys.stderr)
+        return 0 if not result["failures"] else 1
+    try:
+        report = report_mod.build([fixture], generated_at=datetime.now(timezone.utc).isoformat())
+    except report_mod.ReportError as exc:
+        print(f"✗ 报告不可产出: {exc}", file=sys.stderr)
+        return 1
+    (run_dir / "dual-path-report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (run_dir / "dual-path-report.md").write_text(
+        report_mod.render_markdown(report), encoding="utf-8"
+    )
+    print(f"✓ 已花 ${result['spent_usd']:.6f} / 预算 ${total_cap:.6f}；partial={result['partial']}")
+    print(f"✓ 报告: {run_dir / 'dual-path-report.json'} / {run_dir / 'dual-path-report.md'}")
+    print(f"✓ 臂索引: {arms_index_path}")
+    return 0 if not result["failures"] else 1
+
+
 def _cmd_dual_path_report(args: argparse.Namespace) -> int:
     """双路径对照报告（ADR-0008）。⚠ 与 `harness/run.py` 的 O 层指标报告是两类不同的报告。"""
     if args.reveal and not args.revealed_by:
@@ -272,6 +424,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--solver-uid", type=int, default=65534)
     p.add_argument("--state-dir", default=".rddf/state")
     p.set_defaults(func=_cmd_isolation_feasibility)
+
+    p = sub.add_parser("dual-path-run", help="阶段 A 真跑（花钱）：case × 臂 → trial + 报告")
+    p.add_argument("--case", required=True, help="case id（cap-001）或 .json 路径")
+    p.add_argument("--arms", default=",".join(["W0", "W1", "W2"]))
+    p.add_argument("--model", required=True, help="批准的模型 id（provider/model）")
+    p.add_argument("--prompt-file", default="", help="solver 输入（逐字节；默认 task-prompts/<case>.md）")
+    p.add_argument("--out", required=True, help="run 输出目录")
+    p.add_argument("--run-id", default="")
+    p.add_argument("--arms-index", default="", help="臂索引路径（默认 ~/.local/share/rddf-harness/arms/<run_id>/arms.jsonl）")
+    p.add_argument("--db", default="", help="读成本的真实 DB（默认自动定位）")
+    p.add_argument("--max-cost-usd-total", required=True)
+    p.add_argument("--max-cost-usd-per-trial", required=True)
+    p.add_argument("--retry", default="0")
+    p.add_argument("--timeout", default="900", help="单 trial 墙钟（秒）")
+    p.add_argument("--no-service-hooks", action="store_true", help="跳过臂 service 端口配置 / 停止（单测用）")
+    p.set_defaults(func=_cmd_dual_path_run)
 
     p = sub.add_parser("dual-path-report", help="双路径对照报告（ADR-0008）")
     p.add_argument("--fixture", action="append", required=True, help="输入 fixture（可重复）")

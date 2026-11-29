@@ -1,6 +1,10 @@
-# harness — O 层观测（P0）
+# harness — O 层观测（P0）/ E 层评测资产
 
-只读 `opencode.db` 的离线快照，产出可复算指标。**不修改被测仓、不调用模型。**
+O 层（`harness/run.py`）：只读 `opencode.db` 的离线快照，产出可复算指标。**不修改被测仓、不调用模型。**
+
+E 层（`harness/eval/**`）：判据资产 + 双路径对照。其中 **`dual-path-run` 会真的调用模型并花钱**
+（阶段 A 实测 3 trial ≈ $0.0006）；其余子命令（`path-config` / `masking` / `arms-index` /
+`eval-manifest` / `dual-path-report` / `trial-run`(stub) / `audit`）不调用模型。
 
 ## 用法
 
@@ -52,7 +56,7 @@ runs/<UTC-stamp>/
 
 ## 已知限制（P0 范围）
 
-- 只做 **O 层**：不做评测、不调用模型、不跑 runtime 用例。
+- 只做 **O 层**：不做评测、不调用模型、不跑 runtime 用例（E 层的真跑见下面「E 层」节）。
 - 时延是 session 簇窗口，不是单次模型调用时延（P1 trace 再细化）。
 - 子会话的「成功率」按自身 `idle_outcome` 统计，与根簇率是不同口径。
 - `cost` 在订阅型 provider 下可能为 0，`cost_coverage` 只反映「字段非空」而非「真实计费」。
@@ -100,8 +104,19 @@ python3 -m harness.run trace --snapshot ~/.local/share/rddf-harness/snapshots/<s
 # E 层就绪资产（change-1，双路径对照开工的前置）
 
 本节是 **P1 的第一批交付物**（`openspec/changes/harness-p1`）。它们让双路径对照
-（W0 / W1 / W2 三臂，ADR-0008）**可开工、可审计** —— 但**本期不跑真模型**：
-只交付静态资产、判据与单元测试；runner 与真模型 run 另立。
+（W0 / W1 / W2 三臂，ADR-0008）**可开工、可审计**。
+
+**2026-11-28（`harness-dual-path-run` 阶段 A）起 E 层有真跑入口**：`dual-path-run` 会
+构造三臂 HOME → 拉真 solver → 投影 → 记账 → 产报告。三条实测约束（细节见
+`harness/eval/dual_path_run.py` 的模块 docstring）：
+
+1. **臂隔离 = 独立 HOME + 每 HOME 自己的常驻 service**（`opencode service set port` +
+   `service start`）。**不需要** `--standalone`（它的私有 server **不写成本**）。
+2. **成本只能从真实 DB 读**（`OPENCODE_DB=<真实 DB>`）：arm HOME 自己的 DB 里 `session_v2.cost`
+   恒 0（同 prompt 实测 0.0 vs 8.71e-5）⇒ 与 ADR-0001 的「不污染」口径一致地记为
+   「**只能追加，不修改既有行**」（降级已登记）。
+3. **宿主写门会在 trial 工作区留 `.rddf/state/role-claims.json`**（`agent=build` 的臂才有）；
+   它不是 solver 产出，投影前删除，**删了什么写进 run record**。
 
 ## 用法
 
@@ -125,6 +140,12 @@ python3 -m harness.eval.cli eval-manifest --out /tmp/run-manifest.json \
 # 判据审计汇总（三个率 + 冻结判定）
 python3 -m harness.eval.cli audit --findings /tmp/findings.json \
   --audited-total 10 --sampling-method "试点 10 条全审"
+
+# 阶段 A 真跑（**花钱**）：cap-001 × 三臂 → 3 trial + 报告
+python3 -m harness.eval.cli dual-path-run --case cap-001 --arms W0,W1,W2 \
+  --model opencode-go/deepseek-v4.1-flash \
+  --max-cost-usd-total 0.30 --max-cost-usd-per-trial 0.10 --retry 0 \
+  --out /tmp/opencode/run-a
 
 # 单元测试（无外部依赖）
 python3 -m unittest discover -s harness/tests -t .
@@ -152,6 +173,11 @@ python3 -m unittest discover -s harness/tests -t .
 | `harness/eval/feasibility.py` | **隔离机制可行性验证**（三键 attestation：`home_isolated` / `uid_switchable` / `arms_unreadable_by_solver`） | memo 硬门 (i) |
 | `harness/eval/trial_runner.py` | **trial 编排**（stub solver，不烧预算；先写臂索引 ⇒ 采集 ⇒ preflight ⇒ 判定） | memo 硬门 (i)(ii) |
 | `harness/eval/report.py` | 双路径对照报告生成器（闭集 schema · `pairs` 分类 · 四类翻转 · 结论词表 · Markdown 渲染） | ADR-0008 决策 3/4/5/8 |
+| `harness/eval/arm_runtime.py` | **臂条件化**（三臂独立 HOME：治理面白名单复制 + 叠加层按**软链目标**摘除 + W0 的 `w0` agent）+ solver env 白名单 + 每臂 service 端口/启停 | ADR-0008 决策 1/6；ADR-0006 §2 |
+| `harness/eval/opencode_solver.py` | **真 solver 适配器**（`opencode run`：`--agent/--model/--session/--format json/--auto`；`session_id` 回读；成本轮询读取） | ADR-0008 决策 5；ADR-0005 §3 |
+| `harness/eval/projection.py` | **投影层**（工作区事实 → `report.py` 的闭集 `trial`：`changed_files` / `sub_scores`(0/1 向量) / `artifacts_domain` / `process_layer`） | ADR-0008 决策 4 |
+| `harness/eval/budget.py` | **熔断三件套**（前置闸门 + 墙钟 + 后置判定）+ 失败四分类（`solver_error`/`solver_timeout`/`budget_exceeded`/`isolation_violation`） | ADR-0008 决策 5 |
+| `harness/eval/dual_path_run.py` | **阶段 A 编排**（三臂顺序 · 前置闸门 · preflight · 真跑 · 记账 · 投影 · run manifest）+ 宿主租约记账的定点清理 | ADR-0008 决策 1/2/4/5/6 |
 | `harness/tests/fixtures/dual-path-report/**` | 报告的**合成 fixture**（测试输入，**不是**判据资产）+ `template.golden.md`（章节 golden） | ADR-0008 :220（结构断言） |
 
 
@@ -249,7 +275,10 @@ python3 -c "from harness.eval import cases, contract; from pathlib import Path; 
 
 - **硬门**：ADR-0006 §5 判定 memo 未落盘 ⇒ 双路径对照**不得开工**
   （memo：`.rddf/reviews/adr-0006-isolation-verdict.md`）。
-- **不做**：runner、真模型调用、臂间 Δ、容器档、生产侧归因、delegate 跨仓持久化。
+- **不做**：归属决策（capability 正式集 3 < 30）、容器档、臂序随机化、阶段 B（3 任务 × 3 臂 / $0.90 / 需重新批准）、
+  生产侧归因、delegate 跨仓持久化。真跑入口（`dual-path-run`）与阶段 A（1 任务 × 3 臂）**已落地**。
+- **真跑的实测口径**：独立 uid（`sudo setpriv`）**本轮 skipped** —— `opencode` 二进制在 `~/.home`
+  权限 750 下、真实 DB 为该 uid 不可写 ⇒ 无 sudo 可达路径；按 AC 的 skip 条款记录，不计 pass。
 - **判据资产**：`harness/path-config.yaml`、`harness/safety-core.manifest`、
   `harness/eval/**`、`harness/criteria/**` 均在安全核内 ⇒ 落地强制人审 + 安全核扫描
   （ADR-0004 决策 2）。
