@@ -46,9 +46,9 @@ UNCOVERED_BEHAVIOR_ASSERTIONS = projection.UNCOVERED_BEHAVIOR_ASSERTIONS
 #: 阶段 A 的臂序**写死**（`report.py` 把 `arm_order[0]` 当参照臂 ⇒ 顺序错会静默错指）。
 ARM_ORDER = ("W0", "W1", "W2")
 
-#: 流程层三组的取值（阶段 A 只测链路 ⇒ 未测量的项明确写「未覆盖」，不写 pass）。
-HOST_ENFORCED = "pass"      # 治理面插件在三个臂 HOME 内**都在场**（`arm_runtime` 复制），各臂一致
-NOT_MEASURED = "未覆盖"
+#: 流程层取值：`host_enforced` 仍是**结构性事实**（治理面插件在三臂 HOME 内都在场 ⇒ 各臂一致），
+#: `prompt_driven` / `stage_artifacts` 已改为实算（`projection.judge_process_layer`）。
+HOST_ENFORCED = "pass"
 
 
 @dataclass
