@@ -1,0 +1,8 @@
+schema: spec-driven
+created: 2026-11-29
+goal: 流程层取值从常量变成事实 —— 判据声明 + 按臂聚合 + 两层不矛盾（22 条 AC）
+affected_areas:
+  - harness/eval
+  - harness/criteria
+  - docs/architecture
+skip_specs: true

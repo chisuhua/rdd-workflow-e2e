@@ -1,0 +1,8 @@
+schema: spec-driven
+created: 2026-11-29
+goal: 遮蔽断言看见非 rdd- 前缀的叠加层 —— 修 known-gaps 第 18 条的已证实假绿 + 前缀误判（16 条 AC）
+affected_areas:
+  - harness/eval
+  - harness/tests
+  - docs/known-gaps-and-ownership.md
+skip_specs: true

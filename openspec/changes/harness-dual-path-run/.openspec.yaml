@@ -1,0 +1,8 @@
+schema: spec-driven
+created: 2026-11-29
+goal: 阶段 A 真跑 —— 1 任务 × 3 臂（cap-001）的真模型对照 run + 成本预检（31 条 AC）
+affected_areas:
+  - harness/eval
+  - harness/criteria
+  - docs/architecture
+skip_specs: true
