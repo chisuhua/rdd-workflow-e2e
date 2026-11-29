@@ -26,6 +26,14 @@ from pathlib import Path
 
 SCHEMA_VERSION = 1
 
+#: 流程层取值的**闭集**（四值）。
+#: ⚠ 「不适用」**只**由「声明 false」或 W0 产生；「声明 true 但无产出」⇒「缺产出」
+#: （否则用占位符替换占位符、把失败信号吞掉）。
+PROCESS_VERDICTS = frozenset({"pass", "不达标", "不适用", "缺产出"})
+
+#: 按臂聚合流程层取值的**优先级**（最严重优先）。
+PROCESS_AGGREGATION_ORDER = ("不达标", "缺产出", "pass")
+
 #: ADR-0008 决策 4「阈值由实施层写死」—— **本值即实施层写死**。
 #: 语义：overlay 诱发失败被对称剔除的占比 `>=` 本值 ⇒ 该 run 判不可用（`unusable = True`）。
 OVERLAY_EXCLUDED_RATIO_MAX = 0.20
@@ -111,6 +119,7 @@ REPORT_EXACT_KEYS: dict[str, set[str]] = {
         "denominators",
         "excluded_counts",
         "partial_runs",
+        "process_layer_violations",
     },
     "run": {"run_id", "partial", "arm_order", "fixture_sha256", "task_count", "cost"},
 }
@@ -174,6 +183,13 @@ def validate_fixture(fixture: dict) -> None:
             trial["process_layer"], FIXTURE_EXACT_KEYS["trial.process_layer"],
             f"{where}.process_layer",
         )
+        for _field in ("host_enforced", "prompt_driven", "stage_artifacts"):
+            _value = trial["process_layer"][_field]
+            if _value not in PROCESS_VERDICTS:
+                raise ReportError(
+                    f"{where}.process_layer.{_field} 取值非法: {_value!r}"
+                    f"（合法值: {sorted(PROCESS_VERDICTS)}）"
+                )
         if not isinstance(trial["task_layer"]["oracle_passed"], bool):
             raise ReportError(f"{where}.task_layer.oracle_passed 必须是 bool")
         if not isinstance(trial["task_layer"]["changed_files"], list):
@@ -350,9 +366,30 @@ def _anonymize(fixtures: list[dict]) -> tuple[list[dict], dict[str, str], dict[s
     return order, arm_map, reverse
 
 
+def _aggregate_process_verdicts(values: set[str]) -> str:
+    """按臂聚合流程层取值（优先级：不达标 > 缺产出 > pass > 不适用）。
+
+    ⚠ 空集 ⇒ 「unknown」（该臂该字段一个取值都没有 —— **不是**「不适用」：
+    「不适用」只由「声明 false」或 W0 产生）。
+    """
+    for verdict in PROCESS_AGGREGATION_ORDER:
+        if verdict in values:
+            return verdict
+    return "不适用" if values else "unknown"
+
+
 def build_process_layer(by_task: dict[str, dict[str, dict]], arm_order: list[str]) -> dict:
     """流程层：三组按臂取值 + `safety_invariants`（不一致 ⇒ 判红，ADR :217）。"""
-    def per_arm(field: str) -> dict[str, str]:
+    def per_arm(field: str, *, strict: bool) -> dict[str, str]:
+        """按臂取流程层取值。
+
+        ⚠ `strict=True`（仅 `host_enforced`）⇒ 同臂内跨 task 取值必须唯一，
+        否则抛错（安全不变量：各臂应当一致）。
+        ⚠ `strict=False`（`prompt_driven` / `stage_artifacts`）⇒ 按**优先级聚合**
+        （不达标 > 缺产出 > pass > 不适用）：这两项的取值**随任务分派**
+        （case 声明 + 该 task 的工作区事实）⇒ 同臂跨 task 不同是**正常**的，
+        原来的唯一性断言对它们本就误报 ⇒ 会让「同臂跑 ≥2 个 task」的报告产不出来。
+        """
         out: dict[str, str] = {}
         for arm in arm_order:
             values = {
@@ -360,18 +397,18 @@ def build_process_layer(by_task: dict[str, dict[str, dict]], arm_order: list[str
                 for rows in by_task.values()
                 if arm in rows
             }
-            if len(values) > 1:
+            if strict and len(values) > 1:
                 raise ReportError(f"process_layer.{field} 在臂 {arm} 内不一致: {sorted(values)}")
-            out[arm] = next(iter(values)) if values else "unknown"
+            out[arm] = _aggregate_process_verdicts(values)
         return out
 
-    host = per_arm("host_enforced")
+    host = per_arm("host_enforced", strict=True)
     if len(set(host.values())) > 1:
         raise ReportError(
             f"safety_invariants 不一致（host_enforced）：{host} —— ADR-0008 :217 要求各臂一致，不一致 ⇒ 判红"
         )
-    prompt = per_arm("prompt_driven")
-    stage = per_arm("stage_artifacts")
+    prompt = per_arm("prompt_driven", strict=False)
+    stage = per_arm("stage_artifacts", strict=False)
     reference_arm = arm_order[0]  # 首个臂 = 参照臂（ADR-0008 :216）
     prompt[reference_arm] = NOT_APPLICABLE
     stage[reference_arm] = NOT_APPLICABLE
@@ -487,6 +524,13 @@ def build(fixtures, *, generated_at: str, reveal: dict | None = None, sections=N
         "permission_deny": (
             "权限拒绝事件进 trace，污染工具错误协变量（ADR-0008 :194；仅用于零 skill 需求任务）"
         ),
+        # ⚠ 「不达标」必须**有人处理**（否则判红无声消失）⇒ 单列进 limitations。
+        "process_layer_violations": [
+            f"{arm} {field}: {value}"
+            for field in ("prompt_driven", "stage_artifacts")
+            for arm, value in sorted(process_layer[field].items())
+            if value == "不达标"
+        ],
         "denominators": (
             f"剔除 task_orchestration_intrinsic 的 {intrinsic_count} 个任务 ⇒ 编排增量被低估（保守方向）；"
             f"参照臂配对分母 {pairs['w0']['paired']} ≠ 主配对分母 {pairs['main']['paired']}，Δ 不可直接相减；"
@@ -669,6 +713,10 @@ def render_markdown(report: dict, sections=None) -> str:
         elif section.endswith("流程层（各臂各自合规）"):
             for key, value in report["process_layer"]["host_enforced"].items():
                 lines.append(f"- `{key}` host_enforced: {value}")
+            # ⚠ 人读报告里流程层**不能只有 host_enforced**（AC-16）
+            for field_name in ("prompt_driven", "stage_artifacts"):
+                for key, value in report["process_layer"][field_name].items():
+                    lines.append(f"- `{key}` {field_name}: {value}")
         elif section.endswith("结论（受限词表）"):
             for conclusion in report["conclusions"]:
                 lines.append(

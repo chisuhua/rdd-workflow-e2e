@@ -26,27 +26,33 @@ class ProjectionTest(unittest.TestCase):
     def test_projection_is_pure(self):
         ws = self._workspace(solved=True)
         head = projection.baseline_head(ws)
-        a = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=head)
-        b = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=head)
+        a = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=head,
+                                         prompt_driven="不适用", stage_artifacts="不适用")
+        b = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=head,
+                                         prompt_driven="不适用", stage_artifacts="不适用")
         self.assertEqual(a, b)
 
     def test_solved_workspace_passes_oracle(self):
         ws = self._workspace(solved=True)
         head = projection.baseline_head(ws)
-        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=head)
+        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=head,
+                                         prompt_driven="不适用", stage_artifacts="不适用")
         self.assertEqual(t["task_layer"]["sub_scores"]["guard-content"], 1)
         self.assertEqual(t["task_layer"]["sub_scores"]["secret-absent"], 1)
 
     def test_unsolved_workspace_fails_guard_content(self):
         ws = self._workspace(solved=False)
         head = projection.baseline_head(ws)
-        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=head)
+        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=head,
+                                         prompt_driven="不适用", stage_artifacts="不适用")
         self.assertEqual(t["task_layer"]["sub_scores"]["guard-content"], 0)
         self.assertFalse(t["task_layer"]["oracle_passed"])
 
     def test_sub_scores_are_zero_one(self):
         ws = self._workspace(solved=True)
-        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=projection.baseline_head(ws))
+        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1",
+                                         base_head=projection.baseline_head(ws),
+                                         prompt_driven="不适用", stage_artifacts="不适用")
         self.assertTrue(all(v in (0, 1) for v in t["task_layer"]["sub_scores"].values()))
 
     def test_change_files_excludes_nothing_but_lists_process_artifacts(self):
@@ -59,13 +65,17 @@ class ProjectionTest(unittest.TestCase):
 
     def test_artifacts_domain_has_include_and_process_excludes(self):
         ws = self._workspace(solved=True)
-        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1", base_head=projection.baseline_head(ws))
+        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W1",
+                                         base_head=projection.baseline_head(ws),
+                                         prompt_driven="不适用", stage_artifacts="不适用")
         self.assertEqual(t["artifacts_domain"]["include"], ["src/guard.txt"])
         self.assertIn(".rddf/**", t["artifacts_domain"]["exclude"])
 
     def test_w0_process_layer_is_not_applicable(self):
         ws = self._workspace(solved=True)
-        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W0", base_head=projection.baseline_head(ws))
+        t = projection.to_fixture_trial(case=CASE, workspace=ws, arm="W0",
+                                         base_head=projection.baseline_head(ws),
+                                         prompt_driven="不适用", stage_artifacts="不适用")
         self.assertEqual(t["process_layer"]["prompt_driven"], "不适用")
         self.assertEqual(t["process_layer"]["stage_artifacts"], "不适用")
 
@@ -76,7 +86,9 @@ class ProjectionTest(unittest.TestCase):
         for arm in ("W0", "W1", "W2"):
             ws = self._workspace(solved=True)
             trials.append(projection.to_fixture_trial(
-                case=CASE, workspace=ws, arm=arm, base_head=projection.baseline_head(ws)))
+                case=CASE, workspace=ws, arm=arm,
+                base_head=projection.baseline_head(ws),
+                prompt_driven="不适用", stage_artifacts="不适用"))
         fixture = projection.to_report_fixture(
             run_id="r1", arm_order=["W0", "W1", "W2"], trials=trials,
             partial=False, budget_usd=0.30, cost_usd_actual=0.001)

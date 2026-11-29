@@ -316,14 +316,21 @@ def run(
             removed = drop_harness_leases(workspace, record.session_id)
             record.removed_harness_artifacts = removed
 
+            # ⚠ 流程层取值 = **实算**（事实采集与判定分离）：采集一次 ⇒ 纯函数判定。
+            facts = projection.collect_facts(
+                workspace,
+                baseline_head=baseline_head,
+                artifact_path=(case.get("contract") or {}).get("artifact_path"),
+            )
+            verdicts = projection.judge_process_layer(case, arm, facts)
             projected = projection.to_fixture_trial(
                 case=case,
                 workspace=workspace,
                 arm=arm,
                 base_head=baseline_head,
                 host_enforced=HOST_ENFORCED,
-                prompt_driven=NOT_MEASURED,
-                stage_artifacts=NOT_MEASURED,
+                prompt_driven=verdicts["prompt_driven"],
+                stage_artifacts=verdicts["stage_artifacts"],
             )
             record.oracle = {
                 "passed": projected["task_layer"]["oracle_passed"],

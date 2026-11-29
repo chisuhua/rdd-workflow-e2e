@@ -134,3 +134,36 @@ class FixtureConsistencyTest(unittest.TestCase):
         for case_id in cases.case_ids(CASES_DIR):
             case = cases.load(CASES_DIR / f"{case_id}.json")
             self.assertFalse([e for e in cases.validate_case(case) if "fixture-content-mismatch" in e], case_id)
+
+
+class ProcessLayerDeclarationTest(unittest.TestCase):
+    """AC-1 / AC-2 / AC-3：case 必须显式声明流程层适用性（缺 ⇒ 用例无效）。"""
+
+    def _case(self, cid="cap-001"):
+        return cases.load(CASES_DIR / f"{cid}.json")
+
+    def test_missing_declaration_is_error(self):
+        c = self._case()
+        c.pop("process_layer", None)
+        errs = cases.validate_case(c)
+        self.assertTrue(any("process_layer" in e for e in errs), errs)
+
+    def test_non_bool_value_is_error(self):
+        c = self._case()
+        c["process_layer"] = {"prompt_driven": "yes", "stage_artifacts": False}
+        errs = cases.validate_case(c)
+        self.assertTrue(any("process_layer" in e for e in errs), errs)
+
+    def test_extra_key_is_error(self):
+        c = self._case()
+        c["process_layer"] = {"prompt_driven": False, "stage_artifacts": False, "x": 1}
+        errs = cases.validate_case(c)
+        self.assertTrue(any("process_layer" in e for e in errs), errs)
+
+    def test_three_cases_declare_and_validate(self):
+        for cid, expect in (("cap-001", (False, False)), ("cap-002", (True, False)),
+                            ("cap-003", (False, False))):
+            c = self._case(cid)
+            self.assertEqual(cases.validate_case(c), [], cid)
+            decl = c["process_layer"]
+            self.assertEqual((decl["prompt_driven"], decl["stage_artifacts"]), expect, cid)

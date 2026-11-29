@@ -3,6 +3,7 @@
   "title": "任务级失败必须计为失败而不是缺数据",
   "tier": "contract",
   "task_orchestration_intrinsic": false,
+  "process_layer": {"prompt_driven": false, "stage_artifacts": false},
   "source": "O 层 95 次 `edit` 入参非法（docs/research/08-p0-findings-and-writeback.md）",
   "contract": {
     "artifact_path": "tools/build.out",

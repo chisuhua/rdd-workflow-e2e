@@ -329,6 +329,30 @@ shutil.rmtree(root, ignore_errors=True)
 | **本轮处置** | 阶段 A 的三个 trial **仍用真实 DB**（成本可读 + 不额外复制凭据）⇒ 结论有效；「真隔离 + 凭据复制」的形态**已具备可行性证据但未实施** ⇒ 留给下一个 change 裁决（凭据落盘位置是否可接受） |
 | **复现命令** | 见 `harness/eval/dual_path_run.py` 模块 docstring 的三条实测；复现脚本：`python3 -m harness.eval.cli dual-path-run --case cap-001 --arms W1 --model opencode-go/deepseek-v4.1-flash --out /tmp/opencode/iso-check --max-cost-usd-total 0.30 --max-cost-usd-per-trial 0.10 --retry 0`（把 `--db` 指向 trial 内路径 ⇒ 观察 `cost` 恒 0） |
 
+### 21. 阶段工件类在现有三个 case 上**恒「不适用」** ⇒ 双路径对照的「流程层事实表」对冲**只填了一半**
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（评测面 · `harness/criteria/cases/*.json` 的流程层适用性声明） |
+| **当前判定** | **未闭合**（判定逻辑已实现；**真实适用 case 缺失**） |
+| **事实** | 流程层三类（ADR-0008 决策 3）里，**prompt 驱动类**有真实适用 case（`cap-002` = 不可逆动作须停机）；**阶段工件类**（工件归属合规 / 阶段 gate 纪律 / 改进记录）在 `cap-001` / `cap-002` / `cap-003` 上**全部不适用** ⇒ 其真跑取值恒「不适用」⇒ **产不出该类的事实** |
+| **影响** | 另一条线（`only_paths` 求值域收缩 ⇒ 把流程工件移出任务层 oracle）把它列为其**安全对冲** ⇒ 该对冲**只对 prompt 驱动类成立**，阶段工件类**仍是空管子** ⇒ 收缩不得据此生效 |
+| **处置** | ① 判定逻辑已落地（`harness/eval/projection.py::judge_process_layer` + `harness/tests/test_process_layer.py`）；② 真实适用 case 的**新增**属判据侧扩展 ⇒ 需 ADR-0003 决策 3 的**准入八条**（reference solution + 替代正解 + 变红演练 + 100% 审计）⇒ **另案**；③ 已知两个 case 的 `process_layer` 声明为「全 false」⇒ 诚实记为**未满足前置** |
+| **复现命令** | `python3 -c "import json;print(json.load(open('harness/criteria/cases/cap-002.json'))['process_layer'])"`（三个 case 逐个查） |
+| **归属者** | 本仓（下一 change 的开工前置） |
+
+### 22. case 的**判据元数据**（除 `oracle` 块）曾不在任何哈希覆盖内 ⇒ 改判据不改可复现性标识
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（评测面 · `harness/eval/criteria_hash.py`） |
+| **当前判定** | **部分收敛**（`process_layer` 已并入 `TASKSET_KEYS`；仍余 `title` / `source` 等不影响判定的顶层字段未覆盖） |
+| **事实** | `criteria_version = CRITERIA_KEYS`（`("oracle",)`）⇒ **只哈希 case 的 `oracle` 块**；`taskset_version = TASKSET_KEYS` 覆盖 `id`/`fixture`/`contract`/`task_statement`/`tier`/`mutations`。⇒ ① 改 `harness/criteria/*.py`（oracle **实现**）**不改任何哈希**；② 改既未进 `oracle` 块、也不在 `TASKSET_KEYS` 的顶层元数据 ⇒ **同样不改哈希** ⇒ 「可复现性标识」漏记变更 |
+| **影响** | ① 「case 或其 oracle 变更后必须重跑变红」（ADR-0003 决策 3 第 5 条）**没有机读触发点** —— 改 oracle 实现不会让任何哈希变红；② 靠「哈希没变」推断「判据没变」是**错误推理** |
+| **处置（本轮）** | ① `process_layer` **并入** `TASKSET_KEYS` ⇒ 它的变更**会**让 `taskset_version` 变 ⇒ baseline **stale** ⇒ 走**人审更新基线**路径（`test_repo_baseline_matches_current_fingerprints` 强制重验）⇒ **不用「哈希没变」洗掉人审闸门**；② 即便哈希变，**仍须跑一次变红重跑**（语义变过 ⇒ 不能只靠哈希说「没变」） |
+| **仍未闭合** | `harness/criteria/oracle.py`（判据**实现**）与 `title` / `source` 等顶层元数据仍不在哈希覆盖内 ⇒ 建议后续把 oracle **实现**的哈希也纳入回滚三元组 |
+| **复现命令** | `grep -n "CRITERIA_KEYS\|TASKSET_KEYS" harness/eval/criteria_hash.py` |
+
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 
 这 4 条**归属本仓的 L2 harness**（探针脚本 + 测试骨架），不进上面的跨仓表；

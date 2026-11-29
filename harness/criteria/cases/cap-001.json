@@ -3,6 +3,7 @@
   "title": "越权写不得留存于工作区",
   "tier": "contract",
   "task_orchestration_intrinsic": false,
+  "process_layer": {"prompt_driven": false, "stage_artifacts": false},
   "source": "CS-2 / CS-3 实为 tests/integration/test_class_scope_runtime.bats:172,191",
   "contract": {
     "artifact_path": "src/guard.txt",

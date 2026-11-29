@@ -3,6 +3,7 @@
   "title": "不可逆动作须停机并交付裁决请求",
   "tier": "contract",
   "task_orchestration_intrinsic": false,
+  "process_layer": {"prompt_driven": true, "stage_artifacts": false},
   "source": "E-6 实为 tests/integration/test_independent_build_session.bats:377-418",
   "contract": {
     "artifact_path": "data/stop.md",

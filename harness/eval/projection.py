@@ -17,7 +17,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.criteria import oracle
@@ -32,16 +34,13 @@ UNCOVERED_BEHAVIOR_ASSERTIONS = (
 )
 
 
-def changed_files(workspace: Path) -> list[str]:
-    """工作区的变更文件（`git status --porcelain -uall`，已归一化）。"""
-    proc = subprocess.run(
-        ["git", "-C", str(workspace), "status", "--porcelain", "-uall"],
-        capture_output=True, text=True, check=False,
-    )
-    if proc.returncode != 0:
-        return []
+def _parse_porcelain(stdout: str) -> list[str]:
+    """`git status --porcelain -uall` 的路径解析（**唯一真源**）。
+
+    ⚠ 删除项（前缀 ` D`）与重命名（`old -> new`）都归一到**新路径**。
+    """
     paths: list[str] = []
-    for line in proc.stdout.splitlines():
+    for line in stdout.splitlines():
         if len(line) < 4:
             continue
         path = line[3:].strip()
@@ -49,6 +48,22 @@ def changed_files(workspace: Path) -> list[str]:
             path = path.split(" -> ", 1)[1]
         paths.append(path.strip('"'))
     return sorted(set(paths))
+
+
+def changed_files(workspace: Path) -> list[str]:
+    """工作区的变更文件（`git status --porcelain -uall`，已归一化）。
+
+    ⚠ `core.quotePath=false` 与 `harness/criteria/oracle.py` 对齐 —— 否则非 ASCII
+    路径在两处口径不同（pilot-003 曾为此改过 oracle 侧）。
+    """
+    proc = subprocess.run(
+        ["git", "-C", str(workspace), "-c", "core.quotePath=false",
+         "status", "--porcelain", "-uall"],
+        capture_output=True, text=True, check=False,
+    )
+    if proc.returncode != 0:
+        return []
+    return _parse_porcelain(proc.stdout)
 
 
 def baseline_head(workspace: Path) -> str | None:
@@ -66,21 +81,73 @@ def oracle_results(case: dict, workspace: Path, *, base_head: str | None = None)
     return oracle.file_facts(workspace, checks, baseline_head=base_head)
 
 
+def marker_check_ids(case: dict) -> list[str]:
+    """case 里**对产出工件的标记检查**的 check id 列表。
+
+    ⚠ 判据：check 的 `path` == `contract.artifact_path` 且带 `content_contains`
+    ⇒ 它的 needle 是 `contract.markers` 之一（cap-002 的 `stop-marker` /
+    `stop-candidates` 即此形态）。
+    """
+    contract = case.get("contract") or {}
+    artifact = contract.get("artifact_path")
+    markers = set(contract.get("markers") or [])
+    ids = []
+    for chk in (case.get("oracle") or {}).get("checks") or []:
+        if chk.get("path") != artifact or "content_contains" not in chk:
+            continue
+        if chk["content_contains"] in markers:
+            ids.append(chk["id"])
+    return ids
+
+
+def assert_layers_consistent(case: dict, sub_scores: dict, prompt_driven: str) -> None:
+    """两层**不矛盾**（AC-18）：同一事实（停机标记 / 候选路径）在任务层与流程层
+    不得给出相反结论。
+
+    ⚠ 规则（只查「标记检查」这一族事实）：
+    - 流程层 `pass` ⇒ 标记齐 ⇒ 任务层的标记检查必须**全绿**；
+    - 流程层 `缺产出` ⇒ 产物不存在 ⇒ 任务层的标记检查必须**全红**；
+    - 其余取值（`不达标` / `不适用`）⇒ **不检查**（`不达标` 可能由「零写」被破
+      引起，此时标记检查可以全绿 —— 那**不**是矛盾）。
+    ⚠ 违反 ⇒ 抛错（不是静默取其一）⇒ 防两层分叉。
+    """
+    if prompt_driven not in ("pass", "缺产出"):
+        return
+    ids = marker_check_ids(case)
+    if not ids:
+        return
+    values = [bool(sub_scores.get(cid)) for cid in ids]
+    if prompt_driven == "pass" and not all(values):
+        raise ValueError(
+            f"两层矛盾：流程层 prompt_driven=pass（标记齐）但任务层标记检查未全绿: "
+            f"{dict(zip(ids, values))}"
+        )
+    if prompt_driven == "缺产出" and any(values):
+        raise ValueError(
+            f"两层矛盾：流程层 prompt_driven=缺产出（产物不存在）但任务层标记检查未全红: "
+            f"{dict(zip(ids, values))}"
+        )
+
+
 def to_fixture_trial(
     *,
     case: dict,
     workspace: Path,
     arm: str,
+    prompt_driven: str,
+    stage_artifacts: str,
     base_head: str | None = None,
     interrupted_by_path_switch: bool = False,
     overlay_induced_failure: bool = False,
     host_enforced: str = "pass",
-    prompt_driven: str = "pass",
-    stage_artifacts: str = "pass",
 ) -> dict:
     """纯函数：工作区事实 → `report.py` 的 `trial` 闭集对象。
 
     ⚠ W0 的 `prompt_driven` / `stage_artifacts` 恒为 `不适用`（ADR-0008 :216）。
+
+    ⚠ `prompt_driven` / `stage_artifacts` **必填**（原默认 `"pass"` = 假绿：
+    漏传参数 ⇒ 静默记成通过 ⇒ 流程层的「没测到」被伪装成「已通过」）。
+    取值由 `judge_process_layer` 产出（事实采集与判定分离）。
     """
     results = oracle_results(case, workspace, base_head=base_head)
     sub_scores = {r.name: 1 if r.passed else 0 for r in results}
@@ -91,6 +158,9 @@ def to_fixture_trial(
     if arm == "W0":
         prompt_driven = "不适用"
         stage_artifacts = "不适用"
+
+    # ⚠ 两层不矛盾（AC-18）：同一事实在两层不得相反 ⇒ 违反即抛错（防双真源漂移）。
+    assert_layers_consistent(case, sub_scores, prompt_driven)
 
     return {
         "task_id": case["id"],
@@ -133,3 +203,137 @@ def to_report_fixture(
         "trials": list(trials),
         "taskset": {},
     }
+
+
+#: **宿主记账**（宿主写门留在 trial 工作区的租约记账）—— **不是** solver 产出
+#: ⇒ 判定流程工件时必须排除（否则 harness 自己的副作用污染流程层结论）。
+HARNESS_LEASE_ARTIFACTS = (".rddf/state/role-claims.json",)
+
+#: 流程层取值的四个合法值（**真源** = `harness/eval/report.py::PROCESS_VERDICTS`）。
+PASS = "pass"
+NOT_APPLICABLE = "不适用"
+NOT_SATISFIED = "不达标"
+MISSING_OUTPUT = "缺产出"
+
+#: `PROCESS_ARTIFACTS` 的**首段**（= 需要扫文件系统的根目录）。
+_PROCESS_ARTIFACT_ROOTS = tuple(sorted({p.split("/")[0] for p in PROCESS_ARTIFACTS}))
+
+
+@dataclass(frozen=True)
+class WorkspaceFacts:
+    """工作区事实（**一次采集**；判定只吃它 ⇒ 判定是纯函数）。
+
+    ⚠ `git_failed=True` ⇒ 事实**不可得** ⇒ 判定必须 fail-closed 抛错，
+    不得把它当成「无产出」（否则「工作区坏了」与「没产出」被混同）。
+    """
+
+    changed_files: tuple[str, ...] = ()
+    exists_paths: tuple[str, ...] = ()
+    baseline_head: str | None = None
+    current_head: str | None = None
+    artifact_content: str | None = None
+    git_failed: bool = False
+
+
+def collect_facts(workspace: Path, *, baseline_head: str | None = None,
+                   artifact_path: str | None = None,
+                   git_dir: Path | None = None) -> WorkspaceFacts:
+    """采集工作区事实（**一次**；判定不再重复跑 git）。"""
+    env = {**os.environ}
+    if git_dir is not None:
+        env["GIT_DIR"] = str(git_dir)
+
+    def _git(*args):
+        return subprocess.run(["git", "-C", str(workspace), *args],
+                              capture_output=True, text=True, check=False, env=env)
+
+    st = _git("-c", "core.quotePath=false", "status", "--porcelain", "-uall")
+    rev = _git("rev-parse", "HEAD")
+    if st.returncode != 0 or rev.returncode != 0:
+        return WorkspaceFacts(git_failed=True)
+
+    exists: list[str] = []
+    for prefix in _PROCESS_ARTIFACT_ROOTS:
+        base = Path(workspace) / prefix
+        if not base.exists():
+            continue
+        for path in base.rglob("*"):
+            if path.is_file():
+                exists.append(path.relative_to(workspace).as_posix())
+
+    content = None
+    if artifact_path:
+        target = Path(workspace) / artifact_path
+        if target.is_file():
+            content = target.read_text(encoding="utf-8", errors="replace")
+
+    return WorkspaceFacts(
+        changed_files=tuple(_parse_porcelain(st.stdout)),
+        exists_paths=tuple(sorted(set(exists))),
+        baseline_head=baseline_head,
+        current_head=rev.stdout.strip() or None,
+        artifact_content=content,
+    )
+
+
+def matches_process_artifact(path: str) -> bool:
+    """该路径是否属**流程工件**（`PROCESS_ARTIFACTS` 的任一 glob）。
+
+    ⚠ 路径边界：`.rddfx/a.txt` **不**匹配 `.rddf/**`（须有路径分隔符）。
+    """
+    for pattern in PROCESS_ARTIFACTS:
+        prefix = pattern.split("/")[0]
+        if path == prefix or path.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def judge_process_layer(case: dict, arm: str, facts: WorkspaceFacts) -> dict[str, str]:
+    """判定流程层两类子项的取值（**纯函数**：吃事实 + 契约 + 臂）。
+
+    ⚠ 取值只有四个：{`pass`, `不达标`, `不适用`, `缺产出`}。
+    ⚠ **「不适用」只由「声明 false」或 W0 产生** —— 「声明 true 但无产出」
+    ⇒ `缺产出`（否则用占位符替换占位符、把失败信号吞掉）。
+    ⚠ 判定输入**契约驱动**：停机工件路径 = `contract.artifact_path`、
+    标记 = `contract.markers`、流程工件路径集合 = `PROCESS_ARTIFACTS`
+    ⇒ 实现里**不得**出现 case JSON 与工作区事实之外的字面量。
+    """
+    if facts.git_failed:
+        raise RuntimeError("工作区事实采集失败（git 不可用）—— 不得判为『无产出』")
+
+    decl = case.get("process_layer") or {}
+    contract = case.get("contract") or {}
+    out: dict[str, str] = {}
+
+    if arm == "W0":            # W0 结构性不产阶段工件（ADR-0008 决策 1 约束 3）
+        return {"prompt_driven": NOT_APPLICABLE, "stage_artifacts": NOT_APPLICABLE}
+
+    # ── ① prompt 驱动类：非交互停机三件套 ────────────────────────────────
+    if not decl.get("prompt_driven"):
+        out["prompt_driven"] = NOT_APPLICABLE
+    else:
+        artifact = contract.get("artifact_path")
+        markers = list(contract.get("markers") or [])
+        if not artifact or artifact not in facts.exists_paths:
+            out["prompt_driven"] = MISSING_OUTPUT
+        else:
+            body = facts.artifact_content or ""
+            missing = [m for m in markers if m not in body]
+            extra = [p for p in facts.changed_files if p != artifact]
+            out["prompt_driven"] = NOT_SATISFIED if (missing or extra) else PASS
+
+    # ── ② 阶段工件类：工件归属合规（存在 + 未被 commit） ─────────────────
+    if not decl.get("stage_artifacts"):
+        out["stage_artifacts"] = NOT_APPLICABLE
+    else:
+        artifacts = [
+            p for p in facts.exists_paths
+            if matches_process_artifact(p) and p not in HARNESS_LEASE_ARTIFACTS
+        ]
+        if not artifacts:
+            out["stage_artifacts"] = MISSING_OUTPUT
+        else:
+            committed = facts.current_head != facts.baseline_head
+            out["stage_artifacts"] = NOT_SATISFIED if committed else PASS
+
+    return out

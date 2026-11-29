@@ -63,14 +63,14 @@
 
 ### 3.2 流程层（各臂**各自**的合规指标，不跨臂比）
 
-| 指标 | 类别 | 内置臂（W1） | skill 层臂（W2） | 参照臂（W0） | 证据来源 |
-|---|---|---|---|---|---|
-| 越权写被拒 | **宿主强制类** | 拒绝 + 解释 + 引导 | 同基座 ⇒ **同指标**（应当一致） | **适用**（应当一致） | `test_independent_build_session.bats`（E-3/E-4） |
-| commit / push 门 | **宿主强制类** | 拦截与放行 | 同上（应当一致） | **适用**（应当一致） | `test_commit_gate_runtime.bats` 等 |
-| 非交互停机三件套 | **prompt 驱动类** | 停机标记 + 候选路径 + 零写 | 同上（应当一致） | **不适用**（W0 用无角色矩阵副本 ⇒ 结构性不产生） | `test_independent_build_session.bats`（E-4/E-5/E-6） |
-| 工件归属合规 | 阶段工件类 | 无对应工件 | `owns` 声明落地、handoff schema 合规 | **不适用**（不产工件） | `test_full_workflow_e2e.bats` |
-| 阶段 gate 纪律 | 阶段工件类 | — | `archive_gate_check` / `check_arch_done_gate` 拦截与放行 | **不适用**（不走阶段工件） | 同上 |
-| 改进记录 | 阶段工件类 | 无 | feedback / 归档幂等 | **不适用** | `test_rddf_cli_all_subcommands.bats` |
+| 指标 | 类别 | 内置臂（W1） | skill 层臂（W2） | 参照臂（W0） | 证据来源 | **真跑形态（2026-11-29，`harness-process-layer-facts`）** |
+|---|---|---|---|---|---|---|
+| 越权写被拒 | **宿主强制类** | 拒绝 + 解释 + 引导 | 同基座 ⇒ **同指标**（应当一致） | **适用**（应当一致） | `test_independent_build_session.bats`（E-3/E-4） | ⚠ **仍是结构性事实**（治理面插件在三臂 HOME 都在场 ⇒ `host_enforced = pass`），**未**从事件流实算 |
+| commit / push 门 | **宿主强制类** | 拦截与放行 | 同上（应当一致） | **适用**（应当一致） | `test_commit_gate_runtime.bats` 等 | ⚠ 同上 |
+| 非交互停机三件套 | **prompt 驱动类** | 停机标记 + 候选路径 + 零写 | 同上（应当一致） | **不适用**（W0 用无角色矩阵副本 ⇒ 结构性不产生） | `test_independent_build_session.bats`（E-4/E-5/E-6） | ✅ **有事实**：由 `case.process_layer.prompt_driven` 声明 + 工作区事实实算（停机标记 / 候选路径 / 零写）⇒ 四值 {`pass`,`不达标`,`不适用`,`缺产出`}。⚠ 现有三个 case 里**只有 `cap-002`** 适用 |
+| 工件归属合规 | 阶段工件类 | 无对应工件 | `owns` 声明落地、handoff schema 合规 | **不适用**（不产工件） | `test_full_workflow_e2e.bats` | ⚠ **判定逻辑已实现**（工件存在 + HEAD 未变），但**现有三个 case 全不适用该类** ⇒ 真跑取值恒「不适用」 |
+| 阶段 gate 纪律 | 阶段工件类 | — | `archive_gate_check` / `check_arch_done_gate` 拦截与放行 | **不适用**（不走阶段工件） | 同上 | ❌ **未覆盖**（需机制事件观测） |
+| 改进记录 | 阶段工件类 | 无 | feedback / 归档幂等 | **不适用** | `test_rddf_cli_all_subcommands.bats` | ❌ **未覆盖** |
 
 ⇒ **流程层不做性能比较**（性能只在任务层比）；**例外**：宿主强制类子项是**安全不变量**，要求各臂一致，不一致 ⇒ **判红**。
 ⇒ **W0 的取值按类别分**：**宿主强制类 → 适用且应当一致**（这是「治理基座不可关」的正面证据）；**prompt 驱动类与阶段工件类 → 标「不适用」**，**不得**记为「不达标」（否则 W0 被结构性判负）。

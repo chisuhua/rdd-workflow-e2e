@@ -376,3 +376,83 @@ class MarkdownAnonymityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProcessVerdictTest(unittest.TestCase):
+    """AC-14 / AC-15 / AC-16 / AC-17：聚合、词表、Markdown、limitations。"""
+
+    def _fixture_with(self, **per_trial):
+        fx = valid_fixture()
+        for tr in fx["trials"]:
+            for k, v in per_trial.items():
+                tr["process_layer"][k] = v
+        return fx
+
+    def test_multi_task_report_builds(self):
+        """AC-14：同臂跨 task 取值不同 ⇒ 聚合而非抛错。
+
+        ⚠ 直接测 `build_process_layer`（不经过 `build` 的**臂名匿名化**）⇒
+        断言按真实臂名写，避免 `arm_1` 到底是哪个臂的脆弱性。
+        """
+        by_task = {}
+        for tr in valid_fixture()["trials"]:
+            by_task.setdefault(tr["task_id"], {})[tr["arm"]] = tr
+        by_task["t2"]["W1"]["process_layer"]["prompt_driven"] = "不适用"
+        out = report_mod.build_process_layer(by_task, ["W0", "W1", "W2"])
+        self.assertEqual(out["prompt_driven"]["W1"], "pass")
+        # 端到端：整份报告必须能产出（此前会抛『在臂 W1 内不一致』）。
+        fx = valid_fixture()
+        for tr in fx["trials"]:
+            if tr["arm"] == "W1" and tr["task_id"] == "t2":
+                tr["process_layer"]["prompt_driven"] = "不适用"
+        report_mod.build([fx], generated_at=TS)
+
+    def test_host_enforced_still_strict(self):
+        """AC-14：`host_enforced` 同臂跨 task 不一致 ⇒ 仍抛错。"""
+        fx = valid_fixture()
+        for tr in fx["trials"]:
+            if tr["arm"] == "W1" and tr["task_id"] == "t2":
+                tr["process_layer"]["host_enforced"] = "fail"
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.build([fx], generated_at=TS)
+
+    def test_illegal_verdict_rejected(self):
+        """AC-15：非法取值 ⇒ ReportError。"""
+        fx = valid_fixture()
+        fx["trials"][0]["process_layer"]["prompt_driven"] = "随便"
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.build([fx], generated_at=TS)
+
+    def test_missing_output_is_a_legal_verdict(self):
+        """AC-15：第四值「缺产出」合法。"""
+        fx = valid_fixture()
+        fx["trials"][0]["process_layer"]["prompt_driven"] = "缺产出"
+        report_mod.build([fx], generated_at=TS)
+
+    def test_markdown_has_two_more_lines(self):
+        """AC-16：人读报告里流程层不再只有 host_enforced。"""
+        rep = report_mod.build([valid_fixture()], generated_at=TS)
+        md = report_mod.render_markdown(rep)
+        self.assertIn("prompt_driven", md)
+        self.assertIn("stage_artifacts", md)
+
+    def test_missing_trial_does_not_pollute_aggregation(self):
+        """AC-19：某臂某 task 无 trial（status != ok）⇒ 聚合按已有值算，不当「不适用」。"""
+        by_task = {}
+        for tr in valid_fixture()["trials"]:
+            by_task.setdefault(tr["task_id"], {})[tr["arm"]] = tr
+        del by_task["t2"]["W1"]          # 该臂该 task 无值
+        out = report_mod.build_process_layer(by_task, ["W0", "W1", "W2"])
+        self.assertEqual(out["prompt_driven"]["W1"], "pass")
+
+    def test_not_satisfied_enters_limitations(self):
+        """AC-17：「不达标」有人处理 ⇒ 进 limitations。
+
+        ⚠ 必须用**非参照臂**（W0 的两项被报告层强制为「不适用」）⇒ 否则「不达标」
+        会被抹掉、断言变成假阴性。
+        """
+        fx = valid_fixture()
+        target = next(tr for tr in fx["trials"] if tr["arm"] == "W1")
+        target["process_layer"]["prompt_driven"] = "不达标"
+        rep = report_mod.build([fx], generated_at=TS)
+        self.assertIn("不达标", json.dumps(rep["limitations"], ensure_ascii=False))

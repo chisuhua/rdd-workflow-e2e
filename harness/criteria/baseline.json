@@ -4,6 +4,6 @@
     "check_mutation_coverage": 1.0,
     "red_match_rate": 1.0
   },
-  "taskset_version": "4ddc3c69fe1f0c3c3b888f4e202bff8600951739f5a112faa20e19cb473940d8",
-  "updated_at": "2026-11-28T00:35:54.082951+00:00"
+  "taskset_version": "5efcb80c5b3a426c460f7ea92c6fdd76c942dbb31a1b0bdf78bb7a5e95da8e00",
+  "updated_at": "2026-11-29T16:05:53.658862+00:00"
 }

@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 CRITERIA_KEYS: tuple[str, ...] = ("oracle",)
-TASKSET_KEYS: tuple[str, ...] = ("id", "fixture", "contract", "task_statement", "tier", "mutations")
+TASKSET_KEYS: tuple[str, ...] = ("id", "fixture", "contract", "task_statement", "tier", "mutations",
+                                 "process_layer")
 
 
 def _hash(pairs: list[tuple[str, str]]) -> str:

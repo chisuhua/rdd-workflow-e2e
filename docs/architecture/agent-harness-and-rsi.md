@@ -145,6 +145,20 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 
 ⇒ **结论不变**。旧口径与新口径的差异只影响「叠加层残留能否被**看见**」，不影响本次三臂的判定结果（见 known-gaps 第 18 条）。
 
+**流程层的真跑形态（2026-11-29，`harness-process-layer-facts`）**
+
+流程层三类（ADR-0008 决策 3）在真跑里**不再是常量**：
+
+| 类 | 真跑取值 | 事实来源 |
+|---|---|---|
+| **① 宿主强制类**（`host_enforced`） | `pass`（各臂一致 ⇒ 不一致即**抛错**） | ⚠ **仍是结构性事实**（治理面插件在三臂 HOME 都在场），**未**从事件流实算 |
+| **② prompt 驱动类**（`prompt_driven`） | 四值 {`pass`, `不达标`, `不适用`, `缺产出`} | ✅ `case.process_layer.prompt_driven` 声明 + 工作区事实（停机标记 / 候选路径 / 零写） |
+| **③ 阶段工件类**（`stage_artifacts`） | 同上四值 | ⚠ 判定逻辑已实现，但**现有三个 case 全部不适用该类** ⇒ 真跑取值恒「不适用」⇒ **该类仍是空管子**（known-gaps 第 21 条） |
+
+⚠ **取值词表只有四个**，且**「不适用」只由「声明 false」或 W0 产生** —— 「声明 true 但无产出」⇒ **`缺产出`**（不用占位符替换占位符、把失败信号吞掉）。「不达标」进报告 `limitations`（否则判红无人处理）。
+
+⚠ **审计口径**（AC-21）：`process_layer` 声明**不进** ADR-0003 决策 3 的判据审计记录（`{case_id, oracle_sha, auditor, author, defects[], verdict, date}`）—— 理由：它**不是任务判据**（不是 oracle checks），是**流程层适用性声明**；且它已被 `taskset_version` 覆盖 ⇒ 变更可追溯、且**会**触发基线 stale ⇒ 走人审更新路径。
+
 ⚠ **n=1 的 Δ 无分辨率意义**（1/1 = 100pp，5pp 阈值对其无抑制）⇒ 阶段 A 的合法结论只有
 `kind=limitation` + `verdict=列入观察`（`kind=delta` 若存在，`evidence.tasks_n == 1` 且 `no_decision_use == true`）。
 

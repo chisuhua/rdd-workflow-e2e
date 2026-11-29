@@ -60,9 +60,22 @@ def case_ids(cases_dir: Path | None = None) -> list[str]:
 def validate_case(case: dict) -> list[str]:
     """结构自检：缺字段 / 二义 / 反模式 ⇒ 列出错误（不抛异常，便于批量报告）。"""
     errors: list[str] = []
-    for field_name in ("id", "title", "tier", "task_orchestration_intrinsic", "contract", "task_statement", "oracle"):
+    for field_name in ("id", "title", "tier", "task_orchestration_intrinsic",
+                       "contract", "task_statement", "oracle", "process_layer"):
         if field_name not in case:
             errors.append(f"缺字段: {field_name}")
+    # `process_layer`（**顶层**字段）= 流程层适用性声明 ⇒ 缺失即用例无效（fail-closed）。
+    # ⚠ 不在 `contract` 块里 ⇒ 不受 `CONTRACT_FIELDS` 的恰等校验影响。
+    decl = case.get("process_layer")
+    if isinstance(decl, dict):
+        expected_decl = {"prompt_driven", "stage_artifacts"}
+        if set(decl) != expected_decl:
+            errors.append(
+                f"process_layer 字段集不符: 缺 {sorted(expected_decl - set(decl))} / "
+                f"多 {sorted(set(decl) - expected_decl)}"
+            )
+        elif not all(isinstance(decl[k], bool) for k in expected_decl):
+            errors.append(f"process_layer 的值必须是 bool: {decl}")
     if case.get("tier") not in TIERS:
         errors.append(f"tier 取值非法: {case.get('tier')!r}")
     contract = case.get("contract") or {}
