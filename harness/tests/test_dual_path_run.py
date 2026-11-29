@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -249,6 +250,40 @@ class RunManifestTest(unittest.TestCase):
         self.assertEqual(manifest["arm_agents"], {"W0": "w0", "W1": "build", "W2": "build"})
         self.assertEqual(manifest["uncovered_behavior_assertions"],
                          ["rdd_call_success_count", "unknown_skill_probe_result"])
+
+
+class FactsEnvironmentTest(unittest.TestCase):
+    """facts_environment 的填值（AC-1 / AC-3 的调用侧）。"""
+
+    def _home(self, link_names):
+        root = Path(tempfile.mkdtemp(prefix="facts-env-", dir="/tmp/opencode"))
+        self.addCleanup(shutil.rmtree, root, True)
+        skills = root / ".agents" / "skills"
+        skills.mkdir(parents=True)
+        repo = Path.home() / ".agents" / "skills" / "rdd-workflow"
+        for name in link_names:
+            (skills / name).symlink_to(repo, target_is_directory=True)
+        return root
+
+    def test_overlay_names_come_from_arm_root(self):
+        home = self._home(["add-improve", "deps"])
+        env = dpr.facts_environment("W1", home, {"PATH": "/usr/bin:/bin"})
+        self.assertEqual(set(env.skill_overlay_names or ()), {"add-improve", "deps"})
+
+    def test_lib_entries_excluded_from_callable_overlay(self):
+        """`_lib` / `rdd-workflow` 不是可调用 skill ⇒ 不进 skill_overlay_names。"""
+        home = self._home(["add-improve", "_lib", "rdd-workflow"])
+        env = dpr.facts_environment("W1", home, {"PATH": "/usr/bin:/bin"})
+        self.assertEqual(set(env.skill_overlay_names or ()), {"add-improve"})
+
+    def test_skill_links_present_is_derived(self):
+        """skill_links_present 从 skill_overlay_names 派生，不再是独立定义。"""
+        home = self._home(["rdd-builder", "add-improve"])
+        env = dpr.facts_environment("W1", home, {"PATH": "/usr/bin:/bin"})
+        self.assertTrue(env.skill_links_present)          # rdd-builder 是 rdd- 前缀
+        home2 = self._home(["add-improve"])
+        env2 = dpr.facts_environment("W1", home2, {"PATH": "/usr/bin:/bin"})
+        self.assertFalse(env2.skill_links_present)         # 只有非前缀条目 ⇒ 不算 rdd 软链
 
 
 if __name__ == "__main__":

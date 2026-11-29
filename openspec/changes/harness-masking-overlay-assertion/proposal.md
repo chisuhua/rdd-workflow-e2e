@@ -133,26 +133,26 @@ skill_overlay_names=tuple(sorted(arm_runtime.overlay_names_in(solver_home))),
 
 ### 判据正确性
 
-- [ ] **AC-1 假绿消除（变红演练）**：假 HOME（`tempfile.mkdtemp(dir="/tmp/opencode")`）放 3 个非前缀叠加层 + `cmake` ⇒ `probe(W1).ok == False`，violations 含这三个名字。**修前实测 `ok == True`**。
-- [ ] **AC-2 无假红（干净禁用臂）**：只放非叠加层 ⇒ `ok == True`。
-- [ ] **AC-3 无假红（启用臂）**：放叠加层（含非前缀）⇒ `ok == True` 且 `skill_overlay_names` 非空。
-- [ ] **AC-4 分类根一致性（关键）**：同一临时根里放 ① 只在临时根存在的叠加层 `tmp-only`、② 只在真实根存在的名字 `real-only` ⇒ 断言 `overlay_names_in(临时根)` 含 `tmp-only`、**不含** `real-only`；再把根指到一个空目录 ⇒ 结果为空集（行为随根走，不随 `SKILLS_ROOT`）。**这是 AC-1 能真正变红的前提。**
-- [ ] **AC-5 禁用臂漏填 fail-closed**：不填 `skill_overlay_names` 的禁用臂 env ⇒ `ok == False`（violation，不是 uncovered）。
-- [ ] **AC-6 启用臂漏填 = vacuous**：不填的启用臂 env ⇒ `ok == True` 但 `vacuous` 含该断言名；且 `preflight` 对该 env **判红**（既有 vacuous→problems 路径）。
-- [ ] **AC-7 悬空软链不假红**：假 HOME 放 `dangling → <不存在的路径>` ⇒ 禁用臂 `ok == True`（不可用 ⇒ 不算泄漏）。
-- [ ] **AC-8 前缀误判修正**：造一个指向 `RDD_WORKFLOW_REPO` **同级前缀目录**（如 `/workspace/main/rdd-workflow-e2e`）的软链 ⇒ `is_overlay_in` 判 **False**（修前 `is_overlay` 判 True）。
+- [x] **AC-1 假绿消除（变红演练）**：假 HOME（`tempfile.mkdtemp(dir="/tmp/opencode")`）放 3 个非前缀叠加层 + `cmake` ⇒ `probe(W1).ok == False`，violations 含这三个名字。**修前实测 `ok == True`**。
+- [x] **AC-2 无假红（干净禁用臂）**：只放非叠加层 ⇒ `ok == True`。
+- [x] **AC-3 无假红（启用臂）**：放叠加层（含非前缀）⇒ `ok == True` 且 `skill_overlay_names` 非空。
+- [x] **AC-4 分类根一致性（关键）**：同一临时根里放 ① 只在临时根存在的叠加层 `tmp-only`、② 只在真实根存在的名字 `real-only` ⇒ 断言 `overlay_names_in(临时根)` 含 `tmp-only`、**不含** `real-only`；再把根指到一个空目录 ⇒ 结果为空集（行为随根走，不随 `SKILLS_ROOT`）。**这是 AC-1 能真正变红的前提。**
+- [x] **AC-5 禁用臂漏填 fail-closed**：不填 `skill_overlay_names` 的禁用臂 env ⇒ `ok == False`（violation，不是 uncovered）。
+- [x] **AC-6 启用臂漏填 = vacuous**：不填的启用臂 env ⇒ `ok == True` 但 `vacuous` 含该断言名；且 `preflight` 对该 env **判红**（既有 vacuous→problems 路径）。
+- [x] **AC-7 悬空软链不假红**：假 HOME 放 `dangling → <不存在的路径>` ⇒ 禁用臂 `ok == True`（不可用 ⇒ 不算泄漏）。
+- [x] **AC-8 前缀误判修正**：造一个指向 `RDD_WORKFLOW_REPO` **同级前缀目录**（如 `/workspace/main/rdd-workflow-e2e`）的软链 ⇒ `is_overlay_in` 判 **False**（修前 `is_overlay` 判 True）。
 
 ### 调用链与兼容
 
-- [ ] **AC-9 `cli.py` 三态解析**：payload 三态各一条单测（key 缺失 → `None` / `null` → `None` / `[]` → `()` / `["a"]` → `("a",)`）；禁止 `bool()` 强转（AST 断言）。
-- [ ] **AC-10 序列化兼容**：不含新 key 的旧 payload ⇒ 解析为 `None`（**不是** `False`、**不是** `()`）。
-- [ ] **AC-11 单一真源（AST，不是 grep）**：`masking.py` 内**不得**出现任何文件系统调用（AST 遍历：无 `Path(`、`open(`、`os.` 属性访问）；软链解析只出现在 `arm_runtime.py`。
-- [ ] **AC-12 构造侧零回归**：`overlay_skills()` / `non_overlay_skills()` 在真实根上的输出集合与改动前逐项相等（除 `startswith→is_relative_to` 与「悬空不算」两处修正，需逐条说明）。
-- [ ] **AC-13 全量单测**：`python3 -m unittest discover -s harness/tests -t .` **退出码 0**（不写死用例数，避免数字失效）。
+- [x] **AC-9 `cli.py` 三态解析**：payload 三态各一条单测（key 缺失 → `None` / `null` → `None` / `[]` → `()` / `["a"]` → `("a",)`）；禁止 `bool()` 强转（AST 断言）。
+- [x] **AC-10 序列化兼容**：不含新 key 的旧 payload ⇒ 解析为 `None`（**不是** `False`、**不是** `()`）。
+- [x] **AC-11 单一真源（AST，不是 grep）**：`masking.py` 内**不得**出现任何文件系统调用（AST 遍历：无 `Path(`、`open(`、`os.` 属性访问）；软链解析只出现在 `arm_runtime.py`。
+- [x] **AC-12 构造侧零回归**：`overlay_skills()` / `non_overlay_skills()` 在真实根上的输出集合与改动前逐项相等（除 `startswith→is_relative_to` 与「悬空不算」两处修正，需逐条说明）。
+- [x] **AC-13 全量单测**：`python3 -m unittest discover -s harness/tests -t .` **退出码 0**（不写死用例数，避免数字失效）。
 
 ### 判据变更的记账（本 change 是语义变更，必须有）
 
-- [ ] **AC-14 判据变更记录**：① known-gaps #18 的**关闭判据** = 「四套定义收敛到 ≤1 套派生关系 + 变红演练 + 门禁读 vacuous/violation」；② 阶段 A 的结论标注 probe 口径版本（旧口径 / 新口径，且说明「旧口径下三臂全绿，新口径下重判仍全绿」）；③ 判定 `docs/runtime-assertion-discipline.md` 是否需要新增「三态」条目（若不需要，写明理由）。
-- [ ] **AC-15 `trial_runner` stub 路径不回归**：既有 `harness/tests/test_trial_runner.py`（W1 路径）**全绿**；其 env 的 `skill_overlay_names` 为**实测值**（`solver_home` 实算 = 空集），不是 `None`。
-- [ ] **AC-16 阶段 A 事实复算（可复现，不依赖 `/tmp`）**：用 `arm_runtime.build_arm_home` 现造 W0/W1/W2 三个臂 HOME（不跑模型，$0）⇒ `overlay_names_in` 计数：W0 = 0、W1 = 0、W2 = **非零**（⚠ 写清口径：`skill_names` 总数 ≈28、`skill_overlay_names` 是其中可调用 skill 的子集，两个数字**不同**）。
+- [x] **AC-14 判据变更记录**：① known-gaps #18 的**关闭判据** = 「四套定义收敛到 ≤1 套派生关系 + 变红演练 + 门禁读 vacuous/violation」；② 阶段 A 的结论标注 probe 口径版本（旧口径 / 新口径，且说明「旧口径下三臂全绿，新口径下重判仍全绿」）；③ 判定 `docs/runtime-assertion-discipline.md` 是否需要新增「三态」条目（若不需要，写明理由）。
+- [x] **AC-15 `trial_runner` stub 路径不回归**：既有 `harness/tests/test_trial_runner.py`（W1 路径）**全绿**；其 env 的 `skill_overlay_names` 为**实测值**（`solver_home` 实算 = 空集），不是 `None`。
+- [x] **AC-16 阶段 A 事实复算（可复现，不依赖 `/tmp`）**：用 `arm_runtime.build_arm_home` 现造 W0/W1/W2 三个臂 HOME（不跑模型，$0）⇒ `overlay_names_in` 计数：W0 = 0、W1 = 0、W2 = **非零**（⚠ 写清口径：`skill_names` 总数 ≈28、`skill_overlay_names` 是其中可调用 skill 的子集，两个数字**不同**）。
 

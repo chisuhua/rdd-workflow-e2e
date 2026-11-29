@@ -31,6 +31,9 @@ class CliTest(unittest.TestCase):
                     "rdd_call_success_count": 3,
                     "unknown_skill_probe_result": "ok",
                     "rddf_on_path": True,
+                    # ⚠ 禁用臂：观测到「无可调用叠加层 skill」⇒ 显式填空集
+                    # （缺 key = 未观测 ⇒ 禁用臂 fail-closed 判红）。
+                    "skill_overlay_names": [],
                 }),
                 encoding="utf-8",
             )
@@ -74,6 +77,9 @@ class CliTest(unittest.TestCase):
                 "unknown_skill_probe_result": "unknown-skill",
                 "rddf_on_path": False,
                 "path_states": states,
+                # ⚠ 禁用臂：观测到「无可调用叠加层 skill」⇒ 显式填空集
+                # （缺 key = 未观测 ⇒ 禁用臂 fail-closed 判红）。
+                "skill_overlay_names": [],
             }),
             encoding="utf-8",
         )

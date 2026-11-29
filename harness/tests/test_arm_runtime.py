@@ -1,8 +1,10 @@
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -134,6 +136,56 @@ class SolverEnvTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ar.assert_no_session_poison({"PATH": "/usr/bin", "OPENCODE_SERVER_URL": "http://x"})
         ar.assert_no_session_poison({"PATH": "/usr/bin"})
+
+
+class OverlayRootTest(unittest.TestCase):
+    """判定根可注入 + 前缀误判修正 + 悬空软链（AC-4 / AC-7 / AC-8）。"""
+
+    def _home_with_links(self, names_targets):
+        root = Path(tempfile.mkdtemp(prefix="overlay-root-", dir="/tmp/opencode"))
+        self.addCleanup(shutil.rmtree, root, True)
+        skills = root / ".agents" / "skills"
+        skills.mkdir(parents=True)
+        for name, target in names_targets.items():
+            (skills / name).symlink_to(target, target_is_directory=True)
+        return root
+
+    def test_root_is_injectable(self):
+        """真实根里没有的名字，在指定根下能被认出（AC-4）。"""
+        repo = Path(tempfile.mkdtemp(prefix="fake-repo-", dir="/tmp/opencode"))
+        self.addCleanup(shutil.rmtree, repo, True)
+        home = self._home_with_links({"tmp-only": repo})
+        # ⚠ 必须把判定目标也 mock 成这个临时 repo —— 否则软链目标不在
+        # `RDD_WORKFLOW_REPO` 下 ⇒ 判 False（那是对的，但测不到「根可注入」）。
+        with mock.patch.object(ar, "RDD_WORKFLOW_REPO", repo):
+            self.assertNotIn("tmp-only", ar.overlay_skills())     # 真实根判不出
+            self.assertIn("tmp-only", ar.overlay_names_in(home))   # 指定根判得出
+
+    def test_real_root_only_name_not_leaked_into_other_root(self):
+        home = self._home_with_links({})
+        self.assertNotIn("add-improve", ar.overlay_names_in(home))
+
+    def test_prefix_sibling_is_not_overlay(self):
+        """/repo 与 /repo-sibling：后者不在 repo 下（AC-8）。"""
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+            base = Path(tmp)
+            repo = base / "rddf-repo"
+            repo.mkdir()
+            sibling = base / "rddf-repo-sibling"
+            sibling.mkdir()
+            home = self._home_with_links({"sibling": sibling})
+            with mock.patch.object(ar, "RDD_WORKFLOW_REPO", repo):
+                self.assertNotIn("sibling", ar.overlay_names_in(home))
+
+    def test_dangling_symlink_is_not_overlay(self):
+        """悬空软链不可用 ⇒ 不算叠加层（禁用臂不得假红）（AC-7）。"""
+        home = self._home_with_links({"dangling": Path("/tmp/opencode/definitely-missing-xyz")})
+        self.assertNotIn("dangling", ar.overlay_names_in(home))
+
+    def test_missing_skills_dir_is_empty(self):
+        root = Path(tempfile.mkdtemp(prefix="overlay-empty-", dir="/tmp/opencode"))
+        self.addCleanup(shutil.rmtree, root, True)
+        self.assertEqual(ar.overlay_names_in(root), set())
 
 
 if __name__ == "__main__":

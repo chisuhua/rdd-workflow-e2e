@@ -173,7 +173,7 @@ skill_overlay_names=tuple(sorted(arm_runtime.overlay_names_in(solver_home))),
 
 - [ ] **AC-14 判据变更记录**：① known-gaps #18 的**关闭判据** = 「四套定义收敛到 ≤1 套派生关系 + 变红演练 + 门禁读 vacuous/violation」；② 阶段 A 的结论标注 probe 口径版本（旧口径 / 新口径，且说明「旧口径下三臂全绿，新口径下重判仍全绿」）；③ 判定 `docs/runtime-assertion-discipline.md` 是否需要新增「三态」条目（若不需要，写明理由）。
 - [ ] **AC-15 `trial_runner` stub 路径不回归**：既有 `harness/tests/test_trial_runner.py`（W1 路径）**全绿**；其 env 的 `skill_overlay_names` 为**实测值**（`solver_home` 实算 = 空集），不是 `None`。
-- [ ] **AC-16 阶段 A 事实复算（可复现，不依赖 `/tmp`）**：用 `arm_runtime.build_arm_home` 现造 W0/W1/W2 三个臂 HOME（不跑模型，$0）⇒ `overlay_names_in` 计数：W0 = 0、W1 = 0、W2 = **非零**（⚠ 写清口径：`skill_names` 总数 ≈28、`skill_overlay_names` 是其中可调用 skill 的子集，两个数字**不同**）。
+- [ ] **AC-16 阶段 A 事实复算（可复现，不依赖 `/tmp`）**：用 `arm_runtime.build_arm_home` 现造 W0/W1/W2 三个臂 HOME（不跑模型，$0）⇒ `overlay_names_in` 计数：W0 = 0、W1 = 0、W2 = **非零**（⚠ 写清口径（**实测**）：W2 的 `skill_names` 总数 **40**、叠加层条目 **28**、其中**可调用**叠加层 **26** —— 三个数字**各不相同**，别混）。
 
 ## Capabilities
 

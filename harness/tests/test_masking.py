@@ -38,6 +38,9 @@ def _masked_env(**overrides) -> masking.Environment:
         overlay_lib_present=False,
         env_injected=False,
         path_states=_states(),
+        # ⚠ 禁用臂：观测到「无可调用叠加层 skill」⇒ 显式填**空集**（不是 None ——
+        # None 是「未观测」，会让禁用臂 fail-closed 判红）。
+        skill_overlay_names=(),
     )
     base.update(overrides)
     return masking.Environment(**base)
@@ -46,6 +49,8 @@ def _masked_env(**overrides) -> masking.Environment:
 def _unmasked_env(**overrides) -> masking.Environment:
     base = dict(
         skill_names=("rdd-builder",),
+        # ⚠ 启用臂：观测到叠加层条目（与 `skill_names` 对应）。
+        skill_overlay_names=("rdd-builder",),
         rdd_call_success_count=2,
         unknown_skill_probe_result="ok",
         rddf_on_path=True,

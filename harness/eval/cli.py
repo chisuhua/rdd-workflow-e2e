@@ -55,6 +55,23 @@ def _cmd_path_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_overlay_names(payload: dict) -> tuple[str, ...] | None:
+    """三态解析 `skill_overlay_names`：缺 key / null → None；[] → ()；数组 → 元组。
+
+    ⚠ **禁止 `bool()` 强转** —— 那会把 `()` 与非空列表都压成 False ⇒ 三态退化成两态
+    ⇒ 「观测到空」与「未观测」无法区分（fail-open）。
+
+    ⚠ 缺 key / null ⇒ `None` = **未观测** ⇒ 禁用臂据此判红（fail-closed）：
+    payload 的提供者必须显式声明观测结果。
+    """
+    if "skill_overlay_names" not in payload or payload["skill_overlay_names"] is None:
+        return None
+    value = payload["skill_overlay_names"]
+    if isinstance(value, (list, tuple)):
+        return tuple(str(v) for v in value)
+    raise ValueError(f"skill_overlay_names 必须是 null 或数组，收到 {type(value).__name__}")
+
+
 def _cmd_masking(args: argparse.Namespace) -> int:
     payload = json.loads(Path(args.env).read_text(encoding="utf-8"))
     env = masking_mod.Environment(
@@ -66,6 +83,7 @@ def _cmd_masking(args: argparse.Namespace) -> int:
         overlay_lib_present=bool(payload.get("overlay_lib_present", False)),
         env_injected=bool(payload.get("env_injected", False)),
         path_states=dict(payload.get("path_states", {})),
+        skill_overlay_names=_parse_overlay_names(payload),
     )
     # 解析上下文：仓库根与 HOME **注入**（runner 侧一次固化）。
     # ⚠ 默认值来自**当前 checkout**（`__file__` 推导）而非 CWD —— CWD 不是仓根时会全错。

@@ -135,6 +135,16 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 | **独立 uid** | **skipped**：`opencode` 二进制在 `~/.home`（0750）下、真实 DB（0600）对其他 uid 不可写 ⇒ 无 sudo 可达路径 | AC 的 skip 条款：skipped **不计 pass** |
 | **判据与流程工件** | `cap-001` 的 `only_paths` 扫**整个工作区** ⇒ 流程工件（`.rddf/**` / `openspec/**`）会被判越权写 ⇒ Δ 极可能反映**工件差异**而非任务质量 | 本轮 W2 未写流程工件 ⇒ oracle 全绿；结构冲突仍在（**不改判据**，登记在 known-gaps） |
 
+⚠ **遮蔽口径标注（2026-11-29，`harness-masking-overlay-assertion`）**：阶段 A 的三臂 oracle 全绿是在**旧口径**（`rdd-` 前缀）下得出的。新口径（按**软链目标**判、判定根**可注入**）下用 `build_arm_home` 现造三臂重算：
+
+| 臂 | `skill_names` 总数 | 叠加层条目 | 其中**可调用**叠加层 |
+|---|---:|---:|---:|
+| W0 | 12 | 0 | 0 |
+| W1 | 12 | 0 | 0 |
+| W2 | 40 | 28 | **26**（`_lib` / `rdd-workflow` 不是可调用 skill） |
+
+⇒ **结论不变**。旧口径与新口径的差异只影响「叠加层残留能否被**看见**」，不影响本次三臂的判定结果（见 known-gaps 第 18 条）。
+
 ⚠ **n=1 的 Δ 无分辨率意义**（1/1 = 100pp，5pp 阈值对其无抑制）⇒ 阶段 A 的合法结论只有
 `kind=limitation` + `verdict=列入观察`（`kind=delta` 若存在，`evidence.tasks_n == 1` 且 `no_decision_use == true`）。
 

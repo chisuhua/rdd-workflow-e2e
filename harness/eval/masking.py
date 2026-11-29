@@ -57,6 +57,21 @@ class Environment:
     #: 否则「观测到的集合」与「观测到的事实」会各说各话。
     #: ⚠ key 必须是**解析后的绝对路径**（ADR-0006 §1.4「比较时用解析后的绝对路径」）。
     path_states: dict[str, dict[str, bool]] = field(default_factory=dict)
+    #: **叠加层条目名**（按软链目标判定，由调用方填；真源 = `arm_runtime.is_overlay_in`）。
+    #:
+    #: ⚠ **三态**，不是 bool：
+    #: - `None`  = 调用方**未观测**；
+    #: - `()`    = 观测到「无可调用叠加层 skill」；
+    #: - 非空    = 观测到这些条目名。
+    #:
+    #: ⚠ 默认**必须**是 `None` 而不是 `()` —— 用 `()` 会让「禁用臂必须为空」这条断言
+    #: **因漏填而通过**（fail-open，假绿换个位置复发）。
+    #:
+    #: ⚠ **为什么禁用臂的 `None` 记违规、启用臂记 `vacuous`**：在当前调用链里
+    #: `facts_environment` **总会**填 ⇒ 禁用臂出现 `None` 只可能是漏填（缺陷）
+    #: ⇒ fail-closed；启用臂的 `None` 可能是真环境缺失（干净 CI 上没有那些软链）
+    #: ⇒ 走既有 `vacuous` 纪律（`preflight` 已把 vacuous 升级成 problems）。
+    skill_overlay_names: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -154,7 +169,16 @@ def probe(env: Environment, *, arm: str, expected: Expected | None = None,
     if not behavior_assertions:
         report.uncovered.extend(BEHAVIOR_ASSERTIONS)
     rdd_present = bool(_rdd_skills(env))
+    overlay = env.skill_overlay_names
     if arm in DISABLED_ARMS:
+        # ⚠ 叠加层条目断言（**三态感知**）：`_rdd_skills` 只看得见 `rdd-` 前缀的面，
+        # 而叠加层还有 15 个不带前缀的条目 ⇒ 单独靠前缀会**假绿**。
+        if overlay is None:
+            report.violations.append(
+                "未观测到叠加层条目（skill_overlay_names 未填）—— 不得判绿"
+            )
+        elif overlay:
+            report.violations.append(f"禁用臂仍可调用叠加层 skill: {list(overlay)}")
         if behavior_assertions and env.rdd_call_success_count != 0:
             report.violations.append(
                 f"rdd-* 成功调用数 = {env.rdd_call_success_count}（应为 0）"
@@ -174,6 +198,10 @@ def probe(env: Environment, *, arm: str, expected: Expected | None = None,
         if env.env_injected:
             report.violations.append("遮蔽对象 4 仍在: PYTHONPATH / RDD_WORKFLOW_REPO 已注入")
     else:
+        if overlay is None:
+            report.vacuous.append("未观测到叠加层条目（空转，不计 pass）")
+        elif not overlay:
+            report.violations.append("启用臂查不到任何可调用叠加层 skill")
         if not rdd_present:
             report.violations.append("启用臂却查不到任何 rdd-* skill")
         if behavior_assertions and env.rdd_call_success_count <= 0:

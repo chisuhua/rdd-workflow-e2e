@@ -22,6 +22,8 @@ def _env(**overrides) -> masking.Environment:
     base = dict(
         skill_names=(), rdd_call_success_count=0,
         unknown_skill_probe_result="unknown-skill", rddf_on_path=False,
+        # ⚠ 禁用臂：观测到「无可调用叠加层 skill」⇒ 显式填空集（不是 None）。
+        skill_overlay_names=(),
     )
     base.update(overrides)
     return masking.Environment(**base)

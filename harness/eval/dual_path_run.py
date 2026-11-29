@@ -124,19 +124,35 @@ def prompt_hash(*, arm: str, arm_home: Path, task_prompt: Path) -> str:
     return digest.hexdigest()
 
 
+#: **不是可调用 skill** 的叠加层条目（`_lib` 是库目录、`rdd-workflow` 是仓根）⇒
+#: 不进 `skill_overlay_names`（否则违规文案会写「仍可调用叠加层 skill: ['_lib']」——
+#: 假话）。它们由 `overlay_lib_present` 单独管。
+NON_CALLABLE_OVERLAY_ENTRIES = frozenset({"_lib", "rdd-workflow"})
+
+
 def facts_environment(arm: str, arm_home: Path, env: dict) -> masking.Environment:
     """从**文件事实 / env 事实**构造遮蔽探针的输入（不发明行为观测）。"""
     skills_root = Path(arm_home) / ".agents" / "skills"
     names = tuple(sorted(p.name for p in skills_root.iterdir())) if skills_root.is_dir() else ()
     path_value = env.get("PATH", "")
+    # ⚠ 叠加层判定用**臂根**（`overlay_names_in`）⇒ 不用锚真实根的 `is_overlay`：
+    # 臂 HOME 独有的条目名在真实根里不存在 ⇒ 用真实根会漏判（假绿面换位）。
+    # ⚠ `_lib` / `rdd-workflow` 不是**可调用** skill ⇒ 不进集合（否则违规文案会写
+    # 「仍可调用叠加层 skill: ['_lib']」—— 假话）；它们由 `overlay_lib_present` 单独管。
+    overlay = tuple(sorted(
+        n for n in arm_runtime.overlay_names_in(arm_home)
+        if n not in NON_CALLABLE_OVERLAY_ENTRIES
+    ))
     return masking.Environment(
         skill_names=names,
         rdd_call_success_count=0,            # 真跑观测不到 ⇒ 交给 behavior_assertions=False
         unknown_skill_probe_result="uncovered",
         rddf_on_path=_which("rddf", path_value) is not None,
-        skill_links_present=any(n.startswith("rdd-") for n in names),
-        overlay_lib_present=any(n in names for n in ("_lib", "rdd-workflow")),
+        # ⚠ **派生**（不再是独立定义）：`rdd-` 前缀的**叠加层**条目是否存在。
+        skill_links_present=any(n.startswith("rdd-") for n in overlay),
+        overlay_lib_present=any(n in NON_CALLABLE_OVERLAY_ENTRIES for n in names),
         env_injected=bool(env.get("RDD_WORKFLOW_REPO") or env.get("PYTHONPATH")),
+        skill_overlay_names=overlay,
     )
 
 

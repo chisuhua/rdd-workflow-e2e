@@ -25,7 +25,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.eval import arms_index, masking, preflight, probe
+from harness.eval import arm_runtime, arms_index, masking, preflight, probe
 
 #: 以独立 uid 跑 solver 时用的解释器（同 `probe._SYSTEM_PYTHON` 的理由：venv 对 `nobody` 不可达）。
 _SYSTEM_PYTHON = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
@@ -106,6 +106,9 @@ def run_trial(
         unknown_skill_probe_result="unknown-skill",
         rddf_on_path=False,
         path_states=states,
+        # ⚠ **实测值**（不是 None）：`solver_home` 是每次 trial 新建的临时 HOME
+        # ⇒ 实算必为空集。填 None 会让禁用臂因「未观测」判红 ⇒ 既有隔离机制测试全红。
+        skill_overlay_names=tuple(sorted(arm_runtime.overlay_names_in(solver_home))),
     )
     effective_expected = expected
     ok, problems = preflight.run(workspace, solver_home, arm=arm, env=env, expected=effective_expected)

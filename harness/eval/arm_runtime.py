@@ -82,12 +82,48 @@ SESSION_POISON = ("OPENCODE", "OPENCODE_SERVER_URL", "OPENCODE_SESSION_ID",
 SERVICE_PORT_BASE = 51310
 
 
-def is_overlay(name: str) -> bool:
-    """该 skill 条目是否属**叠加层** —— 按**软链目标**判定，不按名字前缀。"""
-    entry = SKILLS_ROOT / name
+def is_overlay_in(home: Path, name: str) -> bool:
+    """**指定 HOME** 下该 skill 条目是否为**可用的**叠加层条目。
+
+    ⚠ **锚点可注入**（2026-11-29）：观测侧要判的是**臂 HOME** 下的条目，而
+    `SKILLS_ROOT` 是模块级常量（锚**真实** `~/.agents/skills`）⇒ 臂 HOME 独有的
+    条目名在真实根里不存在 ⇒ 用 `is_overlay` 会漏判（假绿面换位）。
+    ⇒ 构造侧（`_link_skills` 从真实根选条目）继续用锚真实根的 `is_overlay`。
+
+    ⚠ 判定用 `Path.is_relative_to` 而**不是** `str.startswith`：`RDD_WORKFLOW_REPO`
+    是 `/workspace/main/rdd-workflow`，而本仓工作区是 `/workspace/main/rdd-workflow-e2e`
+    ⇒ `startswith` 会把后者误判为在 repo 下。
+
+    ⚠ 悬空软链（目标不存在）**不算**叠加层：它不可调用 ⇒ 对禁用臂不构成泄漏
+    （判红是假红）。
+    """
+    entry = Path(home) / ".agents" / "skills" / name
     if not entry.is_symlink():
         return False
-    return os.path.realpath(entry).startswith(str(RDD_WORKFLOW_REPO))
+    if not entry.exists():          # 悬空 ⇒ 不可用
+        return False
+    return Path(entry).resolve().is_relative_to(RDD_WORKFLOW_REPO)
+
+
+def overlay_names_in(home: Path) -> set[str]:
+    """**指定 HOME** 下全部叠加层条目名（空集 = 该根下没有叠加层）。"""
+    root = Path(home) / ".agents" / "skills"
+    if not root.is_dir():
+        return set()
+    return {p.name for p in root.iterdir() if is_overlay_in(home, p.name)}
+
+
+def is_overlay(name: str) -> bool:
+    """该 skill 条目是否属**叠加层** —— 按**软链目标**判定，不按名字前缀。
+
+    ⚠ 锚点是**真实** `~/.agents/skills`（`SKILLS_ROOT`）：本函数服务于**构造侧**
+    （`_link_skills` 从真实根选条目）⇒ 锚真实根是对的。观测侧请用
+    `is_overlay_in(home, name)`。
+
+    ⚠ `home` 是 **HOME 根**（其下有 `.agents/skills/`）⇒ 这里传 `Path.home()`，
+    **不是** `SKILLS_ROOT`（那已经是 skills 根，会拼成 `.agents/skills/.agents/skills/…`）。
+    """
+    return is_overlay_in(Path.home(), name)
 
 
 def overlay_skills() -> set[str]:
