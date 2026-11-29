@@ -95,53 +95,53 @@
 
 **Task 1 预检（花钱 ~$0.01，最先做）**
 
-- [ ] **成本可读**：1 次最小真跑 ⇒ trial DB 的 `session_v2.cost` **非 null** 且 `cost_coverage == 1`；否则**停在 Task 1** 并输出三备选。
-- [ ] **`sessionID` 可回读**：NDJSON 首个事件含 `sessionID`，且与 trial DB 的 session 行 id 相等。
-- [ ] **`--auto` 生效**：trial 在 timeout 内自行退出（不靠外部 kill）。
+- [x] **成本可读**：1 次最小真跑 ⇒ trial DB 的 `session_v2.cost` **非 null** 且 `cost_coverage == 1`；否则**停在 Task 1** 并输出三备选。
+- [x] **`sessionID` 可回读**：NDJSON 首个事件含 `sessionID`，且与 trial DB 的 session 行 id 相等。
+- [x] **`--auto` 生效**：trial 在 timeout 内自行退出（不靠外部 kill）。
 
 **A 组：臂条件化（不花钱）**
 
-- [ ] **W0 保留治理面**：W0 的 `.config/opencode/plugins/{commit-gate,role-gate,subagent-contract}.ts` **存在**，且 `.agents/skills` 中**无叠加层**条目（ADR-0008:55 的约束 1）。
-- [ ] **叠加层按软链目标判定**：三臂的非叠加层 skill 集合**逐项 diff 为空**；叠加层条目按臂条件化（W0/W1 无、W2 有）。
-- [ ] **W0 的 agent 与 prompt**：W0 用 `w0` agent（prompt = `harness/eval/prompts/w0-base.md` 的副本）；W1/W2 用 `build`；映射表进 manifest。
-- [ ] **PATH / env 条件化**：禁用臂的 solver 子进程 `command -v rddf` 失败、`RDD_WORKFLOW_REPO`/`PYTHONPATH` 为空（子进程自报）。
-- [ ] **配置复制白名单**：被复制文件集合逐项 diff == 白名单（无 `.env` / `.git` / `node_modules` / `skills/`）。
-- [ ] **凭据路径正确**：`MINIMAX_API_KEY` 在 solver 进程内可见（来自 `.env` 显式注入，**不是** `auth.json` 软链）。
-- [ ] **session 库独立**：trial 的 `OPENCODE_DB` 在 trial 内绝对路径，**不是**真实 `opencode-local.db`。
-- [ ] **不污染**：trial 前后 `~/.agents/skills` / `~/.config/opencode` / `~/.local/share/opencode/` / `~/.local/share/rddf-harness/`
+- [x] **W0 保留治理面**：W0 的 `.config/opencode/plugins/{commit-gate,role-gate,subagent-contract}.ts` **存在**，且 `.agents/skills` 中**无叠加层**条目（ADR-0008:55 的约束 1）。
+- [x] **叠加层按软链目标判定**：三臂的非叠加层 skill 集合**逐项 diff 为空**；叠加层条目按臂条件化（W0/W1 无、W2 有）。
+- [x] **W0 的 agent 与 prompt**：W0 用 `w0` agent（prompt = `harness/eval/prompts/w0-base.md` 的副本）；W1/W2 用 `build`；映射表进 manifest。
+- [x] **PATH / env 条件化**：禁用臂的 solver 子进程 `command -v rddf` 失败、`RDD_WORKFLOW_REPO`/`PYTHONPATH` 为空（子进程自报）。
+- [x] **配置复制白名单**：被复制文件集合逐项 diff == 白名单（无 `.env` / `.git` / `node_modules` / `skills/`）。
+- [x] **凭据路径正确**：`MINIMAX_API_KEY` 在 solver 进程内可见（来自 `.env` 显式注入，**不是** `auth.json` 软链）。
+- [x] **session 库独立**：trial 的 `OPENCODE_DB` 在 trial 内绝对路径，**不是**真实 `opencode-local.db`。
+- [x] **不污染**：trial 前后 `~/.agents/skills` / `~/.config/opencode` / `~/.local/share/opencode/` / `~/.local/share/rddf-harness/`
       的目录集合 + mtime 均不变；两仓 `git status` 前后快照 diff 为空。
 
 **B 组：solver（dry-run 层）**
 
-- [ ] **`--solver <path>` 路径语义不变**（`.py` 约束保留）；真跑路径 = `opencode_solver.py`。
-- [ ] **solver 自报 `euid` ≠ runner `euid`**（独立 uid；无 sudo ⇒ skip 并记 skipped 不计 pass）。
-- [ ] **cwd / HOME 注入**：子进程自报 `cwd` == trial 工作区、`HOME` == 臂 HOME。
-- [ ] **无凭据时 fail-closed**：`MINIMAX_API_KEY` 缺失 ⇒ 非零退出 + 指名缺什么（不静默产空结果）。
-- [ ] **模型未切换**：每 trial 的实际 model == 批准值，`model_switches` 为空（非空 ⇒ 排除该 trial 并计数）。
+- [x] **`--solver <path>` 路径语义不变**（`.py` 约束保留）；真跑路径 = `opencode_solver.py`。
+- [x] **solver 自报 `euid` ≠ runner `euid`**（独立 uid；无 sudo ⇒ skip 并记 skipped 不计 pass）。
+- [x] **cwd / HOME 注入**：子进程自报 `cwd` == trial 工作区、`HOME` == 臂 HOME。
+- [x] **无凭据时 fail-closed**：`MINIMAX_API_KEY` 缺失 ⇒ 非零退出 + 指名缺什么（不静默产空结果）。
+- [x] **模型未切换**：每 trial 的实际 model == 批准值，`model_switches` 为空（非空 ⇒ 排除该 trial 并计数）。
 
 **C 组：投影 + 记账**
 
-- [ ] **投影是纯函数**：同一工作区两次投影结果相同；`sub_scores` == oracle 的 0/1 向量；`artifacts_domain` 非空。
-- [ ] **`host_enforced` 各臂一致**（不一致 ⇒ 报告 `ReportError` ⇒ 故此条是「报告能产出」的前提）。
-- [ ] **熔断三件套**：前置闸门（累计超限 ⇒ 不启动下一 trial）/ 墙钟（超时 ⇒ `solver_timeout` + `partial`）/ 后置判定（超限 ⇒ `budget_exceeded` + `partial`）。
-- [ ] **假 solver 只测逻辑层**（不替代真实成本读取 —— 后者由 Task 1 预检负责）。
-- [ ] **臂索引落真实状态根**且 `chmod 700`；solver（独立 uid）读它得 `PermissionError`。
-- [ ] **manifest 字段齐全**：14 字段 + `budget_usd`（= 批准值）+ `cost_usd_actual`（= 实测）；三个 SHA 按 E 组口径。
+- [x] **投影是纯函数**：同一工作区两次投影结果相同；`sub_scores` == oracle 的 0/1 向量；`artifacts_domain` 非空。
+- [x] **`host_enforced` 各臂一致**（不一致 ⇒ 报告 `ReportError` ⇒ 故此条是「报告能产出」的前提）。
+- [x] **熔断三件套**：前置闸门（累计超限 ⇒ 不启动下一 trial）/ 墙钟（超时 ⇒ `solver_timeout` + `partial`）/ 后置判定（超限 ⇒ `budget_exceeded` + `partial`）。
+- [x] **假 solver 只测逻辑层**（不替代真实成本读取 —— 后者由 Task 1 预检负责）。
+- [x] **臂索引落真实状态根**且 `chmod 700`；solver（独立 uid）读它得 `PermissionError`。
+- [x] **manifest 字段齐全**：14 字段 + `budget_usd`（= 批准值）+ `cost_usd_actual`（= 实测）；三个 SHA 按 E 组口径。
 
 **D 组：阶段 A 真跑（花钱 ≤ $0.30）**
 
-- [ ] **3 trial 跑完**（或按预算标 `partial`）；实际消耗 ≤ **$0.30**，每 trial ≤ **$0.10**。
-- [ ] **报告可产出**：`dual-path-report.json` + `.md` 生成**不抛 `ReportError`**；`flip_counts.main` 四键齐备；
+- [x] **3 trial 跑完**（或按预算标 `partial`）；实际消耗 ≤ **$0.30**，每 trial ≤ **$0.10**。
+- [x] **报告可产出**：`dual-path-report.json` + `.md` 生成**不抛 `ReportError`**；`flip_counts.main` 四键齐备；
       `arm_order == ["W0","W1","W2"]` 逐字。
-- [ ] **Δ 的期待管理**：`kind=delta` 若存在 ⇒ `verdict == 列入观察` 且 `evidence.tasks_n == 1` 且 `no_decision_use == true`。
-- [ ] **`limitations` 四条**（盲化 + 凭据可达 / 权限拒绝 / n=1 无分辨率 / 对称剔除敏感性）全部落进既有五键。
-- [ ] **臂索引 join 100%**：`arms_index.session_id` 与 trial DB 的 session 行 id **逐条相等**（trace 交付项**删除**，join 源 = DB）。
+- [x] **Δ 的期待管理**：`kind=delta` 若存在 ⇒ `verdict == 列入观察` 且 `evidence.tasks_n == 1` 且 `no_decision_use == true`。
+- [x] **`limitations` 四条**（盲化 + 凭据可达 / 权限拒绝 / n=1 无分辨率 / 对称剔除敏感性）全部落进既有五键。
+- [x] **臂索引 join 100%**：`arms_index.session_id` 与 trial DB 的 session 行 id **逐条相等**（trace 交付项**删除**，join 源 = DB）。
 
 **E 组：边界**
 
-- [ ] **失败四分类**：`solver_error` / `solver_timeout` / `budget_exceeded` / `isolation_violation`（**`solver_timeout` 是新增的**，实测 >600s 不自愈）。
-- [ ] **不重试**：`retry_count == 0` 写进 manifest。
-- [ ] **行为断言降级显式**：真跑的遮蔽断言集 = {skill 列表快照 / 软链存在性 / PATH / env}；
+- [x] **失败四分类**：`solver_error` / `solver_timeout` / `budget_exceeded` / `isolation_violation`（**`solver_timeout` 是新增的**，实测 >600s 不自愈）。
+- [x] **不重试**：`retry_count == 0` 写进 manifest。
+- [x] **行为断言降级显式**：真跑的遮蔽断言集 = {skill 列表快照 / 软链存在性 / PATH / env}；
       `rdd_call_success_count` / `unknown_skill_probe_result` 两项标「**未覆盖**」并进 limitations。
-- [ ] 跨仓 `git status` 前后快照 diff 为空。
+- [x] 跨仓 `git status` 前后快照 diff 为空。
 
