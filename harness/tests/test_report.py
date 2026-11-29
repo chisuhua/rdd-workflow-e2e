@@ -84,6 +84,14 @@ class FixtureValidationTest(unittest.TestCase):
         with self.assertRaises(report_mod.ReportError):
             report_mod.validate_fixture(bad)
 
+    def test_arm_order_must_start_with_reference_arm(self):
+        """ADR-0008 决策 5：`arm_order[0]` 必须是 W0（参照臂），否则静默错指。"""
+        bad = valid_fixture()
+        bad["run"]["arm_order"] = ["W1", "W0", "W2"]
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.validate_fixture(bad)
+        self.assertIn("arm_order[0]", str(ctx.exception))
+
     def test_intrinsic_without_reason_is_rejected(self):
         bad = valid_fixture()
         bad["trials"][0]["task_orchestration_intrinsic"] = True
@@ -456,3 +464,14 @@ class ProcessVerdictTest(unittest.TestCase):
         target["process_layer"]["prompt_driven"] = "不达标"
         rep = report_mod.build([fx], generated_at=TS)
         self.assertIn("不达标", json.dumps(rep["limitations"], ensure_ascii=False))
+
+    def test_zero_values_aggregate_to_unknown(self):
+        """零取值 ⇒ `unknown`（无数据标记，**不得**转成「不适用」）。
+
+        ⚠ 可达性：`build_process_layer` 对 `host_enforced` 先做跨臂一致性检查，
+        整臂缺席时 host 也是 `unknown` ⇒ 会先抛 `ReportError`（fail-closed）。
+        故 `unknown` 在报告路径上只可能出现在**聚合函数本身**，这里直接测它。
+        """
+        self.assertEqual(report_mod._aggregate_process_verdicts(set()), "unknown")
+        self.assertEqual(report_mod._aggregate_process_verdicts({"不适用"}), "不适用")
+        self.assertEqual(report_mod._aggregate_process_verdicts({"pass", "缺产出"}), "缺产出")

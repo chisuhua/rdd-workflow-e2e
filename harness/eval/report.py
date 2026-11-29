@@ -40,6 +40,11 @@ OVERLAY_EXCLUDED_RATIO_MAX = 0.20
 
 ARMS = frozenset({"W0", "W1", "W2"})
 
+#: 参照臂（ADR-0008 决策 1：W0 = 无阶段编排）。报告把 `arm_order[0]` 当参照臂
+#: 并强制其 `prompt_driven` / `stage_artifacts` 为「不适用」⇒ 首位不是它就会
+#: **静默错指**，故 `validate_fixture` 对该条件 fail-closed。
+REFERENCE_ARM = "W0"
+
 #: 结论字段取值域（ADR-0008 决策 8 的固定词表）。
 VERDICTS = frozenset({"归属声明修订", "判据修订", "列入观察", "无结论"})
 
@@ -163,6 +168,12 @@ def validate_fixture(fixture: dict) -> None:
         raise ReportError(f"fixture.run.arm_order 有重复或非列表: {order}")
     if set(order) - ARMS:
         raise ReportError(f"fixture.run.arm_order 含未知臂: {sorted(set(order) - ARMS)}")
+    if order[0] != REFERENCE_ARM:
+        raise ReportError(
+            f"fixture.run.arm_order[0] 必须是参照臂 {REFERENCE_ARM!r}（实际 {order[0]!r}）"
+            f" —— build_process_layer 把首位当参照臂并强制其两项为「不适用」，"
+            f"错位会静默错指（ADR-0008 决策 5）"
+        )
 
     if not isinstance(fixture["trials"], list) or not fixture["trials"]:
         raise ReportError("fixture.trials 为空（空 fixture 不得产出『全部通过』的报告）")
@@ -409,7 +420,10 @@ def build_process_layer(by_task: dict[str, dict[str, dict]], arm_order: list[str
         )
     prompt = per_arm("prompt_driven", strict=False)
     stage = per_arm("stage_artifacts", strict=False)
-    reference_arm = arm_order[0]  # 首个臂 = 参照臂（ADR-0008 :216）
+    # 首个臂 = 参照臂（ADR-0008 决策 5）。`build()` 传入的是**匿名化后**的臂序
+    # （W0 → arm_1），故这里必须取 `arm_order[0]`；真实臂序首位是 W0 由
+    # `validate_fixture` 的 REFERENCE_ARM 校验保证。
+    reference_arm = arm_order[0]
     prompt[reference_arm] = NOT_APPLICABLE
     stage[reference_arm] = NOT_APPLICABLE
     return {

@@ -149,7 +149,7 @@ ADR-0007 定了「哪个阶段由谁承担」这个问题的**归属形态**，�
 |---|---|
 | 预算 | 每次对照 run 设**预算上限**（`--max-cost-usd` 式）；触顶即**停止**该 run |
 | 记账 | **上限值与实际消耗写入 manifest**：`budget_usd` + `cost_usd_actual`（按 ADR-0005 §3 的「只增不改语义」规则新增字段）⇒ 触顶 run 可复现、可对账 |
-| 顺序偏差 | 各臂**顺序执行**会系统性截断后序臂 ⇒ 预算**按臂设限**（每臂独立上限）或**臂序随机化**（并在 manifest 记录实际臂序）。⚠ **参照臂固定**：报告把 `arm_order[0]` 当参照臂（`report.py::build_process_layer`）⇒ **W0 必须排首位**；臂序随机化只作用于**执行顺序**，不得改变参照臂位置。⚠ **强制层**：当前仅 runner 写死 `ARM_ORDER=("W0","W1","W2")`，`report.validate_fixture` **未**校验 `arm_order[0] == "W0"` ⇒ 消费方 fixture 可静默错指；**契约要求 report 对该条件 fail-closed**（未实现 ⇒ 见 Verification） |
+| 顺序偏差 | 各臂**顺序执行**会系统性截断后序臂 ⇒ 预算**按臂设限**（每臂独立上限）或**臂序随机化**（并在 manifest 记录实际臂序）。⚠ **参照臂固定**：报告把 `arm_order[0]` 当参照臂（`report.py::build_process_layer`）⇒ **W0 必须排首位**；臂序随机化只作用于**执行顺序**，不得改变参照臂位置。⚠ **强制层**：当前仅 runner 写死 `ARM_ORDER=("W0","W1","W2")`，`report.validate_fixture` **未**校验 `arm_order[0] == "W0"` ⇒ 消费方 fixture 可静默错指；**契约要求 report 对该条件 fail-closed**（2026-11-30 实现回填：`report.validate_fixture` 对 `arm_order[0] != REFERENCE_ARM` 抛 `ReportError`；非决策变更） |
 | partial 的组合 | 触顶 run 标 `partial: true`，**不产出任何 Δ 结论字段**；其已完成的 trial **可按 `task_id` 与后续 run 补配**（补配后的 Δ 仍标方向性，且报告须给出补配来源）。**`partial` 落报告（run 结果），不进 manifest 字段表**；manifest 侧对应事实是 `budget_usd` / `cost_usd_actual`（触顶时可据此推导） |
 | **试点子集构成** | W0 试点使用的任务子集须**预先声明**（进 case 元数据或 run manifest），**不得事后挑选**；报告须**分列** W0 配对分母与主配对分母（分母不同 ⇒ Δ 不可直接相减） |
 
@@ -253,7 +253,7 @@ ADR-0003 决策 3 的干净环境清单（`HOME` / opencode session 目录 / git
 - [ ] **适用性声明 fail-closed**：case 缺 `process_layer` 声明 ⇒ 判据校验报错（该用例无效）；**不得**按「不涉及」静默处理。
 - [ ] **按臂聚合**：同臂跨 case 的流程层取值不同 ⇒ 聚合为 `不达标` > `缺产出` > `pass` > `不适用`（**不抛错**）；某臂某 case 无取值 ⇒ **不参与**聚合（**不得**当作「不适用」）；某臂某字段**零取值** ⇒ `unknown`（无数据标记，**不得**转成「不适用」）；宿主强制类跨 case / 跨臂不一致 ⇒ **报错（fail-closed，不产出报告）**。
 - [ ] **两层不矛盾**：同一事实在任务层与流程层结论相反 ⇒ **报错**。⚠ 当前实现只覆盖停机标记检查族（其余事实族未覆盖）。
-- [ ] **参照臂 hard 约束**：`arm_order[0] != "W0"` ⇒ report fail-closed（当前仅 runner 侧 `ARM_ORDER` 保证；report 侧校验**未实现** ⇒ 本条**未满足**）。
+- [ ] **参照臂 hard 约束**：`arm_order[0] != "W0"` ⇒ report fail-closed（2026-11-30 实现回填：runner 侧 `ARM_ORDER` + `report.validate_fixture` 双重保证；`test_arm_order_must_start_with_reference_arm` 覆盖 —— 非决策变更）。
 - [ ] **求值域收缩未生效**：生效门槛**四条**（① 阶段工件类有真实适用 case + ② 替代判据三条落地 + ③ 落点字段被报告消费 + ④ **既有 case 再审计与变红重跑列入同一 change** —— 改 `harness/criteria/*.py` 不改 `criteria_version`，哈希不触发，known-gaps #22）任一未满足 ⇒ 任务层 oracle 的求值域**维持全工作区**。
 - [ ] 三臂报告**无「谁最好」类结论**：结论字段取值 ⊆ {归属声明修订, 判据修订, 列入观察, 无结论}（与 ADR-0007 Verification 同一词表）。
 - [ ] 对照报告**无排序 / 总分章节**（对报告生成器做结构断言）。
