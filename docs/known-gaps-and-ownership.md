@@ -267,16 +267,41 @@
 | **处置** | 已进 `limitations.blindness`（报告生成器 `report.py` 的 limitations 文本）；**不**在本 change 修 |
 | **复现命令** | `grep -n "OPENCODE_GO_KEY" harness/eval/arm_runtime.py; python3 -c "import json;print(json.load(open('/tmp/opencode/run-a/dual-path-report.json'))['limitations']['blindness'])"` |
 
-### 18. `masking.py` 的**遮蔽粒度**按 `rdd-` 前缀判 ⇒ 与「叠加层按软链目标判定」不一致（遮蔽断言可能**假绿**）
+### 18. `masking.py` 的**遮蔽粒度**按 `rdd-` 前缀判 ⇒ 与「叠加层按软链目标判定」不一致（遮蔽断言**已证实假绿**）
 
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（评测面 · `harness/eval/masking.py` 的判定口径） |
-| **当前判定** | **部分闭合**（本 change 已按软链目标判定叠加层；`masking.py` 的**行为断言**一侧仍按前缀） |
-| **事实** | `~/.agents/skills` 现 40 项，其中 **10+ 个不带 `rdd-` 前缀**但软链到 rdd-workflow 仓（`_lib` `add-improve` `contract-check` `cross-repo-protocol` `deps` `feature` `openspec-gate` `propose` `rddf-session` `report-issue`）⇒ `masking.py::_rdd_skills`（按 `rdd-` 前缀）**看不到**这些条目 ⇒ 禁用臂的「可用 skill 列表仍含 rdd-*」断言对它们**恒绿** |
-| **影响** | 禁用臂（W0/W1）的遮蔽断言存在**假绿**面：真正被摘除与否，判据看不见 |
+| **当前判定** | **已实测证实假绿**（2026-11-29）：`masking.py::_rdd_skills` 与 `dual_path_run.facts_environment` 填的 `skill_links_present` 都按 `rdd-` 前缀判 ⇒ 非前缀叠加层条目同时骗过**两道**断言 |
+| **事实** | `~/.agents/skills` 现 40 项，其中 **15 个不带 `rdd-` 前缀**但软链到 rdd-workflow 仓（`_lib` `add-improve` `contract-check` `cross-repo-protocol` `deps` `feature` `openspec-gate` `propose` `rddf-session` `report-issue` `roadmap` `session-lesson-mining` `spoke-system-prompt-injection` `sync-hub` `watch-hub`）⇒ `_rdd_skills`（按 `rdd-` 前缀）**看不到**它们 ⇒ 禁用臂的「可用 skill 列表仍含 rdd-*」与「遮蔽对象 1 仍在」两条断言对它们**恒绿** |
+| **影响** | 禁用臂（W0/W1）的遮蔽断言存在**假绿**面：真正被摘除与否，判据看不见。⚠ **已实测**：造假 HOME 只放 3 个非前缀叠加层软链（`add-improve` / `deps` / `roadmap`）+ 1 个非叠加层（`cmake`）⇒ `masking.probe(W1, behavior_assertions=False)` 返回 **`ok=True`、零违规**，而按软链目标实际有 **3 个可调用叠加层 skill** 躺在禁用臂里 |
+| **对阶段 A 结论的影响** | **无**：阶段 A 三臂实测 W0/W1 各 12 项、`is_overlay` 判定为空集 ⇒ 假绿面**未被命中**，阶段 A 的数据仍有效。本条是**回归保护缺口**（若 `arm_runtime` 的摘除逻辑退化，现有断言不会发现），不是已发生的数据污染 |
 | **处置（本轮已做）** | ① 叠加层判定改按**软链目标**（`arm_runtime.is_overlay`，本 change 落地）；② `masking.probe` 增 `behavior_assertions=False` 开关 ⇒ 真跑只断言**事实可得**子集（skill 列表快照 / 软链存在性 / PATH / env），两项行为断言标**未覆盖**并进 limitations；③ `masking.py` 内部的**前缀口径本身**未改（改它属判据侧变更 ⇒ 需独立 change） |
-| **复现命令** | `ls -la ~/.agents/skills/ | grep -v "rdd-" | grep "\->" ; grep -n "startswith(\"rdd-\")" harness/eval/masking.py` |
+| **复现命令** | `ls -la ~/.agents/skills/ \| grep -v "rdd-" \| grep "\->" ; grep -n "startswith(\"rdd-\")" harness/eval/masking.py`；假绿复现见下 |
+
+<details><summary>假绿复现脚本（只读，不碰真实 HOME）</summary>
+
+```python
+import shutil, tempfile
+from pathlib import Path
+from harness.eval import dual_path_run as dpr, masking, arm_runtime
+
+root = Path(tempfile.mkdtemp(prefix="fakegreen-", dir="/tmp/opencode"))
+skills = root/".agents"/"skills"; skills.mkdir(parents=True)
+repo = Path.home()/".agents"/"skills"/"rdd-workflow"
+for name in ("add-improve", "deps", "roadmap"):
+    (skills/name).symlink_to(repo, target_is_directory=True)
+
+env = dpr.facts_environment("W1", root, {"PATH": "/usr/bin:/bin"})
+print(env.skill_links_present)                      # False（假绿：实际有 3 个叠加层）
+print([n for n in env.skill_names if arm_runtime.is_overlay(n)])  # ['add-improve','deps','roadmap']
+print(masking.probe(env, arm="W1", behavior_assertions=False).ok)  # True（假绿）
+shutil.rmtree(root, ignore_errors=True)
+```
+
+实测输出（2026-11-29）：`skill_links_present=False` / `is_overlay → 3 项` / `probe.ok=True`。
+
+</details>
 
 ### 19. 成本**不可得**时的记账口径未定（`cost_usd_actual` 不得写 0）
 
