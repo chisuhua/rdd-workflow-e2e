@@ -1,7 +1,7 @@
 # design.md — harness-cost-coverage
 
 > 本文件由执行该 change 的 agent 撰写（rdd-builder P1 不生成 `design.md`）。
-> 口径全文见 ADR-0005 §6（B3 草案，commit `68ade60`）与 `.rddf/improvements/harness-cost-coverage.md`；
+> 口径全文见 ADR-0005 §6（B3，2026-11-30 已生效）与 `.rddf/improvements/harness-cost-coverage.md`；
 > 本文件只放**不重复**的部分：实现结构、判定矩阵、版本位与迁移。
 
 ## 1. 目标与边界
