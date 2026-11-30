@@ -190,15 +190,36 @@ def to_report_fixture(
     trials: list[dict],
     partial: bool,
     budget_usd: float,
-    cost_usd_actual: float,
+    cost_usd_actual: float | None,
+    cost_coverage: float,
+    cost_source: str,
+    planned_trials: int,
+    trials_executed: int,
+    max_trials: int | None,
+    wall_clock_cap_s: float | None,
+    wall_clock_s: float,
 ) -> dict:
-    """把一组投影后的 trial 组装成 `report.build()` 的输入 fixture。"""
+    """把一组投影后的 trial 组装成 `report.build()` 的输入 fixture。
+
+    ⚠ 7 个 run 级事实（ADR-0005 §6）缺一不可：`partial` 与成本语义都由它们推导，
+    不得在 fixture 里补默认值。
+    """
     return {
         "run": {
             "run_id": run_id,
             "partial": partial,
             "arm_order": list(arm_order),
-            "cost": {"budget_usd": budget_usd, "cost_usd_actual": cost_usd_actual},
+            "planned_trials": planned_trials,
+            "trials_executed": trials_executed,
+            "max_trials": max_trials,
+            "wall_clock_cap_s": wall_clock_cap_s,
+            "wall_clock_s": wall_clock_s,
+            "cost": {
+                "budget_usd": budget_usd,
+                "cost_usd_actual": cost_usd_actual,
+                "cost_coverage": cost_coverage,
+                "cost_source": cost_source,
+            },
         },
         "trials": list(trials),
         "taskset": {},

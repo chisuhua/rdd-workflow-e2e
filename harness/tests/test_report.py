@@ -47,7 +47,17 @@ def valid_fixture() -> dict:
             "run_id": "run-1",
             "partial": False,
             "arm_order": ["W0", "W1", "W2"],
-            "cost": {"budget_usd": 1.0, "cost_usd_actual": 0.4},
+            "planned_trials": 9,
+            "trials_executed": 9,
+            "max_trials": None,
+            "wall_clock_cap_s": None,
+            "wall_clock_s": 12.5,
+            "cost": {
+                "budget_usd": 1.0,
+                "cost_usd_actual": 0.4,
+                "cost_coverage": 1.0,
+                "cost_source": "session_db",
+            },
         },
         "trials": trials,
         "taskset": {},
@@ -105,10 +115,55 @@ class FixtureValidationTest(unittest.TestCase):
         with self.assertRaises(report_mod.ReportError):
             report_mod.validate_fixture(bad)
 
-    def test_partial_without_cost_overrun_is_rejected(self):
+    def test_partial_mismatch_is_rejected(self):
+        """partial=true 但无截断事实（executed==planned 且墙钟未触顶）⇒ 报错。"""
         bad = valid_fixture()
         bad["run"]["partial"] = True
-        bad["run"]["cost"] = {"budget_usd": 1.0, "cost_usd_actual": 0.1}
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+    def test_truncated_without_partial_is_rejected(self):
+        bad = valid_fixture()
+        bad["run"]["trials_executed"] = 8
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+    def test_cost_coverage_and_actual_must_be_bidirectionally_consistent(self):
+        for overrides in (
+            {"cost_usd_actual": None, "cost_coverage": 0.5},
+            {"cost_usd_actual": 0.1, "cost_coverage": 0.0},
+        ):
+            bad = valid_fixture()
+            bad["run"]["cost"].update(overrides)
+            with self.assertRaises(report_mod.ReportError):
+                report_mod.validate_fixture(bad)
+
+    def test_zero_actual_is_legal_when_coverage_positive(self):
+        fixture = valid_fixture()
+        fixture["run"]["cost"].update({"cost_usd_actual": 0.0, "cost_coverage": 1.0})
+        report_mod.validate_fixture(fixture)
+
+    def test_cost_source_enum_and_observed_mapping(self):
+        bad = valid_fixture()
+        bad["run"]["cost"]["cost_source"] = "billing"
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+        bad = valid_fixture()
+        bad["run"]["cost"].update({"cost_coverage": 0.0, "cost_usd_actual": None})
+        with self.assertRaises(report_mod.ReportError):
+            report_mod.validate_fixture(bad)
+
+    def test_unobserved_run_uses_none_source(self):
+        fixture = valid_fixture()
+        fixture["run"]["cost"].update(
+            {"cost_usd_actual": None, "cost_coverage": 0.0, "cost_source": "none"}
+        )
+        report_mod.validate_fixture(fixture)
+
+    def test_negative_caps_are_rejected(self):
+        bad = valid_fixture()
+        bad["run"]["max_trials"] = -1
         with self.assertRaises(report_mod.ReportError):
             report_mod.validate_fixture(bad)
 

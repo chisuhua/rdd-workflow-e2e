@@ -9,8 +9,15 @@
     ],
     "cost": {
       "budget_usd": 1.0,
-      "cost_usd_actual": 1.0
-    }
+      "cost_usd_actual": 1.0,
+      "cost_coverage": 1.0,
+      "cost_source": "session_db"
+    },
+    "planned_trials": 4,
+    "trials_executed": 3,
+    "max_trials": null,
+    "wall_clock_cap_s": 60.0,
+    "wall_clock_s": 61.0
   },
   "trials": [
     {

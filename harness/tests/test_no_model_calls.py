@@ -45,7 +45,10 @@ class NoModelCallsTest(unittest.TestCase):
             opencode_sha="a", product_sha="b", model_id="none",
             prompt_version="c", criteria_version="d", taskset_version="e",
             snapshot_sha="f", path_config_version="1", arms_index_sha256="2",
-            budget_usd=0.0, cost_usd_actual=0.0,
+            budget_usd=0.0, cost_usd_actual=None,
+            cost_coverage=0.0, cost_source="none",
+            planned_trials=0, trials_executed=0,
+            max_trials=None, wall_clock_cap_s=None, wall_clock_s=0.0,
         )
-        self.assertEqual(m["cost_usd_actual"], 0.0)
+        self.assertIsNone(m["cost_usd_actual"])
         self.assertEqual(m["budget_usd"], 0.0)

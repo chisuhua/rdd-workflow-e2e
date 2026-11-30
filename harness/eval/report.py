@@ -24,7 +24,10 @@ import hashlib
 import json
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+#: 成本来源的闭集（ADR-0005 §6.2(2)）。
+COST_SOURCES = frozenset({"session_db", "provider_api", "none"})
 
 #: 流程层取值的**闭集**（四值）。
 #: ⚠ 「不适用」**只**由「声明 false」或 W0 产生；「声明 true 但无产出」⇒「缺产出」
@@ -62,8 +65,13 @@ FORBIDDEN_KEYS = frozenset(
 #: 输入 fixture 的闭集 key 集（未声明 key ⇒ 报错）。
 FIXTURE_EXACT_KEYS: dict[str, set[str]] = {
     "": {"run", "trials", "taskset"},
-    "run": {"run_id", "partial", "arm_order", "cost"},
-    "run.cost": {"budget_usd", "cost_usd_actual"},
+    "run": {
+        "run_id", "partial", "arm_order",
+        "planned_trials", "trials_executed", "max_trials",
+        "wall_clock_cap_s", "wall_clock_s",
+        "cost",
+    },
+    "run.cost": {"budget_usd", "cost_usd_actual", "cost_coverage", "cost_source"},
     "trial": {
         "task_id",
         "arm",
@@ -126,7 +134,11 @@ REPORT_EXACT_KEYS: dict[str, set[str]] = {
         "partial_runs",
         "process_layer_violations",
     },
-    "run": {"run_id", "partial", "arm_order", "fixture_sha256", "task_count", "cost"},
+    "run": {
+        "run_id", "partial", "arm_order", "fixture_sha256", "task_count",
+        "planned_trials", "trials_executed", "max_trials",
+        "wall_clock_cap_s", "wall_clock_s", "cost",
+    },
 }
 
 
@@ -154,14 +166,57 @@ def validate_fixture(fixture: dict) -> None:
 
     if not isinstance(run["partial"], bool):
         raise ReportError("fixture.run.partial 必须是 bool")
-    if not isinstance(run["cost"]["budget_usd"], (int, float)) or isinstance(
-        run["cost"]["budget_usd"], bool
+
+    planned = run["planned_trials"]
+    executed = run["trials_executed"]
+    max_trials = run["max_trials"]
+    cap = run["wall_clock_cap_s"]
+    wall = run["wall_clock_s"]
+
+    def _is_number(value) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+    if not isinstance(planned, int) or isinstance(planned, bool) or planned < 0:
+        raise ReportError("fixture.run.planned_trials 必须是 >=0 的整数")
+    if not isinstance(executed, int) or isinstance(executed, bool) or executed < 0:
+        raise ReportError("fixture.run.trials_executed 必须是 >=0 的整数")
+    if executed > planned:
+        raise ReportError("fixture.run.trials_executed 不得大于 planned_trials")
+    if max_trials is not None and executed > max_trials:
+        raise ReportError("fixture.run.trials_executed 不得大于 max_trials（安全帽）")
+    if max_trials is not None and (
+        not isinstance(max_trials, int) or isinstance(max_trials, bool) or max_trials < 0
     ):
+        raise ReportError("fixture.run.max_trials 必须是 null 或 >=0 的整数")
+    if cap is not None and (not _is_number(cap) or cap < 0):
+        raise ReportError("fixture.run.wall_clock_cap_s 必须是 null 或 >=0 的数值")
+    if not _is_number(wall) or wall < 0:
+        raise ReportError("fixture.run.wall_clock_s 必须是 >=0 的数值")
+
+    cost = run["cost"]
+    if not _is_number(cost["budget_usd"]):
         raise ReportError("fixture.run.cost.budget_usd 必须是数值")
-    if not isinstance(run["cost"]["cost_usd_actual"], (int, float)) or isinstance(
-        run["cost"]["cost_usd_actual"], bool
-    ):
-        raise ReportError("fixture.run.cost.cost_usd_actual 必须是数值")
+
+    coverage = cost["cost_coverage"]
+    actual = cost["cost_usd_actual"]
+    source = cost["cost_source"]
+    if not _is_number(coverage) or not 0 <= coverage <= 1:
+        raise ReportError("fixture.run.cost.cost_coverage 必须是 [0,1] 内的数值")
+    if not isinstance(source, str) or source not in COST_SOURCES:
+        raise ReportError(
+            f"fixture.run.cost.cost_source 非法: {source!r}（合法值: {sorted(COST_SOURCES)}）"
+        )
+    if actual is not None and not _is_number(actual):
+        raise ReportError("fixture.run.cost.cost_usd_actual 必须是 null 或数值")
+    if (coverage == 0) != (actual is None):
+        raise ReportError(
+            "fixture.run.cost: coverage=0 与 cost_usd_actual=null 必须双向等价"
+            "（不可得写 null，不得写 0）"
+        )
+    if coverage == 0 and source != "none":
+        raise ReportError("fixture.run.cost: observed==0 ⇒ cost_source 必须是 'none'")
+    if coverage > 0 and source == "none":
+        raise ReportError("fixture.run.cost: observed>0 时 cost_source 不得为 'none'")
 
     order = run["arm_order"]
     if not isinstance(order, list) or len(set(order)) != len(order):
@@ -210,9 +265,14 @@ def validate_fixture(fixture: dict) -> None:
         if trial["task_orchestration_intrinsic"] and not trial["intrinsic_reason"]:
             raise ReportError(f"{where}: intrinsic=true 但 intrinsic_reason 为空")
 
-    # 成本一致性：partial 必须真的触顶（否则 `cost` 是无消费者的死字段）。
-    if run["partial"] and run["cost"]["cost_usd_actual"] < run["cost"]["budget_usd"]:
-        raise ReportError("fixture.run: partial=true 但 cost_usd_actual < budget_usd")
+    # `partial` 必须与截断事实**双向一致**（ADR-0005 §6.2(4)；不再用美元值判定）。
+    truncated = (executed < planned) or (cap is not None and wall >= cap)
+    if run["partial"] != truncated:
+        raise ReportError(
+            "fixture.run: partial 与截断事实不一致 "
+            f"(partial={run['partial']}, executed={executed}, planned={planned}, "
+            f"wall_clock_s={wall}, wall_clock_cap_s={cap})"
+        )
 
 
 def file_sha256(path: Path) -> str:
@@ -617,6 +677,11 @@ def build(fixtures, *, generated_at: str, reveal: dict | None = None, sections=N
                 "arm_order": [reverse[a] for a in fixture["run"]["arm_order"]],
                 "fixture_sha256": _sha(_canonical(fixture)),
                 "task_count": len({t["task_id"] for t in fixture["trials"]}),
+                "planned_trials": fixture["run"]["planned_trials"],
+                "trials_executed": fixture["run"]["trials_executed"],
+                "max_trials": fixture["run"]["max_trials"],
+                "wall_clock_cap_s": fixture["run"]["wall_clock_cap_s"],
+                "wall_clock_s": fixture["run"]["wall_clock_s"],
                 "cost": dict(fixture["run"]["cost"]),
             }
         )
@@ -691,6 +756,8 @@ def _self_check(report: dict) -> None:
     _exact_key_check(report["limitations"], REPORT_EXACT_KEYS["limitations"], "limitations")
     if report["task_layer"]["taskset_size"] != report["pairs"]["main"]["candidates"]:
         raise ReportError("taskset_size != pairs.main.candidates")
+    for i, run in enumerate(report["runs"]):
+        _exact_key_check(run, REPORT_EXACT_KEYS["run"], f"runs[{i}]")
     for i, conclusion in enumerate(report["conclusions"]):
         _exact_key_check(conclusion, REPORT_EXACT_KEYS["conclusion"], f"conclusions[{i}]")
         if conclusion["kind"] not in CONCLUSION_KINDS:
@@ -717,6 +784,18 @@ def render_markdown(report: dict, sections=None) -> str:
             lines.append(f"- `generated_at`: {report['generated_at']}")
             lines.append(f"- `input_sha256`: {report['input_sha256']}")
             lines.append(f"- runs: {len(report['runs'])}")
+            for run in report["runs"]:
+                cost = run["cost"]
+                lines.append(
+                    f"- `{run['run_id']}` cost_coverage={cost['cost_coverage']}"
+                    f" · cost_source={cost['cost_source']}"
+                    f" · cost_usd_actual={cost['cost_usd_actual']}"
+                )
+                if cost["cost_coverage"] < 1:
+                    lines.append(
+                        "  - ⚠ coverage<1 ⇒ `cost_usd_actual` 只是**已观测下界**"
+                        "（不可读的成本未计入）；预算控制以试次/墙钟为准"
+                    )
         elif section.endswith("任务层（跨臂配对）"):
             lines.append(f"- candidates / paired: {pairs['candidates']} / {pairs['paired']}")
             lines.append(f"- 四类翻转: {flips}")

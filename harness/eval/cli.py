@@ -4,7 +4,7 @@
 - `path-config` —— 归属声明 lint（阶段集合对账 + 五列非空 + 证据集可解析）+ 迁空 tripwire
 - `masking` —— 遮蔽探针（从 JSON 描述读环境状态，按臂条件化断言）
 - `arms-index` —— 臂索引追加（五字段）
-- `eval-manifest` —— 产出 `kind=eval` manifest（14 字段）
+- `eval-manifest` —— 产出 `kind=eval` manifest（21 声明字段 + generated_at）
 - `audit` —— 判据审计汇总（三个率 + 冻结判定）
 
 约定：**判红 ⇒ 退出码 1**；用法错 ⇒ 退出码 2。
@@ -156,6 +156,13 @@ def _cmd_eval_manifest(args: argparse.Namespace) -> int:
         cost_usd_actual=(
             None if args.cost_usd_actual is None else float(args.cost_usd_actual)
         ),
+        cost_coverage=args.cost_coverage,
+        cost_source=args.cost_source,
+        planned_trials=args.planned_trials,
+        trials_executed=args.trials_executed,
+        max_trials=args.max_trials,
+        wall_clock_cap_s=args.wall_clock_cap_s,
+        wall_clock_s=args.wall_clock_s,
     )
     out = Path(args.out)
     manifest_mod.write(out, manifest)
@@ -191,9 +198,12 @@ def _git_head(path: Path) -> str:
 
 
 def _build_eval_manifest(*, run_id: str, model: str, arms_index_path: Path,
-                         budget_usd: float, cost_usd_actual: float,
-                         snapshot_sha: str) -> dict:
-    """`kind=eval` manifest（ADR-0005 §3 的 14 字段）。
+                         budget_usd: float, cost_usd_actual: float | None,
+                         cost_coverage: float, cost_source: str,
+                         planned_trials: int, trials_executed: int,
+                         max_trials: int | None, wall_clock_cap_s: float | None,
+                         wall_clock_s: float, snapshot_sha: str) -> dict:
+    """`kind=eval` manifest（ADR-0005 §3；21 声明字段 + `generated_at`）。
 
     ⚠ 三个 SHA 的口径（E 组）：`opencode_sha` = opencode 仓 HEAD ·
     `product_sha` = rdd-workflow 仓 HEAD · `snapshot_sha` = **trial 基线提交 id**
@@ -215,6 +225,13 @@ def _build_eval_manifest(*, run_id: str, model: str, arms_index_path: Path,
         arms_index_sha256=path_config.sha256_file(index_file) if index_file.is_file() else "",
         budget_usd=budget_usd,
         cost_usd_actual=cost_usd_actual,
+        cost_coverage=cost_coverage,
+        cost_source=cost_source,
+        planned_trials=planned_trials,
+        trials_executed=trials_executed,
+        max_trials=max_trials,
+        wall_clock_cap_s=wall_clock_cap_s,
+        wall_clock_s=wall_clock_s,
     )
 
 
@@ -264,8 +281,12 @@ def _cmd_dual_path_run(args: argparse.Namespace) -> int:
         db_path=db_path,
         retry=retry,
         timeout=int(args.timeout),
+        max_trials=args.max_trials,
+        wall_clock_cap_s=args.wall_clock_cap_s,
         service_hooks=not args.no_service_hooks,
     )
+
+    cost_actual = result["spent_usd"] if result["cost_coverage"] > 0 else None
 
     manifest = dpr.build_run_manifest(
         run_id=run_id,
@@ -274,18 +295,32 @@ def _cmd_dual_path_run(args: argparse.Namespace) -> int:
         trials=result["trials"],
         retry=retry,
         budget_usd=total_cap,
-        cost_usd_actual=result["spent_usd"],
+        cost_usd_actual=cost_actual,
         partial=result["partial"],
         uncovered=dpr.UNCOVERED_BEHAVIOR_ASSERTIONS,
+        cost_coverage=result["cost_coverage"],
+        cost_source=result["cost_source"],
+        planned_trials=len(result["plan"]),
+        trials_executed=result["trials_executed"],
+        max_trials=result["max_trials"],
+        wall_clock_cap_s=result["wall_clock_cap_s"],
+        wall_clock_s=result["wall_clock_s"],
     )
     (run_dir / "run-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
-    # `kind=eval` manifest（ADR-0005 §3 的 14 字段；**不升** manifest_version）
+    # `kind=eval` manifest（ADR-0005 §3；21 声明字段 + generated_at；manifest_version=2）
     eval_manifest = _build_eval_manifest(
         run_id=run_id, model=args.model, arms_index_path=arms_index_path,
-        budget_usd=total_cap, cost_usd_actual=result["spent_usd"],
+        budget_usd=total_cap, cost_usd_actual=cost_actual,
+        cost_coverage=result["cost_coverage"],
+        cost_source=result["cost_source"],
+        planned_trials=len(result["plan"]),
+        trials_executed=result["trials_executed"],
+        max_trials=result["max_trials"],
+        wall_clock_cap_s=result["wall_clock_cap_s"],
+        wall_clock_s=result["wall_clock_s"],
         snapshot_sha=next((t.baseline_head for t in result["trials"] if t.baseline_head), ""),
     )
     (run_dir / "eval-manifest.json").write_text(
@@ -304,7 +339,16 @@ def _cmd_dual_path_run(args: argparse.Namespace) -> int:
         trials=result["trials"],
         partial=result["partial"],
         budget_usd=total_cap,
-        cost_usd_actual=result["spent_usd"],
+        cost_usd_actual=(
+            result["spent_usd"] if result["cost_coverage"] > 0 else None
+        ),
+        cost_coverage=result["cost_coverage"],
+        cost_source=result["cost_source"],
+        planned_trials=len(result["plan"]),
+        trials_executed=result["trials_executed"],
+        max_trials=result["max_trials"],
+        wall_clock_cap_s=result["wall_clock_cap_s"],
+        wall_clock_s=result["wall_clock_s"],
     )
     (run_dir / "fixture.json").write_text(
         json.dumps(fixture, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -432,6 +476,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--budget-usd", default="0.0")
     p.add_argument("--cost-usd-actual", default=None,
                    help="实际成本；缺省 None（= 不可得，不得当 0）")
+    p.add_argument("--cost-coverage", type=float, default=0.0)
+    p.add_argument("--cost-source", default="none",
+                   help="session_db / provider_api / none")
+    p.add_argument("--planned-trials", type=int, default=0)
+    p.add_argument("--trials-executed", type=int, default=0)
+    p.add_argument("--max-trials", type=int, default=None)
+    p.add_argument("--wall-clock-cap-s", type=float, default=None)
+    p.add_argument("--wall-clock-s", type=float, default=0.0)
     p.set_defaults(func=_cmd_eval_manifest)
 
     p = sub.add_parser("trial-run", help="跑一个 trial（stub solver，不烧预算）")

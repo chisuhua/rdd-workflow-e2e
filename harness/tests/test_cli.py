@@ -142,7 +142,7 @@ class CliTest(unittest.TestCase):
             set(row), {"session_id", "run_id", "arm", "path_switches", "prompt_hash"}
         )
 
-    def test_eval_manifest_command_writes_14_fields(self):
+    def test_eval_manifest_command_writes_21_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "manifest.json"
             proc = self._run(
@@ -157,6 +157,9 @@ class CliTest(unittest.TestCase):
         self.assertEqual(manifest["kind"], "eval")
         self.assertEqual(len(manifest["path_config_version"]), 64)
         self.assertEqual(manifest["budget_usd"], 0.0)
+        self.assertEqual(manifest["manifest_version"], 2)
+        self.assertIsNone(manifest["cost_usd_actual"])
+        self.assertEqual(len(manifest), 22)  # 21 声明字段 + generated_at
 
 
 class DualPathReportCliTest(unittest.TestCase):

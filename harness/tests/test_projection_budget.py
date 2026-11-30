@@ -91,7 +91,10 @@ class ProjectionTest(unittest.TestCase):
                 prompt_driven="不适用", stage_artifacts="不适用"))
         fixture = projection.to_report_fixture(
             run_id="r1", arm_order=["W0", "W1", "W2"], trials=trials,
-            partial=False, budget_usd=0.30, cost_usd_actual=0.001)
+            partial=False, budget_usd=0.30, cost_usd_actual=0.001,
+            cost_coverage=1.0, cost_source="session_db",
+            planned_trials=3, trials_executed=3,
+            max_trials=None, wall_clock_cap_s=None, wall_clock_s=2.0)
         rep = report.build(fixture, generated_at="2026-01-01T00:00:00Z")
         self.assertEqual(rep["pairs"]["main"]["candidates"], 1)
         self.assertEqual(rep["task_layer"]["taskset_size"], 1)

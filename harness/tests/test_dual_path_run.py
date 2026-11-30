@@ -143,7 +143,8 @@ class DropHarnessLeasesTest(unittest.TestCase):
 
 class RunTest(unittest.TestCase):
     def _run(self, tmp: Path, *, runner=_fake_runner, preflight_fn=None,
-             total=0.30, per_trial=0.10, arms=("W0", "W1", "W2")):
+             total=0.30, per_trial=0.10, arms=("W0", "W1", "W2"),
+             max_trials=None, wall_clock_cap_s=None):
         return dpr.run(
             case=CASE,
             arms=list(arms),
@@ -159,6 +160,8 @@ class RunTest(unittest.TestCase):
             runner=runner,
             preflight_fn=preflight_fn,
             service_hooks=False,
+            max_trials=max_trials,
+            wall_clock_cap_s=wall_clock_cap_s,
         )
 
     def test_three_trials_route_through_projection_and_index(self):
@@ -189,7 +192,15 @@ class RunTest(unittest.TestCase):
             result = self._run(Path(tmp))
             fixture = dpr.build_fixture(
                 run_id="phase-a-test", arms=result["plan"], trials=result["trials"],
-                partial=result["partial"], budget_usd=0.30, cost_usd_actual=result["spent_usd"],
+                partial=result["partial"], budget_usd=0.30,
+                cost_usd_actual=result["spent_usd"],
+                cost_coverage=result["cost_coverage"],
+                cost_source=result["cost_source"],
+                planned_trials=len(result["plan"]),
+                trials_executed=result["trials_executed"],
+                max_trials=result["max_trials"],
+                wall_clock_cap_s=result["wall_clock_cap_s"],
+                wall_clock_s=result["wall_clock_s"],
             )
             self.assertEqual(fixture["run"]["arm_order"], ["W0", "W1", "W2"])
             built = report.build([fixture], generated_at="2026-11-28T00:00:00Z")
@@ -237,6 +248,31 @@ class RunTest(unittest.TestCase):
             self.assertTrue(all(t.status == "solver_error" for t in result["trials"]))
             self.assertEqual(len(result["failures"]), 3)
 
+    def test_max_trials_truncates_and_keeps_planned_original(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run(Path(tmp), max_trials=2)
+            self.assertEqual([t.status for t in result["trials"]],
+                             ["ok", "ok", "partial_gate"])
+            self.assertEqual(result["trials_executed"], 2)
+            self.assertEqual(len(result["plan"]), 3)
+            self.assertTrue(result["partial"])
+
+    def test_wall_clock_cap_zero_stops_before_any_trial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run(Path(tmp), wall_clock_cap_s=0.0)
+            self.assertEqual([t.status for t in result["trials"]], ["partial_gate"] * 3)
+            self.assertEqual(result["trials_executed"], 0)
+            self.assertTrue(result["partial"])
+
+    def test_last_trial_over_per_trial_cap_is_failure_not_partial(self):
+        """AC-20：最后一个 trial 超 per-trial 上限 ⇒ 失败，但 executed==planned ⇒ partial=false。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run(Path(tmp), per_trial=0.00005)
+            self.assertEqual([t.status for t in result["trials"]],
+                             ["budget_exceeded"] * 3)
+            self.assertEqual(result["trials_executed"], 3)
+            self.assertFalse(result["partial"])
+
 
 class RunManifestTest(unittest.TestCase):
     def test_manifest_records_retry_and_arm_agents(self):
@@ -245,11 +281,16 @@ class RunManifestTest(unittest.TestCase):
             run_id="r1", model="m", plan=["W0", "W1", "W2"], trials=trials, retry=0,
             budget_usd=0.30, cost_usd_actual=0.0003, partial=False,
             uncovered=dpr.UNCOVERED_BEHAVIOR_ASSERTIONS,
+            cost_coverage=1.0, cost_source="session_db",
+            planned_trials=3, trials_executed=3,
+            max_trials=None, wall_clock_cap_s=None, wall_clock_s=1.0,
         )
         self.assertEqual(manifest["retry_count"], 0)
         self.assertEqual(manifest["arm_agents"], {"W0": "w0", "W1": "build", "W2": "build"})
         self.assertEqual(manifest["uncovered_behavior_assertions"],
                          ["rdd_call_success_count", "unknown_skill_probe_result"])
+        self.assertEqual(manifest["cost_coverage"], 1.0)
+        self.assertEqual(manifest["planned_trials"], 3)
 
 
 class FactsEnvironmentTest(unittest.TestCase):

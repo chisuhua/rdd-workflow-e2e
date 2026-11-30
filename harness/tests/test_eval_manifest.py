@@ -11,7 +11,9 @@ EVAL_FIELDS = {
     "kind", "manifest_version", "opencode_sha", "product_sha", "model_id",
     "prompt_version", "criteria_version", "taskset_version", "snapshot_sha",
     "granularity", "path_config_version", "arms_index_sha256", "budget_usd",
-    "cost_usd_actual", "generated_at",
+    "cost_usd_actual", "cost_coverage", "cost_source", "planned_trials",
+    "trials_executed", "max_trials", "wall_clock_cap_s", "wall_clock_s",
+    "generated_at",
 }
 
 
@@ -27,18 +29,46 @@ def _kwargs() -> dict:
         path_config_version="1" * 64,
         arms_index_sha256="2" * 64,
         budget_usd=0.0,
-        cost_usd_actual=0.0,
+        cost_usd_actual=None,
+        cost_coverage=0.0,
+        cost_source="none",
+        planned_trials=0,
+        trials_executed=0,
+        max_trials=None,
+        wall_clock_cap_s=None,
+        wall_clock_s=0.0,
     )
 
 
 class EvalManifestTest(unittest.TestCase):
-    def test_eval_manifest_has_all_14_fields(self):
+    def test_eval_manifest_has_all_21_fields(self):
         m = manifest_mod.build_eval(**_kwargs())
         self.assertEqual(set(m), EVAL_FIELDS)
-        self.assertEqual(len(EVAL_FIELDS), 15)  # 14 字段 + generated_at
+        self.assertEqual(len(EVAL_FIELDS), 22)  # 21 声明字段 + generated_at
         self.assertEqual(m["kind"], "eval")
         self.assertEqual(m["granularity"], "unit")
-        self.assertEqual(m["manifest_version"], 1)
+        self.assertEqual(m["manifest_version"], 2)
+        self.assertIsNone(m["cost_usd_actual"])
+
+    def test_eval_manifest_rejects_coverage_actual_mismatch(self):
+        for overrides in (
+            {"cost_usd_actual": 0.0},                       # coverage=0 ∧ actual=0
+            {"cost_coverage": 0.5, "cost_usd_actual": None},  # coverage>0 ∧ actual=null
+        ):
+            with self.assertRaises(ValueError):
+                manifest_mod.build_eval(**{**_kwargs(), **overrides})
+
+    def test_eval_manifest_accepts_zero_actual_when_observed(self):
+        m = manifest_mod.build_eval(
+            **{**_kwargs(), "cost_coverage": 1.0, "cost_usd_actual": 0.0,
+               "cost_source": "session_db"}
+        )
+        self.assertEqual(m["cost_usd_actual"], 0.0)
+
+    def test_eval_manifest_rejects_source_none_with_observed(self):
+        with self.assertRaises(ValueError):
+            manifest_mod.build_eval(**{**_kwargs(), "cost_coverage": 0.5,
+                                       "cost_usd_actual": 0.1})
 
     def test_metrics_and_eval_field_sets_do_not_mix(self):
         with tempfile.TemporaryDirectory() as tmp:

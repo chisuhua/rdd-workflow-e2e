@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from harness.eval import (
     arms_index,
     budget,
     cases,
+    cost as cost_sentinel,
     masking,
     preflight,
     projection,
@@ -58,6 +60,7 @@ class TrialRecord:
     status: str = "ok"              # ok / 四类失败之一 / 前置闸门跳过 = partial_gate
     session_id: str | None = None
     cost_usd: float | None = None
+    tokens: dict | None = None
     problems: list[str] = field(default_factory=list)
     home: str = ""
     workspace: str = ""
@@ -74,6 +77,7 @@ class TrialRecord:
             "status": self.status,
             "session_id": self.session_id,
             "cost_usd": self.cost_usd,
+            "tokens": dict(self.tokens) if self.tokens is not None else None,
             "problems": list(self.problems),
             "home": self.home,
             "workspace": self.workspace,
@@ -227,6 +231,8 @@ def run(
     db_path: Path,
     retry: int = 0,
     timeout: int = budget.DEFAULT_TIMEOUT_SECONDS,
+    max_trials: int | None = None,
+    wall_clock_cap_s: float | None = None,
     base_env: dict | None = None,
     runner=None,
     workspace_factory=None,
@@ -234,10 +240,17 @@ def run(
     port_base: int | None = None,
     service_hooks: bool = True,
 ) -> dict:
-    """跑一个阶段 A run。返回 `{plan, trials, partial, spent_usd, failures}`。
+    """跑一个阶段 A run。返回 run 级事实（试次 / 墙钟 / 成本覆盖率）与 trials。
 
     ⚠ 真跑会花钱：`runner` 缺省 = `opencode_solver.run`；单测**必须**注入假 runner。
+    ⚠ `max_trials` / `wall_clock_cap_s` 是「**不再启动新 trial**」的门槛，不是中途 kill；
+       `None` ⇒ 该维度永不触发（不是 0）。
     """
+    if max_trials is not None and (not isinstance(max_trials, int) or max_trials < 0):
+        raise ValueError(f"max_trials 必须是 null 或 >=0 的整数，实际 {max_trials!r}")
+    if wall_clock_cap_s is not None and wall_clock_cap_s < 0:
+        raise ValueError(f"wall_clock_cap_s 必须是 null 或 >=0，实际 {wall_clock_cap_s!r}")
+
     plan = trial_plan(arms, retry=retry)
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -251,22 +264,36 @@ def run(
     index = arms_index.Index(Path(arms_index_path))
     _chmod_private(Path(arms_index_path).parent)
 
+    started_at = time.monotonic()
     spent = 0.0
+    started = 0
     trials: list[TrialRecord] = []
-    partial = False
 
     for position, arm in enumerate(plan):
         record = TrialRecord(arm=arm, agent=agent_for(arm))
         trials.append(record)
 
+        elapsed = time.monotonic() - started_at
+        if wall_clock_cap_s is not None and elapsed >= wall_clock_cap_s:
+            record.status = "partial_gate"
+            record.problems.append(
+                f"墙钟门槛：已用 {elapsed:.3f}s ≥ 上限 {wall_clock_cap_s:.3f}s ⇒ 不启动后续 trial"
+            )
+            continue
+        if max_trials is not None and started >= max_trials:
+            record.status = "partial_gate"
+            record.problems.append(
+                f"试次安全帽：已启动 {started} ≥ max_trials {max_trials} ⇒ 不启动后续 trial"
+            )
+            continue
         if not budget.may_start(spent=spent, cap=total_cap_usd, reserve=per_trial_cap_usd):
-            partial = True
             record.status = "partial_gate"
             record.problems.append(
                 f"前置闸门：已花 {spent:.6f} + 预留 {per_trial_cap_usd:.6f} ≥ 总上限 {total_cap_usd:.6f}"
             )
             continue
 
+        started += 1
         trial_root = run_dir / f"trial-{position + 1}-{arm}"
         trial_root.mkdir(parents=True, exist_ok=True)
         home = arm_runtime.build_arm_home(trial_root, arm=arm)
@@ -309,6 +336,7 @@ def run(
             )
             record.session_id = result.get("session_id")
             record.cost_usd = result.get("cost")
+            record.tokens = result.get("tokens")
 
             kind = classify_trial(result)
             record.status = kind or "ok"
@@ -355,17 +383,36 @@ def run(
             record.post_check = budget.after_trial(spent=spent + (record.cost_usd or 0.0),
                                                    per_cap=per_trial_cap_usd,
                                                    trial_cost=record.cost_usd)
+            # ⚠ per-trial 超限是**该 trial 失败**，不单独构成 run 级 partial（ADR-0005 §6.2(4)）。
             if record.post_check.get("partial"):
-                partial = True
                 record.status = "budget_exceeded"
 
         spent += record.cost_usd or 0.0
+
+    wall_clock_s = time.monotonic() - started_at
+    trials_executed = sum(1 for t in trials if t.status != "partial_gate")
+    truncated = (trials_executed < len(plan)) or (
+        wall_clock_cap_s is not None and wall_clock_s >= wall_clock_cap_s
+    )
+
+    observations = [
+        cost_sentinel.observed(t.cost_usd, t.tokens)
+        for t in trials if t.status != "partial_gate"
+    ]
+    cost_coverage = cost_sentinel.coverage(observations)
+    cost_source = "session_db" if any(observations) else "none"
 
     failures = [t for t in trials if t.status not in ("ok",)]
     return {
         "plan": plan,
         "trials": trials,
-        "partial": partial,
+        "partial": truncated,
+        "trials_executed": trials_executed,
+        "wall_clock_s": wall_clock_s,
+        "max_trials": max_trials,
+        "wall_clock_cap_s": wall_clock_cap_s,
+        "cost_coverage": cost_coverage,
+        "cost_source": cost_source,
         "spent_usd": spent,
         "failures": failures,
     }
@@ -378,7 +425,10 @@ def _default_runner(**kwargs):
 
 
 def build_fixture(*, run_id: str, arms: list[str], trials: list[TrialRecord],
-                  partial: bool, budget_usd: float, cost_usd_actual: float) -> dict:
+                  partial: bool, budget_usd: float, cost_usd_actual: float | None,
+                  cost_coverage: float, cost_source: str, planned_trials: int,
+                  trials_executed: int, max_trials: int | None,
+                  wall_clock_cap_s: float | None, wall_clock_s: float) -> dict:
     """把 trial 记录投影成 `report.build()` 的输入 fixture（只收**成功**的 trial）。"""
     from harness.eval import projection as projection_mod
 
@@ -391,16 +441,27 @@ def build_fixture(*, run_id: str, arms: list[str], trials: list[TrialRecord],
         partial=partial,
         budget_usd=budget_usd,
         cost_usd_actual=cost_usd_actual,
+        cost_coverage=cost_coverage,
+        cost_source=cost_source,
+        planned_trials=planned_trials,
+        trials_executed=trials_executed,
+        max_trials=max_trials,
+        wall_clock_cap_s=wall_clock_cap_s,
+        wall_clock_s=wall_clock_s,
     )
 
 
 def build_run_manifest(*, run_id: str, model: str, plan: list[str], trials: list[TrialRecord],
-                       retry: int, budget_usd: float, cost_usd_actual: float,
-                       partial: bool, uncovered: tuple[str, ...]) -> dict:
+                       retry: int, budget_usd: float, cost_usd_actual: float | None,
+                       partial: bool, uncovered: tuple[str, ...],
+                       cost_coverage: float, cost_source: str, planned_trials: int,
+                       trials_executed: int, max_trials: int | None,
+                       wall_clock_cap_s: float | None, wall_clock_s: float) -> dict:
     """run manifest（`kind=run`）。
 
-    ⚠ `kind=eval` manifest 的字段集是 ADR-0005 §3 的**闭集**（14 + 1），本 change **不升
-    `manifest_version`** ⇒ 臂→agent 映射与 `retry_count` 落这里（同一次 run 的记账面）。
+    ⚠ `kind=eval` manifest 的字段集是 ADR-0005 §3 的**闭集**（生效时 21 + 1），
+    臂→agent 映射与 `retry_count` 落这里（同一次 run 的记账面）。run 级核对面
+    （试次 / 墙钟 / 覆盖率 / 来源）与 eval manifest **同一组 7 字段**。
     """
     return {
         "kind": "run",
@@ -412,6 +473,13 @@ def build_run_manifest(*, run_id: str, model: str, plan: list[str], trials: list
         "budget_usd": budget_usd,
         "cost_usd_actual": cost_usd_actual,
         "partial": partial,
+        "cost_coverage": cost_coverage,
+        "cost_source": cost_source,
+        "planned_trials": planned_trials,
+        "trials_executed": trials_executed,
+        "max_trials": max_trials,
+        "wall_clock_cap_s": wall_clock_cap_s,
+        "wall_clock_s": wall_clock_s,
         "trials": [t.as_dict() for t in trials],
         "uncovered_behavior_assertions": list(uncovered),
     }
