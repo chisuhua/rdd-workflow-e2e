@@ -40,7 +40,7 @@ ADR-0005 的成本覆盖率对「成本不可读」**全盲**，且 P0 与 eval 
 **Out of Scope**：
 
 - 不实现 provider 账单 API 读取（`provider_api` 仅保留枚举值，无生产路径）。
-- 不复制真实 DB 的 credential 行（#20 未裁决）。
+- **不实现凭据复制机制**：`#20` 已裁决**允许**复制，但复制属 DB 隔离机制（凭据落盘位置 / 清理 / 安全审），**另立 change**；本 change 只保证哨兵在「可读 / 不可读」两态下正确。
 - 不改 `harness/criteria/**`（`criteria_version` 不变 ⇒ 不触发 ADR-0003 再审计）。
 - 不跑真模型（$0）。
 - 不激活 B2（ADR-0008 决策 4 求值域收缩）。
@@ -50,8 +50,8 @@ ADR-0005 的成本覆盖率对「成本不可读」**全盲**，且 P0 与 eval 
 
 ### 前置门与范围
 
-- [ ] **AC-1 前置 A（代码落地门）**：用户签批「改指标定义（`metrics_version` 升）」**已落盘于本文件「前置门」段**（勾选 + 日期 + 裁决摘要）。未满足 ⇒ 不实施。
-- [ ] **AC-2 前置 B（eval 真跑门）**：#20 裁决**已落盘于 `docs/known-gaps-and-ownership.md` 第 20 条**。未满足 ⇒ 允许落地与 **P0 验收**，但 eval 真跑验收标 `blocked`，**不得**声称 `cost_coverage` 可达 1。
+- [x] **AC-1 前置 A（代码落地门）**：用户签批「改指标定义（`metrics_version` 升）」**已落盘于本文件「前置门」段**（2026-11-30，用户裁决）。未满足 ⇒ 不实施。
+- [x] **AC-2 前置 B（eval 真跑门）**：`#20` 裁决**已落盘于本文件「前置门」段**（2026-11-30：允许复制 credential 行；known-gaps #20 由 AC-33 同步）。⚠ 本 change **不实现复制机制** ⇒ 不得声称 eval 真跑 `coverage` 必然可达 1。
 - [ ] **AC-3 不跑真模型**：本 change 全程 $0；所有 AC 以本地单测 / fixture 取证。
 
 ### 读取器、哨兵与 producer
@@ -106,10 +106,10 @@ ADR-0005 的成本覆盖率对「成本不可读」**全盲**，且 P0 与 eval 
 
 ## 前置门
 
-| 门 | 内容 | 落盘载体 | 未满足时 |
+| 门 | 内容 | 落盘载体 | 状态 |
 |---|---|---|---|
-| **A（代码落地）** | 用户签批「改指标定义（`metrics_version` 升）」 | 本文件本节（勾选 + 日期 + 裁决摘要） | **不实施** |
-| **B（eval 真跑）** | `#20` 裁决（DB 隔离 / 凭据复制） | `docs/known-gaps-and-ownership.md` 第 20 条 | 允许落地与 P0 验收；eval 真跑标 `blocked`，不得声称 coverage 可达 1 |
+| **A（代码落地）** | 用户签批「改指标定义（`metrics_version` 升）」 | 本文件本节（勾选 + 日期 + 裁决摘要） | ✅ **2026-11-30 用户签批**：同意改指标定义并升 `metrics_version` |
+| **B（eval 真跑）** | `#20` 裁决（DB 隔离 / 凭据复制） | 本文件本节；known-gaps #20 由 AC-33 同步 | ✅ **2026-11-30 用户裁决：允许把真实 DB 的 credential 行复制进 trial DB**。⚠ 复制机制的实现属**另立 change**（见 Out of Scope），本 change 不实现 |
 
 ## architect 差分（须在同一 change 内回填 ADR，builder 不改决策）
 
@@ -150,9 +150,9 @@ ADR-0005 的成本覆盖率对「成本不可读」**全盲**，且 P0 与 eval 
 
 ## 进 backlog
 
-- **前置**（见「前置门」）：A 用户签批；B `#20` 裁决（不阻断 P0 落地）。
+- **前置**（见「前置门」）：A ✅ 2026-11-30 签批；B ✅ 2026-11-30 裁决（允许复制 credential 行；实现另立 change）。
 - **依赖**：`architect 差分 D1–D3` 必须在同一 change 内回填。
-- **后续**：B2（ADR-0008 决策 4 求值域收缩 + P1 再审计同 change）、阶段工件类真实适用 case（known-gaps #21）、oracle 实现哈希（#22）、per-arm 成本入 manifest（本 change 明确不做）。
+- **后续**：B2（ADR-0008 决策 4 求值域收缩 + P1 再审计同 change）、阶段工件类真实适用 case（known-gaps #21）、oracle 实现哈希（#22）、per-arm 成本入 manifest（本 change 明确不做）、**DB 隔离 + credential 复制机制**（#20 已裁决允许，另立 change）。
 
 ## metis 结论（1 轮）
 
