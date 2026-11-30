@@ -2,14 +2,14 @@
 
 | 字段 | 值 |
 |---|---|
-| Status | Proposed（实现待 change） |
+| Status | Proposed |
 | Date | 2026-11-30 |
 | Author | architect |
 | Parent | ADR-0001（数据面归属 / single writer）· ADR-0006（评测隔离契约） |
 | 关联 change | `.rddf/improvements/harness-db-isolation-credentials.md`（草案，22 条 AC；builder change 待立项） |
-| AC 映射 | improvement 的 **AC-1–AC-22**（本 ADR 是 AC-1 的架构确认输入）。⚠ **planner 必须同步** AC-3/6/12/18 与前置表为 `db/<run_id>/` + service 初始化注入 + 无 uid 不跑（当前 improvement 仍是旧版：`run_dir/db` + 模板 + 无 uid 降级 coverage<1），未同步不得进 builder P0 |
-| 本次定案 | 用户 2026-11-30 裁决「允许复制 credential 行」+ metis + oracle 第 1 轮 REJECT 的 3 个 BLOCKER 闭合 + 第 2 轮 B1 落点补齐（trial 工作目录 = 状态根外 scratch；`runs/` 只归档） |
-| 审稿报告 | oracle 第 1 轮 REJECT（BLOCKER 3）→ B2/B3 第 2 轮闭合；B1 第 2 轮仍缺 run_dir 落点 ⇒ 本版补齐（trial 工作目录 = 状态根外 scratch，runs/ 只归档）；critic 第 1 轮 REJECT（1 BLOCKER：无 uid 处置与 ADR-0006 冲突）⇒ 本版改为「无 uid ⇒ 转容器/不跑」；待 critic 复审 |
+| AC 映射 | improvement 的 **AC-1–AC-22**（本 ADR 是 AC-1 的架构确认输入） |
+| 本次定案 | 用户 2026-11-30 裁决「允许复制 credential 行」；oracle 1 轮 + 1 次复审、critic 1 轮 + 1 次复审，BLOCKER 全闭 |
+| 审稿报告 | `.rddf/reviews/adr-0009-db-isolation-review.md`（oracle REJECT→RESOLVED；critic REJECT→BLOCKER closed / mergeable: yes）。本仓 Status 约定 = 双审闭合后仍为 `Proposed`（先例：`docs/architecture/dual-path-model.md` 裁决记录） |
 
 ## 背景与问题
 
@@ -92,10 +92,11 @@ B3（成本哨兵）已归档，但 eval 真跑仍把 `OPENCODE_DB` 指向**真�
 
 **风险**
 
-- 清理失败 / SIGKILL 残留 ⇒ 启动期扫描是安全网，需按 run_id / mtime 判定陈旧。
+- 清理失败 / SIGKILL 残留 ⇒ 启动期扫描是安全网；以 `db/<run_id>/.lock`（pid / owner / start）判定活跃，跳过活锁与当前 run。
 - 独立 uid 不可用 ⇒ **必须转容器档 / 不跑**（ADR-0006 §5 触发线 1），不得用 coverage<1 继续。
 - attestation 无 TTL ⇒ 必须每 run 复验，否则 `db/**` 可能在无隔离时进断言集（假绿）。
 - 预存 `snapshots/**` 本身含 credential（P0 快照）⇒ 属既有暴露面，本 ADR 不扩大也不修复。
+- **change 规格传播**：improvement 的 AC-3/6/12/18 与前置表须由 planner 同步为 `db/<run_id>/` + service 初始化注入 + 无 uid 不跑；未同步不得进 builder P0。
 
 ## Verification
 
