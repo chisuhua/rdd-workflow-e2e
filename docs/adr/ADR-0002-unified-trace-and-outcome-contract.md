@@ -7,10 +7,10 @@
 | Author | architect |
 | 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合） |
 | Parent | ADR-0001 |
-| 关联 change | `backlog: harness-trace`（trace 投影；此 change **已立项、未实施**）。⚠ change-1（`harness-p1`，已归档）**不涉及** trace 合同 ⇒ 本 ADR 无已归档 change 覆盖 |
+| 关联 change | `openspec/changes/archive/2026-11-28-harness-trace/`（trace 投影，**已归档**）；`openspec/changes/harness-cost-coverage/`（成本哨兵 + `trace_version` 2）。⚠ 决策 4 的 `traces/delegate-<session>.jsonl` 仍属跨仓（本期未实施） |
 | 分期 | **P1**（P0 只做 session DB 指标，不实施本 ADR） |
-| AC 映射 | **未覆盖**：trace 投影的 AC 全在 `harness-trace`（已立项）。**跨仓 blocked**：`traces/delegate-<session>.jsonl` 存在性 / outcome 字段组 / delegate 写失败告警三项属 `~/.config/opencode`（ADR 决策 4 明写「本期不得默认开工」） |
-| 本次修订 | 2026-11-27：决策 2 下增一条**刻意缺省**说明（臂标签不进 trace）。**字段表与既有决策一律不变** |
+| AC 映射 | trace 投影 AC 见 `openspec/changes/archive/2026-11-28-harness-trace/`；**B3 的 AC-28（trace 联动）+ AC-29（四版本位）** 覆盖 unit 级哨兵与 `TRACE_VERSION` 升版。**跨仓 blocked**：`traces/delegate-<session>.jsonl` 存在性 / outcome 字段组 / delegate 写失败告警三项属 `~/.config/opencode`（决策 4 明写「本期不得默认开工」） |
+| 本次修订 | 2026-11-27：决策 2 下增一条**刻意缺省**说明（臂标签不进 trace）。**字段表与既有决策一律不变**。**2026-11-30**：成本覆盖率改哨兵语义属破坏性变更 ⇒ 按决策 9 升 `trace_version: 1 → 2`（决策 2 / 3 成本行 / 6 完整性同步；v1 trace 继续可读，混版不得同批计算） |
 
 ## 背景与问题
 
@@ -28,7 +28,8 @@
    - **P0 不实施本 ADR**：P0 的率按**根 session** 计（见 ADR-0005「行粒度」）；P1 切换到 unit 时报告标注断点，趋势不拼接。
    - **unit 的推导规则**（P1）：`round_index` 从 **0** 开始；在每次「`idle` 之后的 `user` 消息」处递增；首个 `idle` 之前不产生独立 unit；resume 产生新 unit 并通过 `resume_of` 关联。
    - 实测 `session_message.type` 已包含 `model-switched`（992 条）与 `agent-switched`（592 条），可直接填充 `model_switches` / `agent_switches`，不需要额外埋点。
-2. **定义 `trace_version: 1`**，一个 unit 一行 NDJSON。
+2. **定义 `trace_version: 2`**，一个 unit 一行 NDJSON。
+   - **2026-11-30 升版**：unit 级 `cost_coverage` 改**哨兵语义**（见决策 3 成本行）⇒ 破坏性变更按决策 9 升 `2`；v1 trace 继续可读，**v1 + v2 不得同批计算完整性**（`completeness()` 混版即报错）。
    - **2026-11-27 增补（刻意缺省，勿补）**：**臂标签不进 trace**（ADR-0008 决策 2）—— 被测进程不得持有臂标签（否则可自报 / 可被污染）；臂索引由 runner 独占写（ADR-0001 决策 4），经 `session_id ↔ run_id ↔ arm` 与 trace 关联。
 3. **必填字段**：
 
@@ -41,13 +42,13 @@
 | 输入 | `prompt_hash`, `prompt_files[]`, `prompt_agents[]` |
 | 轨迹 | `tool_calls[{name, status, error, target}]` |
 | 结果 | `outcome`, `host_outcome`, `blocked_reason`, `changed_files[]`, `diff_ref`, `unverified_reason` |
-| 成本 | `cost`（可为 null）, `cost_coverage`, `tokens{input, output, reasoning, cache_read, cache_write}`, `duration_ms` |
+| 成本 | `cost`（可为 null）, `cost_coverage`（`0`/`1`；**哨兵语义**：`cost>0`，或 `cost=0` 且五个 token 全知且总和为 0 ⇒ `1`；否则 `0`）, `tokens{input, output, reasoning, cache_read, cache_write}`, `duration_ms` |
 | 完整性 | `trace_incomplete`, `torn_lines` |
 | 环境 | `opencode_sha`, `product_sha`, `prompt_version`, `snapshot_sha`, `time_created`, `time_updated` |
 
 4. **outcome 持久化**：由 delegate 收尾写独立 NDJSON（`traces/delegate-<session>.jsonl`），**不写入 `ledger.jsonl`**。该改动属于 `~/.config/opencode` 运行时变更，**必须作为独立的跨仓治理变更获批后实施**；本期不得默认开工。
 5. **交叉校验**：trace 上线后，首月必须与 P0 的 session DB 指标并行计算，允许误差阈值内（成功率、成本、tool 错误率各 ±2%），否则以 SQL 基线为准并标记 `trace_incomplete`。
-6. **完整性指标**：`trace_incomplete` 率、`torn_lines` 数、`cost_coverage` 三项列入夜间报告；`trace_incomplete` 率超过 5% 即告警。
+6. **完整性指标**：`trace_incomplete` 率、`torn_lines` 数、`cost_coverage` 三项列入夜间报告；`trace_incomplete` 率超过 5% 即告警。`cost_coverage = Σ observed units / Σ units`（unit 的 `cost_coverage` 用决策 3 的同一哨兵；`0.0 + 有 token` 不计入已观测）。
 7. **脱敏**：默认只落 `prompt_hash`；`last_assistant_text`、`blocked_reason`、`tool_calls.target`（含 shell 命令）按字段级规则脱敏；需要原文时显式开启 `HARNESS_KEEP_PROMPTS=1`，只写本地。
 8. **保留期**：raw trace 90 天；聚合指标永久；`proposals/` 保留到合并或拒绝后 180 天。需要跨 90 天复现的结论，必须同时保留当时的 `snapshot_sha` 与聚合值。
 9. **版本演进**：字段只增不改语义；破坏性变更升 `trace_version`，旧版本继续可读。
