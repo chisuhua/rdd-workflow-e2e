@@ -7,8 +7,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness import trace  # noqa: E402
 
 
-def unit(incomplete=0, cost=1.0):
-    return {"trace_incomplete": incomplete, "cost": cost}
+def unit(incomplete=0, cost=1.0, cost_coverage=None):
+    return {
+        "trace_version": trace.TRACE_VERSION,
+        "trace_incomplete": incomplete,
+        "cost": cost,
+        "cost_coverage": (1 if cost is not None else 0) if cost_coverage is None else cost_coverage,
+    }
 
 
 class CompletenessTest(unittest.TestCase):
@@ -38,3 +43,17 @@ class CompletenessTest(unittest.TestCase):
     def test_granularity_breakpoint_is_declared(self):
         self.assertEqual(trace.GRANULARITY, "unit")
         self.assertIn("不可拼接", trace.GRANULARITY_NOTE)
+
+    def test_unreadable_zero_is_not_observed(self):
+        """0.0 + 有 token ⇒ cost_coverage=0（与真实 0 区分）。"""
+        report = trace.completeness(
+            [unit(0, cost=0.0, cost_coverage=0), unit(0, cost=0.0, cost_coverage=1)],
+            torn_lines=0,
+        )
+        self.assertAlmostEqual(report["cost_coverage"], 0.5)
+
+    def test_mixed_trace_versions_are_rejected(self):
+        older = unit(0)
+        older["trace_version"] = 1
+        with self.assertRaises(ValueError):
+            trace.completeness([unit(0), older])

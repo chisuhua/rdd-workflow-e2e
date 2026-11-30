@@ -68,7 +68,7 @@ class TraceFieldsTest(unittest.TestCase):
             units = trace.project(db)
         self.assertEqual(len(units), 1)
         unit = units[0]
-        self.assertEqual(unit["trace_version"], 1)
+        self.assertEqual(unit["trace_version"], 2)
         for field in REQUIRED:
             self.assertIn(field, unit, field)
         self.assertEqual(unit["unit_id"], "ses_1#0")

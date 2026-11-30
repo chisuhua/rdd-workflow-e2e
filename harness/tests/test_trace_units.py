@@ -70,4 +70,4 @@ class SplitUnitsTest(unittest.TestCase):
             lines = [ln for ln in out.read_text(encoding="utf-8").splitlines() if ln]
         self.assertEqual(len(lines), 2)
         for line in lines:
-            self.assertEqual(json.loads(line)["trace_version"], 1)
+            self.assertEqual(json.loads(line)["trace_version"], 2)

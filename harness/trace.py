@@ -40,7 +40,9 @@ import re
 import sqlite3
 from pathlib import Path
 
-TRACE_VERSION = 1
+from .eval import cost as cost_sentinel
+
+TRACE_VERSION = 2
 
 #: 行粒度断点（ADR-0002 决策 1 / ADR-0005 行粒度）。
 GRANULARITY = "unit"
@@ -217,6 +219,13 @@ def project(db_path, *, session_ids: list[str] | None = None) -> list[dict]:
                 window = [m for m in messages if low <= m["row_id"] <= high]
                 reasons = _incomplete_reasons(window, session)
                 cost = session.get("cost")
+                tokens = {
+                    "input": session.get("tokens_input"),
+                    "output": session.get("tokens_output"),
+                    "reasoning": session.get("tokens_reasoning"),
+                    "cache_read": session.get("tokens_cache_read"),
+                    "cache_write": session.get("tokens_cache_write"),
+                }
                 units.append({
                     "trace_version": TRACE_VERSION,
                     "unit_id": f"{sid}#{unit['round_index']}",
@@ -238,14 +247,8 @@ def project(db_path, *, session_ids: list[str] | None = None) -> list[dict]:
                     "tool_calls": _tool_calls(window),
                     **{field: None for field in BLOCKED_FIELDS},
                     "cost": cost,
-                    "cost_coverage": 1 if cost is not None else 0,
-                    "tokens": {
-                        "input": session.get("tokens_input"),
-                        "output": session.get("tokens_output"),
-                        "reasoning": session.get("tokens_reasoning"),
-                        "cache_read": session.get("tokens_cache_read"),
-                        "cache_write": session.get("tokens_cache_write"),
-                    },
+                    "cost_coverage": 1 if cost_sentinel.observed(cost, tokens) else 0,
+                    "tokens": tokens,
                     "duration_ms": _duration_ms(session.get("time_created"), session.get("time_updated")),
                     "trace_incomplete": 1 if reasons else 0,
                     "incomplete_reasons": reasons,
@@ -324,16 +327,29 @@ def count_torn_lines(path) -> int:
 
 
 def completeness(units: list[dict], *, torn_lines: int = 0) -> dict:
-    """三项完整性指标（ADR-0002 决策 6）：`trace_incomplete` 率 / `torn_lines` / `cost_coverage`。"""
+    """三项完整性指标（ADR-0002 决策 6）：`trace_incomplete` 率 / `torn_lines` / `cost_coverage`。
+
+    ⚠ `cost_coverage = Σ observed units / Σ units`（unit 的 `cost_coverage` 由同一哨兵产出）；
+    ⚠ **混版拒绝**：同一批 units 里出现两个不同 `trace_version` ⇒ `ValueError`
+    （新旧口径不可拼接，ADR-0002 决策 9）。
+    """
+    versions = {
+        unit.get("trace_version") for unit in units
+        if unit.get("trace_version") is not None
+    }
+    if len(versions) > 1:
+        raise ValueError(
+            f"trace 混版：{sorted(versions)} 不可同批计算完整性（ADR-0002 决策 9）"
+        )
     total = len(units)
     incomplete = sum(1 for unit in units if unit.get("trace_incomplete"))
-    with_cost = sum(1 for unit in units if unit.get("cost") is not None)
+    observed = sum(1 for unit in units if unit.get("cost_coverage") == 1)
     rate = incomplete / total if total else 0.0
     return {
         "granularity": GRANULARITY,
         "units": total,
         "trace_incomplete_rate": rate,
         "torn_lines": int(torn_lines),
-        "cost_coverage": with_cost / total if total else 0.0,
+        "cost_coverage": observed / total if total else 0.0,
         "warn": rate > TRACE_INCOMPLETE_WARN_THRESHOLD,
     }
