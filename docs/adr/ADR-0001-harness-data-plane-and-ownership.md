@@ -5,22 +5,22 @@
 | Status | Proposed |
 | Date | 2026-11-19 |
 | Author | architect |
-| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合）；**本次决策修订**：`.rddf/reviews/adr-0001-datasets-and-single-writer-review.md`（oracle 2 轮 + critic 1 轮，末轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`）） |
+| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合）；**本次决策修订**：`.rddf/reviews/adr-0001-datasets-and-single-writer-review.md`（oracle 2 轮 + critic 1 轮，末轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`））；**2026-11-30 范围移除**：`.rddf/reviews/adr-0001-external-ledger-removal-review.md`（oracle 1 轮 **APPROVE**，无 BLOCKER） |
 | Parent | — |
 | 关联 change | `backlog: harness-p0` |
 | AC 映射 | 暂缺（change 未立项） |
 | 后审补写 | 2026-11-27：single writer 表增「臂索引（runner 独占）」与「期望归属声明（判据资产）」两行；运行数据目录增 `arms/`。**未改变任何决策条款**（描述性补充，理由见 ADR-0007 / ADR-0008） |
 | 后审补写 | 2026-11-27：背景中的「143 条外部用例」更正为 **149**（口径见 `README.md`：70 默认跑 + 71 真实运行时 + 8 已知失败）。**描述性更正，不影响决策** |
 | 本次修订 | **2026-11-28**：① 决策 2 增补第六个目录 **`datasets/`**（**评测语料**，任务集与 gold 的来源），并把信封从「**运行数据**归本地状态目录」改为「**运行数据与评测语料（判据输入的缓存）**归本地状态目录」—— ⚠ 它与其余五项性质不同（判据输入而非 run 产物），「对 solver 不可读」是硬要求；② 决策 4 的 single writer 表把 **`proposals/`** 从「单个 harness 进程」一行**拆出**，写者更正为 **RSI 进程**（与 ADR-0004 决策 2「RSI 进程写集 = `proposals/`」对齐）⇒ 原表与 ADR-0004 存在**文档内冲突**，本次消除；③ `datasets/` 的 `runtime:` 清单条目由紧随其后的 **builder change** 同批承接（清单不在本 ADR 写集）。⚠ **本次只消除了 `proposals/` 写者冲突**；`datasets/` 的**「判据输入无专属 scope」语义缺口**仍开放，已登记为 ADR-0004 决策 4 的欠账（不新增第五 scope）。**其余决策条款、Status、两档强度均不变**。 |
+| 本次修订（2026-11-30） | **移除已停用的外部 usage ledger 数据源**：背景列表、决策 6、Verification 中的引用全部删除（该外部系统不再属于 harness 数据面）。这是**范围移除**，不新增替代规则；其余决策条款与 Status 不变。 |
 
 ## 背景与问题
 
-harness 需要同时处理三类东西：**代码**（抽取、任务集、runner）、**运行数据**（trace、报告、候选 patch）、**判定**（oracle 结果）。系统里已有四个仓：
+harness 需要同时处理三类东西：**代码**（抽取、任务集、runner）、**运行数据**（trace、报告、候选 patch）、**判定**（oracle 结果）。系统里已有三个仓：
 
 - `~/.config/opencode`：治理面，含 agent 规则与权限；
 - `rdd-workflow`：产品面，含 gate / handoff；
-- `rdd-workflow-e2e`：评测面，已有 149 条外部用例；
-- `oh-my-openagent`：已有 usage ledger（skills/memory/reservation）。
+- `rdd-workflow-e2e`：评测面，已有 149 条外部用例。
 
 若不先定归属，会出现两个后果：① 被测对象获得修改判据的能力；② 同一指标出现两套口径。
 
@@ -60,7 +60,6 @@ harness 需要同时处理三类东西：**代码**（抽取、任务集、runne
 | 被测仓的规则与实现 | 各自仓的角色流程 |
 
 5. **P0 不修改任何被测仓**：本期只读取 session DB 并生成快照；`~/.config/opencode` 的 delegate 持久化钩子属 P1，需作为跨仓治理变更单独获批（旧拍板见 `docs/known-gaps-and-ownership.md`）。
-6. **`oh-my-openagent` 的 usage ledger 只消费不复制**：harness 读取其聚合值，不另建同义指标。
 
 ## 选项对比
 
@@ -96,6 +95,5 @@ harness 需要同时处理三类东西：**代码**（抽取、任务集、runne
 - [ ] 快照脚本 dry-run 能列出将清理的文件数与保留期边界；实际删除前要求确认。
 - [ ] 任一 trace / snapshot / `proposals/` / `datasets/` 文件的写者唯一（按文件名 SHA 与进程锁检查，无第二进程写入同一路径；`proposals/` 的写者是 RSI 进程、`datasets/` 落地前是人工 `hf download`）。
 - [ ] 评测报告只出现在 `.rddf/reviews/`，不出现在 `harness/`。
-- [ ] `oh-my-openagent` ledger 只被读取，未被 harness 改写。
 - [ ] 一次评测的 `runs/run-manifest.json`（`kind=eval`）可还原：`opencode_sha`、`product_sha`、`model_id`、`prompt_version`、`snapshot_sha`；P0 的 `kind=metrics` 子集见 ADR-0005 §3。
 - [ ] P0 运行前后，`~/.config/opencode` 与 `rdd-workflow` 的 `git status` 为空。

@@ -42,7 +42,6 @@ P0 的成功判据：**过去 5 周按 agent/项目的成功率、工具错误�
 | `~/.config/opencode` | 治理面 | 被观测、被评测、被改进；**安全核**所在 |
 | `rdd-workflow` | 产品面 | 被观测、被评测、被改进；提供 `rddf` / gate / handoff |
 | `rdd-workflow-e2e` | 评测面 | 承载 harness 代码、指标脚本、任务集、报告 |
-| `oh-my-openagent` | 外部 | **只消费**其 usage ledger，不重复生产指标 |
 
 ## 4. O 层（观测，本期）
 
