@@ -85,6 +85,48 @@ def parse_events(stdout: str) -> list[dict]:
     return events
 
 
+#: DB 列 → 返回 dict 的键（顺序固定）。
+_TOKEN_COLUMNS = (
+    ("input", "tokens_input"),
+    ("output", "tokens_output"),
+    ("reasoning", "tokens_reasoning"),
+    ("cache_read", "tokens_cache_read"),
+    ("cache_write", "tokens_cache_write"),
+)
+
+_TOKENS_SQL = ", ".join(column for _, column in _TOKEN_COLUMNS)
+
+
+def read_cost_tokens_from_db(db_path: Path, session_id: str):
+    """从 DB **同一行**读 `cost` 与五个 `tokens_*`，返回 `(cost, tokens)`。
+
+    ⚠ `cost` 为 `None` ⇒ 读不到；`0.0` ⇒ 读到了但为零（两者不可归并）。
+    ⚠ DB 不存在 / 无该 session ⇒ `(None, None)`（token 也未知，不得当 0）。
+    """
+    if not Path(db_path).is_file():
+        return (None, None)
+    try:
+        conn = sqlite3.connect(str(db_path))
+    except sqlite3.Error:
+        return (None, None)
+    try:
+        for table in ("session_v2", "session"):
+            try:
+                row = conn.execute(
+                    f"select cost, {_TOKENS_SQL} from {table} where id = ? limit 1",
+                    (session_id,),
+                ).fetchone()
+            except sqlite3.Error:
+                continue
+            if row:
+                cost = float(row[0]) if row[0] is not None else None
+                tokens = {key: row[i + 1] for i, (key, _) in enumerate(_TOKEN_COLUMNS)}
+                return (cost, tokens)
+        return (None, None)
+    finally:
+        conn.close()
+
+
 def read_cost_from_db(db_path: Path, session_id: str) -> float | None:
     """从 DB 读该 session 的累计 cost。⚠ 读不到 ⇒ `None`（**不猜 0**）。"""
     if not Path(db_path).is_file():
@@ -131,9 +173,9 @@ def run(
     base_env: dict | None = None,
     agent: str | None = None,
 ) -> dict:
-    """跑一次真 solver。返回 `{returncode, timeout, events, session_id, cost}`。
+    """跑一次真 solver。返回 `{returncode, timeout, events, session_id, cost, tokens}`。
 
-    ⚠ 成本为 `None` ⇒ 读不到（调用方**不得**当 0）。
+    ⚠ 成本为 `None` ⇒ 读不到（调用方**不得**当 0）；`tokens` 与 `cost` 同一次读取产生。
     """
     require_session_label(session)
     argv = build_argv(agent=agent or ("w0" if arm == "W0" else "build"),
@@ -152,14 +194,17 @@ def run(
     events = parse_events(stdout)
     session_id = read_session_id(events)
 
-    cost = None
+    cost, tokens = None, None
     if session_id:
         db = db_path or find_db_path()
-        cost = budget.read_cost_polling(lambda: read_cost_from_db(db, session_id))
+        cost, tokens = budget.poll_reading(
+            lambda: read_cost_tokens_from_db(db, session_id)
+        )
     return {
         "returncode": returncode,
         "timeout": timed_out,
         "events": events,
         "session_id": session_id,
         "cost": cost,
+        "tokens": tokens,
     }

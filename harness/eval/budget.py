@@ -58,19 +58,34 @@ def classify(*, returncode: int | None = None, timeout: bool = False,
     return "solver_error"
 
 
+def poll_reading(read_once, *, attempts: int = 10, delay: float = 3.0,
+                 sleep=None, ready=None):
+    """轮询读取 `(value, payload)`，直到 `ready(value)` 为真或次数用尽。
+
+    ⚠ **用尽时返回最后一次读到的原始对**（不把 `0.0` 归并成 `None`）——
+    `0.0` 是「读到了但为零」，`None` 是「读不到」，两者必须可区分（ADR-0005 §6）。
+    """
+    import time as _time
+
+    wait = sleep or _time.sleep
+    is_ready = ready or bool
+    last = (None, None)
+    for _ in range(attempts):
+        last = read_once()
+        if is_ready(last[0]):
+            return last
+        wait(delay)
+    return last
+
+
 def read_cost_polling(read_once, *, attempts: int = 10, delay: float = 3.0,
                       sleep=None) -> float | None:
     """轮询读成本（⚠ 实测 cost 异步更新：session 行先 0、后填充）。
 
     `read_once()` 返回当前累计 cost（`None` / `0` 都可能是「还没更新」）。
-    ⇒ 轮询直到拿到 **> 0** 的值，或次数用尽 ⇒ `None`（**不猜 0**）。
+    ⇒ 轮询直到拿到 **> 0** 的值；次数用尽 ⇒ 返回**最后一次原始值**
+    （`0.0` = 读到了但仍为零，`None` = 读不到）。
     """
-    import time as _time
-
-    wait = sleep or _time.sleep
-    for _ in range(attempts):
-        value = read_once()
-        if value:
-            return float(value)
-        wait(delay)
-    return None
+    value, _ = poll_reading(lambda: (read_once(), None), attempts=attempts,
+                            delay=delay, sleep=sleep)
+    return None if value is None else float(value)

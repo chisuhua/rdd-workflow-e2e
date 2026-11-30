@@ -122,8 +122,13 @@ class BudgetTest(unittest.TestCase):
         got = budget.read_cost_polling(lambda: next(seq, None), attempts=5, delay=0, sleep=lambda _: None)
         self.assertAlmostEqual(got, 0.00003)
 
-    def test_read_cost_polling_gives_up_not_zero(self):
+    def test_read_cost_polling_exhausted_keeps_raw_zero(self):
+        """三态：读到了但为零 ⇒ `0.0`（不得归并成 `None`）。"""
         got = budget.read_cost_polling(lambda: 0, attempts=3, delay=0, sleep=lambda _: None)
+        self.assertEqual(got, 0.0)
+
+    def test_read_cost_polling_exhausted_unreadable_is_none(self):
+        got = budget.read_cost_polling(lambda: None, attempts=3, delay=0, sleep=lambda _: None)
         self.assertIsNone(got)
 
 

@@ -153,7 +153,9 @@ def _cmd_eval_manifest(args: argparse.Namespace) -> int:
             path_config_mod.sha256_file(arms) if arms and arms.is_file() else ""
         ),
         budget_usd=float(args.budget_usd),
-        cost_usd_actual=float(args.cost_usd_actual),
+        cost_usd_actual=(
+            None if args.cost_usd_actual is None else float(args.cost_usd_actual)
+        ),
     )
     out = Path(args.out)
     manifest_mod.write(out, manifest)
@@ -428,7 +430,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--taskset-version", required=True)
     p.add_argument("--snapshot-sha", required=True)
     p.add_argument("--budget-usd", default="0.0")
-    p.add_argument("--cost-usd-actual", default="0.0")
+    p.add_argument("--cost-usd-actual", default=None,
+                   help="实际成本；缺省 None（= 不可得，不得当 0）")
     p.set_defaults(func=_cmd_eval_manifest)
 
     p = sub.add_parser("trial-run", help="跑一个 trial（stub solver，不烧预算）")
@@ -456,6 +459,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-cost-usd-per-trial", required=True)
     p.add_argument("--retry", default="0")
     p.add_argument("--timeout", default="900", help="单 trial 墙钟（秒）")
+    p.add_argument("--max-trials", type=int, default=None,
+                   help="run 级试次上限（缺省 None = 不限）")
+    p.add_argument("--wall-clock-cap-s", type=float, default=None,
+                   help="run 级墙钟上限（秒；缺省 None = 不限）")
     p.add_argument("--no-service-hooks", action="store_true", help="跳过臂 service 端口配置 / 停止（单测用）")
     p.set_defaults(func=_cmd_dual_path_run)
 
