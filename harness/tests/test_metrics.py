@@ -86,8 +86,8 @@ class MetricsTest(unittest.TestCase):
     def test_cost_aggregation_and_coverage(self):
         m = compute(self.db)
         self.assertAlmostEqual(m["cost"]["total"], 1.75, places=6)
-        # 3 个 session 有 cost（r1/c1/r3），共 4 个
-        self.assertAlmostEqual(m["cost"]["coverage"], 0.75, places=4)
+        # 3 个根 session：r1（1.5 已观测）/ r2（cost 为 null）/ r3（0.25 已观测）
+        self.assertAlmostEqual(m["cost"]["coverage"], 2 / 3, places=4)
 
     def test_child_tokens_folded_into_root(self):
         m = compute(self.db)
@@ -124,6 +124,60 @@ class MetricsTest(unittest.TestCase):
         self.assertEqual(m["by_agent"]["critic"]["sessions"], 1)
         self.assertNotIn("critic", m["root_by_agent"])
         self.assertEqual(m["root_by_agent"]["build"]["roots"], 1)
+
+
+class SentinelMetricsTest(unittest.TestCase):
+    """AC-12 / AC-13：P0 四象限与根 session 分母。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "sentinel.db"
+        _mk_sentinel_db(self.db)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_zero_cost_needs_zero_tokens_to_be_observed(self):
+        m = compute(self.db)
+        # s1: 0.0 + 五 token 全 NULL ⇒ 不可读
+        # s2: 0.0 + 五 token 全 0 ⇒ 真实 0（已观测）
+        # s3: 0.0 + 有 token ⇒ 不可读
+        self.assertAlmostEqual(m["cost"]["coverage"], 1 / 3, places=4)
+
+    def test_unknown_tokens_propagate_not_zero(self):
+        m = compute(self.db)
+        # s1 的 tokens_input 为 NULL ⇒ 根级求和未知，不得显示为 0
+        self.assertIsNone(m["tokens"]["input"])
+        self.assertIsNone(m["tokens"]["output"])
+
+
+def _mk_sentinel_db(path: Path) -> None:
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE session_v2 (
+            id TEXT PRIMARY KEY, parent_id TEXT, agent TEXT, model TEXT,
+            cost REAL, tokens_input INTEGER, tokens_output INTEGER,
+            tokens_reasoning INTEGER, tokens_cache_read INTEGER,
+            tokens_cache_write INTEGER, time_created INTEGER,
+            time_updated INTEGER, idle_outcome TEXT
+        );
+        CREATE TABLE session_message (
+            session_id TEXT, type TEXT, data TEXT
+        );
+        """
+    )
+    sessions = [
+        # cost=0 且五 token 全 NULL ⇒ 不可读
+        ("s1", None, "build", '{"id":"m"}', 0.0, None, None, None, None, None, 1, 2, "succeeded"),
+        # cost=0 且五 token 全 0 ⇒ 真实 0
+        ("s2", None, "build", '{"id":"m"}', 0.0, 0, 0, 0, 0, 0, 3, 4, "succeeded"),
+        # cost=0 但有 token ⇒ 不可读
+        ("s3", None, "build", '{"id":"m"}', 0.0, 100, 0, 0, 0, 0, 5, 6, "succeeded"),
+    ]
+    conn.executemany("INSERT INTO session_v2 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", sessions)
+    conn.commit()
+    conn.close()
 
 
 if __name__ == "__main__":

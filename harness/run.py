@@ -52,7 +52,8 @@ def render_report(metrics: dict, manifest: dict) -> str:
     out.append("## 口径（可复算前提）\n")
     out.append("- 一行 = 一个根 session；子会话按 `parent_id` 归并到根。")
     out.append("- 成功率分母 = succeeded + failed + interrupted + unknown（`idle_outcome` 为 null 归 unknown）。")
-    out.append("- 成本 `sum` 跳过 null，`cost_coverage` = 有成本值的 session / 全部 session。")
+    out.append("- 成本 `sum` 跳过 null；`cost_coverage` = **已观测根 session** / 全部根 session")
+    out.append("  （已观测 = `cost > 0`，或 `cost = 0` 且五个 token 均已知且总和为 0；`0.0 + 有 token` 视为不可读）。")
     out.append("- 工具错误率 = `state.error` 非空的工具调用 / 工具调用总数；**原始错误率必须与错误类别分布同读**——")
     out.append("  `permission.rejected` 是设计行为（该 agent 无权用该工具），单列，不计入执行失败率。\n")
 

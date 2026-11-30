@@ -16,8 +16,12 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import METRICS_VERSION
+from .eval import cost as cost_sentinel
 
 TOOL_WRITE_NAMES = {"edit", "write", "multiedit", "patch"}
+
+_TOKEN_FIELDS = ("tokens_input", "tokens_output", "tokens_reasoning",
+                 "tokens_cache_read", "tokens_cache_write")
 
 
 def _iso(ms: int | None) -> str | None:
@@ -113,11 +117,11 @@ def compute(db_path: str | os.PathLike[str]) -> dict[str, Any]:
                 "agent": r["agent"] or "(none)",
                 "model": model or {},
                 "cost": r["cost"],
-                "tokens_input": r["tokens_input"] or 0,
-                "tokens_output": r["tokens_output"] or 0,
-                "tokens_reasoning": r["tokens_reasoning"] or 0,
-                "tokens_cache_read": r["tokens_cache_read"] or 0,
-                "tokens_cache_write": r["tokens_cache_write"] or 0,
+                "tokens_input": r["tokens_input"],
+                "tokens_output": r["tokens_output"],
+                "tokens_reasoning": r["tokens_reasoning"],
+                "tokens_cache_read": r["tokens_cache_read"],
+                "tokens_cache_write": r["tokens_cache_write"],
                 "time_created": r["time_created"],
                 "time_updated": r["time_updated"],
                 "outcome": r["idle_outcome"] or "unknown",
@@ -162,7 +166,6 @@ def compute(db_path: str | os.PathLike[str]) -> dict[str, Any]:
                 "model": sessions[r]["model"],
                 "outcome": sessions[r]["outcome"],
                 "cost": 0.0,
-                "cost_sessions": 0,
                 "members": 0,
                 "tokens_input": 0,
                 "tokens_output": 0,
@@ -178,9 +181,12 @@ def compute(db_path: str | os.PathLike[str]) -> dict[str, Any]:
         for sid, s in sessions.items():
             c = clusters[cluster_of[sid]]
             c["members"] += 1
-            if s["cost"] is not None:
-                c["cost"] += float(s["cost"])
-                c["cost_sessions"] += 1
+            if s["cost"] is None:
+                # 任一成员成本未知 ⇒ 该根的总成本未知（不得把未知当 0）。
+                c["cost"] = None
+            else:
+                if c["cost"] is not None:
+                    c["cost"] += float(s["cost"])
             for k in (
                 "tokens_input",
                 "tokens_output",
@@ -188,7 +194,8 @@ def compute(db_path: str | os.PathLike[str]) -> dict[str, Any]:
                 "tokens_cache_read",
                 "tokens_cache_write",
             ):
-                c[k] += s[k]
+                value = s[k]
+                c[k] = None if (c[k] is None or value is None) else c[k] + value
             if s["time_created"]:
                 c["start"] = s["time_created"] if c["start"] is None else min(c["start"], s["time_created"])
             if s["time_updated"]:
@@ -250,9 +257,20 @@ def compute(db_path: str | os.PathLike[str]) -> dict[str, Any]:
         denom = sum(outcomes.values())
         success = outcomes.get("succeeded", 0)
         non_unknown = denom - outcomes.get("unknown", 0)
-        total_cost = sum(c["cost"] for c in clusters.values())
-        cost_sessions = sum(c["cost_sessions"] for c in clusters.values())
-        total_sessions = sum(c["members"] for c in clusters.values())
+
+        def _token_view(cluster: dict[str, Any]) -> dict[str, Any]:
+            return {
+                key: cluster[f"tokens_{key}"]
+                for key in cost_sentinel.TOKEN_KEYS
+            }
+
+        observed_roots = sum(
+            1 for c in clusters.values()
+            if cost_sentinel.observed(c["cost"], _token_view(c))
+        )
+        total_cost = sum(
+            c["cost"] for c in clusters.values() if c["cost"] is not None
+        )
 
         durations = [
             int(c["end"] - c["start"])
@@ -282,7 +300,8 @@ def compute(db_path: str | os.PathLike[str]) -> dict[str, Any]:
                 {"roots": 0, "succeeded": 0, "failed": 0, "interrupted": 0, "unknown": 0, "cost": 0.0},
             )
             a["roots"] += 1
-            a["cost"] += c["cost"]
+            if c["cost"] is not None:
+                a["cost"] += c["cost"]
             if c["outcome"] in a:
                 a[c["outcome"]] += 1
         for a in root_by_agent.values():
@@ -300,8 +319,14 @@ def compute(db_path: str | os.PathLike[str]) -> dict[str, Any]:
             "end": _iso(max((s["time_updated"] for s in sessions.values() if s["time_updated"]), default=None)),
         }
 
+        def _sum_field(field: str) -> int | None:
+            values = [c[field] for c in clusters.values()]
+            if any(value is None for value in values):
+                return None
+            return sum(values)
+
         return {
-            "schema": "harness-metrics-v1",
+            "schema": "harness-metrics-v2",
             "metrics_version": METRICS_VERSION,
             "granularity": "session",
             "window": window,
@@ -324,14 +349,16 @@ def compute(db_path: str | os.PathLike[str]) -> dict[str, Any]:
             "cost": {
                 "total": round(total_cost, 6),
                 "mean_per_root": round(total_cost / len(clusters), 6) if clusters else None,
-                "coverage": round(cost_sessions / total_sessions, 4) if total_sessions else None,
+                "coverage": (
+                    round(observed_roots / len(clusters), 4) if clusters else 0.0
+                ),
             },
             "tokens": {
-                "input": sum(c["tokens_input"] for c in clusters.values()),
-                "output": sum(c["tokens_output"] for c in clusters.values()),
-                "reasoning": sum(c["tokens_reasoning"] for c in clusters.values()),
-                "cache_read": sum(c["tokens_cache_read"] for c in clusters.values()),
-                "cache_write": sum(c["tokens_cache_write"] for c in clusters.values()),
+                "input": _sum_field("tokens_input"),
+                "output": _sum_field("tokens_output"),
+                "reasoning": _sum_field("tokens_reasoning"),
+                "cache_read": _sum_field("tokens_cache_read"),
+                "cache_write": _sum_field("tokens_cache_write"),
             },
             "duration_ms": {
                 "p50": _percentile(durations, 0.50),
