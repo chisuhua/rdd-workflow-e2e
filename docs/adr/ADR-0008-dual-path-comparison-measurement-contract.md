@@ -10,7 +10,7 @@
 | 关联 change | `openspec/changes/archive/2026-11-27-harness-p1/`（**change-1：遮蔽探针 / W0 副本 / 臂索引 / eval manifest / cap 首族 / 判据审计，已实施并归档**）+ `backlog: harness-p1`（change-2：E 层主体与对照 run）（对照 run 的开工前置：memo 硬门 (i)(ii)(iii)，见裁决记录行）；**2026-11-30 修订**由 `openspec/changes/harness-process-layer-facts/` 落地（流程层事实采集，已合入 master、待归档） |
 | AC 映射 | 本 ADR 的 **run 级判据全部未覆盖**；**静态资产类已覆盖**（change-1 的 **AC-7**：ADR-0006 §5 判定 memo 落盘；**AC-8 / AC-9**：遮蔽探针五项断言与按臂条件化；**AC-10**：路径可达性断言集；**AC-11**：W0 副本隔离；**AC-12**：臂索引五字段 + `arms_index_sha256`；**AC-13**：`kind=eval` 14 字段）。run 级项（join 命中率 / 翻转数 / 成本熔断 / 臂序断言 / 报告结构 / 跨臂 Δ）⇒ 需 runner 与真模型 run（另立 change），逐条列于**归档 change 的「推迟清单」**（`openspec/changes/archive/2026-11-27-harness-p1/proposal.md` §推迟清单）与 `.rddf/improvements/harness-p1.md` §推迟清单。**流程层判据已部分覆盖**（`harness-process-layer-facts`：AC-1/2/3 适用性声明、AC-15 取值词表、AC-14/19 按臂聚合、AC-18 两层不矛盾、AC-9/10 工件可见性与宿主记账排除）；**安全不变量实算仍未覆盖** —— `host_enforced` 仍是结构性事实。 |
 | 裁决记录 | oracle 2 轮（末轮 APPROVE）+ critic 3 轮（末轮 APPROVE）⇒ 双审完成、BLOCKER 闭合；2026-11-27 补充：用户裁决「以改进提案为裁决载体」⇒ change-1（`harness-p1`）已实施并归档（**17/17 AC 通过**（编号以 `.rddf/reviews/harness-p1-verify.md` 为准）· 判据审计 pilot-001/002/003 **三轮闭合，但 frame 仅含本 change 新增的 3 条 cap 用例**（pilot-001 的 7 条存量 CS 用例缺陷仍欠、属既有测试套件 ⇒ **若并入同一 frame 则 7/10 = 0.7 > 0.10、扩量仍冻结**，两口径不得混用）· ADR-0006 §5 隔离判定 memo **已由独立会话签署，但结论为「修正 → 条件式」**：轻量档仅在**补足路径 (a) 落地并通过探针验证**的前提下足够；**开工前硬门 (i)(ii)(iii)** 中 (i) 臂索引不可读 + 不可写的隔离手段、(ii) 每 trial 前 `.rddf/state/**` 存在性断言**尚未落地 ⇒ 对照 run 仍不得开工**）；**Status 维持 `Proposed`**（用户未就 ADR 本身明示签批） |
-| 本次修订（2026-11-30） | 把已合入 master 的流程层事实采集回写为规范：决策 1 约束 3（取值词表 / 适用性声明 / 按臂聚合 / 两层不矛盾）、决策 4（求值域收缩，**当前不生效**，四条门槛）、决策 5（参照臂固定）。**1 条偏离**（宿主强制类不一致 ⇒ fail-closed 抛错替代「判红并单列」；代价：没有标红报告可看）**待签批确认**。详见各节与 `.rddf/reviews/adr-0008-2026-11-30-revision-review.md`。 |
+| 本次修订（2026-11-30） | 把已合入 master 的流程层事实采集回写为规范：决策 1 约束 3（取值词表 / 适用性声明 / 按臂聚合 / 两层不矛盾）、决策 4（求值域收缩，**当前不生效**，四条门槛）、决策 5（参照臂固定）。**1 条偏离**（宿主强制类不一致 ⇒ fail-closed 抛错替代「判红并单列」；代价：没有标红报告可看）**待签批确认**。详见各节与 `.rddf/reviews/adr-0008-2026-11-30-revision-review.md`。**2026-11-30 追加**：决策 5 / Verification 的 `partial` manifest 事实按 ADR-0005 §6 草案回填（B3 同 change 联动，非新决策）。 |
 | 外部依据 | `docs/research/01-harness-and-eval-engineering.md`（plugin eval：2 臂 × 3 跑 + Δ + `--max-cost-usd` 熔断；τ-bench 状态型 oracle）、`docs/research/02-self-improvement-and-agent-evolution.md` §B3.6（沙袋 ⇒ 外部执行 + 盲化）、§B3.8（配对口径、翻转数、「同分但行为不同」拒收） |
 
 ## 背景与问题
@@ -106,7 +106,7 @@ ADR-0007 定了「哪个阶段由谁承担」这个问题的**归属形态**，�
 - 臂索引 = `session_id ↔ run_id ↔ arm` 的**唯一映射**，落 `~/.local/share/rddf-harness/arms/<run>/arms.jsonl`（**运行数据，不进 git**，ADR-0001 决策 2）；由 **runner 独占写**（ADR-0001 决策 4 的 single writer 表新增一行）。
 - 每行含 **`{session_id, run_id, arm, path_switches[], prompt_hash}`**：`prompt_hash` = 该 trial **实际使用**的 prompt 集合哈希 —— 多臂 run 下各臂 prompt 不同（W0 用评测面副本、W1/W2 用治理面矩阵）⇒ **单一 `prompt_version` 无法代表各臂**（ADR-0005 §3：`prompt_version` 为并集哈希）。
 - **不进** `trace`、**不进** session DB、**不进** solver 可见环境（ADR-0002 字段表因此**不新增**臂字段 —— 这是刻意的：被测进程不得持有臂标签）。
-- `run-manifest.json`（`kind=eval`）记 `arms_index_sha256` ⇒ 结论可复现（ADR-0005 §3）。
+- `eval-manifest.json`（`kind=eval`）记 `arms_index_sha256` ⇒ 结论可复现（ADR-0005 §3）；`run-manifest.json`（`kind=run`）是运行记账面（不含该字段）。
 - **切片只适用于 runner 执行的新评测**，**不回溯**历史会话（历史 1,854 个 session 无臂标签）。
 
 ### 3. 双层测量（各臂同分母 / 各臂各自合规，永不合成）
@@ -150,7 +150,7 @@ ADR-0007 定了「哪个阶段由谁承担」这个问题的**归属形态**，�
 | 预算 | 每次对照 run 设**预算上限**（`--max-cost-usd` 式）；触顶即**停止**该 run |
 | 记账 | **上限值与实际消耗写入 manifest**：`budget_usd` + `cost_usd_actual`（按 ADR-0005 §3 的「只增不改语义」规则新增字段）⇒ 触顶 run 可复现、可对账 |
 | 顺序偏差 | 各臂**顺序执行**会系统性截断后序臂 ⇒ 预算**按臂设限**（每臂独立上限）或**臂序随机化**（并在 manifest 记录实际臂序）。⚠ **参照臂固定**：报告把 `arm_order[0]` 当参照臂（`report.py::build_process_layer`）⇒ **W0 必须排首位**；臂序随机化只作用于**执行顺序**，不得改变参照臂位置。⚠ **强制层**：当前仅 runner 写死 `ARM_ORDER=("W0","W1","W2")`，`report.validate_fixture` **未**校验 `arm_order[0] == "W0"` ⇒ 消费方 fixture 可静默错指；**契约要求 report 对该条件 fail-closed**（2026-11-30 实现回填：`report.validate_fixture` 对 `arm_order[0] != REFERENCE_ARM` 抛 `ReportError`；非决策变更） |
-| partial 的组合 | 触顶 run 标 `partial: true`，**不产出任何 Δ 结论字段**；其已完成的 trial **可按 `task_id` 与后续 run 补配**（补配后的 Δ 仍标方向性，且报告须给出补配来源）。**`partial` 落报告（run 结果），不进 manifest 字段表**；manifest 侧对应事实是 `budget_usd` / `cost_usd_actual`（触顶时可据此推导） |
+| partial 的组合 | 触顶 run 标 `partial: true`，**不产出任何 Δ 结论字段**；其已完成的 trial **可按 `task_id` 与后续 run 补配**（补配后的 Δ 仍标方向性，且报告须给出补配来源）。**`partial` 落报告（run 结果）**；manifest 侧对应事实是 `planned_trials` / `trials_executed` / `wall_clock_s` / `max_trials` / `wall_clock_cap_s`（ADR-0005 §6.2(4)(5) 生效后）⇒ 可独立推导 / 核对。`budget_usd` / `cost_usd_actual` **不再作 `partial` 推导依据**（`cost_usd_actual` 可为 null，coverage<1 时只是已观测下界） |
 | **试点子集构成** | W0 试点使用的任务子集须**预先声明**（进 case 元数据或 run manifest），**不得事后挑选**；报告须**分列** W0 配对分母与主配对分母（分母不同 ⇒ Δ 不可直接相减） |
 
 ### 6. 干净环境与跨臂污染
@@ -234,7 +234,7 @@ ADR-0003 决策 3 的干净环境清单（`HOME` / opencode session 目录 / git
 - [ ] **单边剔除是红**：构造「只从 W1 分母剔除」的实现 ⇒ 校验判红（防回退到第 2 轮被否的写法）。
 - [ ] 「同分但行为不同」可机判且**比较域受限**：① 构造同分但 artifacts 域内行为不同的样例 ⇒ 必须被拒收（**变红演练**）；② 构造「skill 臂多产流程工件（`.rddf/state/**` / `openspec/changes/**`）但 artifacts 域行为一致」的样例 ⇒ **必须不被拒收**（**正向对照**，防止规则把流程工件误判成行为差异）。
 - [ ] 报告 schema 含四类翻转数（`improved` / `regressed` / `same` / `same-score-different-behavior`）与拒收数。
-- [ ] 成本熔断：构造超预算运行 ⇒ 报告出现 `partial: true` 且**不含**任何 Δ 结论字段；manifest 含 `budget_usd` 与 `cost_usd_actual` 且与实际一致。
+- [ ] 成本熔断：构造超预算运行 ⇒ 报告出现 `partial: true` 且**不含**任何 Δ 结论字段；manifest 含 `budget_usd` 与 `cost_usd_actual`（coverage=1 时与实际一致；coverage<1 时为**已观测下界**），且 `partial` 可由 `planned_trials` / `trials_executed` / `wall_clock_s` / 上限字段核对（ADR-0005 §6.2(4)(5)）。
 - [ ] 预算不造成顺序偏差：各臂各自的上限与实际消耗分别进 manifest（或臂序随机化被记录）。
 - [ ] 补配：partial run 的已完成 trial 可按 `task_id` 与后续 run 配对，且报告标注补配来源。
 - [ ] 干净环境：run2 开始前断言 `.rddf/state/**` 不存在；**四类遮蔽对象按臂条件化断言**（禁用臂：不存在；启用臂：存在）—— 构造两种臂序各跑一次，断言方向随臂翻转（文件系统事实）。
