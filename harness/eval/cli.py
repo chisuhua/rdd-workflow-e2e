@@ -266,25 +266,32 @@ def _cmd_dual_path_run(args: argparse.Namespace) -> int:
         arms_index_path = (Path.home() / ".local" / "share" / "rddf-harness" / "arms"
                            / run_id / "arms.jsonl")
     db_path = Path(args.db) if args.db else opencode_solver.find_db_path()
+    db_root = Path(args.db_root) if args.db_root else None
 
-    result = dpr.run(
-        case=case,
-        arms=arms,
-        model=args.model,
-        prompt=prompt,
-        prompt_file=prompt_file,
-        run_id=run_id,
-        run_dir=run_dir,
-        arms_index_path=arms_index_path,
-        total_cap_usd=total_cap,
-        per_trial_cap_usd=per_trial,
-        db_path=db_path,
-        retry=retry,
-        timeout=int(args.timeout),
-        max_trials=args.max_trials,
-        wall_clock_cap_s=args.wall_clock_cap_s,
-        service_hooks=not args.no_service_hooks,
-    )
+    try:
+        result = dpr.run(
+            case=case,
+            arms=arms,
+            model=args.model,
+            prompt=prompt,
+            prompt_file=prompt_file,
+            run_id=run_id,
+            run_dir=run_dir,
+            arms_index_path=arms_index_path,
+            total_cap_usd=total_cap,
+            per_trial_cap_usd=per_trial,
+            db_path=db_path,
+            retry=retry,
+            timeout=int(args.timeout),
+            max_trials=args.max_trials,
+            wall_clock_cap_s=args.wall_clock_cap_s,
+            service_hooks=not args.no_service_hooks,
+            db_root=db_root,
+        )
+    except dpr.IsolationUnavailable as exc:
+        # ⚠ 隔离前置不成立 ⇒ **不启动真实 eval**（ADR-0006 §5 转容器 / blocked）。
+        print(f"✗ 隔离前置不成立，未启动真实 eval：{exc}", file=sys.stderr)
+        return 2
 
     cost_actual = result["spent_usd"] if result["cost_coverage"] > 0 else None
 
@@ -328,8 +335,7 @@ def _cmd_dual_path_run(args: argparse.Namespace) -> int:
     )
 
     for trial in result["trials"]:
-        print(f"{trial.arm}: {trial.status} session={trial.session_id} "
-              f"cost={trial.cost_usd} oracle={trial.oracle and trial.oracle.get('passed')}")
+        print(dpr.format_trial_summary(trial))
         for problem in trial.problems:
             print(f"  ✗ {problem}")
 
@@ -353,6 +359,12 @@ def _cmd_dual_path_run(args: argparse.Namespace) -> int:
     (run_dir / "fixture.json").write_text(
         json.dumps(fixture, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+
+    # ⚠ **归档动作**（ADR-0009 决策 2）：run 级事实的唯一长期落点 = `runs/<run_id>/`
+    #（trial 工作目录在状态根之外的 scratch ⇒ 会被清）。
+    archived = dpr.archive_run_outputs(run_dir, run_id)
+    if archived:
+        print(f"归档: runs/{run_id}/ → {', '.join(archived)}")
 
     if not fixture["trials"]:
         print("✗ 没有任何成功的 trial ⇒ 不产出报告（链路未贯通）", file=sys.stderr)
@@ -506,7 +518,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", required=True, help="run 输出目录")
     p.add_argument("--run-id", default="")
     p.add_argument("--arms-index", default="", help="臂索引路径（默认 ~/.local/share/rddf-harness/arms/<run_id>/arms.jsonl）")
-    p.add_argument("--db", default="", help="读成本的真实 DB（默认自动定位）")
+    p.add_argument("--db", default="", help="读成本的真实 DB（默认自动定位；credential 快照的只读源）")
+    p.add_argument("--db-root", default="",
+                   help="trial DB 根（默认 <状态根>/db/；ADR-0009 决策 2）")
     p.add_argument("--max-cost-usd-total", required=True)
     p.add_argument("--max-cost-usd-per-trial", required=True)
     p.add_argument("--retry", default="0")

@@ -230,7 +230,7 @@ class ReleasedGateTest(unittest.TestCase):
         self.assertTrue(d.unreadable)
 
     def test_real_manifest_lists_unreleased_runtime(self):
-        """⚠ 真清单有 6 条 runtime，基线只放行 arms ⇒ 其余 5 条必须在 unreleased（不得静默）。"""
+        """⚠ 真清单有 7 条 runtime，基线只放行 arms ⇒ 其余 6 条必须在 unreleased（不得静默）。"""
         d = isolation.derive(self._real_manifest(), self._ctx())
         self.assertEqual(
             sorted(d.unreleased),
@@ -240,6 +240,7 @@ class ReleasedGateTest(unittest.TestCase):
                 "~/.local/share/rddf-harness/runs/**",
                 "~/.local/share/rddf-harness/proposals/**",
                 "~/.local/share/rddf-harness/datasets/**",
+                "~/.local/share/rddf-harness/db/**",
             ]),
         )
 
@@ -250,8 +251,8 @@ class ReleasedGateTest(unittest.TestCase):
             attestation={"home_isolated": True, "uid_switchable": True, "arms_unreadable_by_solver": True},
         )
         self.assertEqual(d.unreleased, ())
-        self.assertEqual(len(d.unreadable), 7)       # 6 条 runtime + path-config（只不可读）
-        self.assertEqual(len(d.not_writable), 6)
+        self.assertEqual(len(d.unreadable), 8)       # 7 条 runtime + path-config（只不可读）
+        self.assertEqual(len(d.not_writable), 7)
 
     def test_partial_attestation_keeps_baseline(self):
         d = isolation.derive(
@@ -259,11 +260,11 @@ class ReleasedGateTest(unittest.TestCase):
             self._ctx(),
             attestation={"home_isolated": True, "uid_switchable": False, "arms_unreadable_by_solver": True},
         )
-        self.assertEqual(len(d.unreleased), 5)       # 仍只放行基线两条
+        self.assertEqual(len(d.unreleased), 6)       # 仍只放行基线两条
 
     def test_missing_attestation_keeps_baseline(self):
         d = isolation.derive(self._real_manifest(), self._ctx(), attestation=None)
-        self.assertEqual(len(d.unreleased), 5)
+        self.assertEqual(len(d.unreleased), 6)
 
     def test_no_runtime_glob_is_silent(self):
         """每个 `runtime:` glob 必须出现在「已放行」或 `unreleased` 之一 —— 不存在第三种去向。"""
@@ -276,7 +277,7 @@ class ReleasedGateTest(unittest.TestCase):
         released = runtime_globs - set(d.unreleased)
         self.assertEqual(len(released), 1)
         self.assertIn(isolation.GATE_UNREADABLE_AND_NOT_WRITABLE, released)
-        self.assertEqual(len(d.unreleased), 5)
+        self.assertEqual(len(d.unreleased), 6)
 
 
 if __name__ == "__main__":

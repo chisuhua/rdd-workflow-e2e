@@ -7,8 +7,10 @@
    来源优先级：NDJSON 首个含 `sessionID` 的事件 → DB 的 `session_v2`。
 3. **成本只在 DB**：NDJSON 的 `step_finish.part.cost` 实测**恒 0**（三次），而 DB 的
    `session_v2.cost` 有值、但**异步更新**（先 0、后填充）⇒ 必须**轮询**读。
-4. **DB 无法隔离**：`OPENCODE_DB` 在 opencode 实现里只支持 `:memory:`，`XDG_DATA_HOME` 也不生效
-   ⇒ 只能**追加到真实 DB**（「不污染」= 不修改既有行）。
+4. **DB 可隔离**：`OPENCODE_DB=<绝对路径>` 生效 ⇒ service 在该路径建出**自己的** DB，
+   session 落该 DB ⇒ 真隔离（ADR-0009 决策 2）。⚠ 该 DB 的 `session_v2.cost` 恒 `0.0`，
+   **注入 `credential` 行后成本才可读**（决策 3；实测 7.9302e-05，见
+   `.rddf/reviews/p0-gate-db-injection-probe.md`）⇒ 「可读成本」与「真隔离」是两件事。
 5. **env 白名单**：继承 `OPENCODE_SERVER_URL` 会让子进程连到**本会话的服务**（实测踩到）⇒
    一律用 `arm_runtime.solver_env` + `assert_no_session_poison`。
 """
@@ -42,7 +44,8 @@ def build_env(*, arm: str, arm_home: Path, base_env: dict | None = None,
               db_path: Path | None = None) -> dict:
     """solver 的环境（白名单 + 凭据显式注入 + 无会话毒化变量）。
 
-    ⚠ `db_path` ⇒ 显式写 `OPENCODE_DB`：成本只能从**真实 DB** 读（实测 arm 本地 DB 恒 0）。
+    ⚠ `db_path` ⇒ 显式写 `OPENCODE_DB`：成本从**该 DB** 读（trial DB 恒 0 ⇒ 需注入
+    `credential` 行；真实 DB 有值但无隔离 —— ADR-0009 决策 2/3）。
     """
     env = arm_runtime.solver_env(arm=arm, home=arm_home, base_env=base_env,
                                  db_path=db_path)

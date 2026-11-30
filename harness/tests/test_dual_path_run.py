@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from harness.eval import cases, dual_path_run as dpr, report  # noqa: E402
+from harness.eval import cases, dual_path_run as dpr, report, trial_db  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CASE = cases.load(REPO_ROOT / "harness" / "criteria" / "cases" / "cap-001.json")
@@ -32,6 +33,284 @@ def _fake_runner(*, workspace, session, **kwargs):
     )
     return {"returncode": 0, "timeout": False, "events": [],
             "session_id": session, "cost": 0.0001}
+
+
+class PerTrialDbLifecycleTest(unittest.TestCase):
+    """per-trial 的 service/DB 生命周期（ADR-0009 决策 3）：起→停→注入→起→跑→停→删。"""
+
+    class _FakeLifecycle:
+        def __init__(self, tmp: Path, *, inject_rows: int = 1, session: str | None = None):
+            self.calls: list[str] = []
+            self.tmp = tmp
+            self.inject_rows = inject_rows
+            # 默认：runner 会用的 session 标签（run() 传给 solver 的那个）
+            self.session = session or dpr.session_label("phase-a-lifecycle", "W1")
+            self.db_path: Path | None = None
+            self.db_paths: list[Path] = []
+
+        def start(self, *, home, db_path, port, base_env=None):
+            self.calls.append("start")
+            self.db_path = Path(db_path)
+            self.db_paths.append(self.db_path)
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(str(self.db_path))
+            try:
+                conn.execute("create table if not exists session_v2 (id TEXT, cost REAL)")
+                conn.execute("create table if not exists credential "
+                             "(id TEXT, integration_id TEXT, label TEXT, value TEXT, active INTEGER)")
+                conn.execute("insert into session_v2 values (?, ?)",
+                             (self.session, 0.0001))
+                conn.commit()
+            finally:
+                conn.close()
+
+        def stop(self, *, home, db_path, port, base_env=None):
+            self.calls.append("stop")
+
+        def inject(self, *, db_path, snapshot):
+            self.calls.append("inject")
+            if self.inject_rows <= 0:
+                raise trial_db.InjectionError("注入失败（测试构造）")
+            conn = sqlite3.connect(str(db_path))
+            try:
+                with conn:
+                    conn.executemany(
+                        "insert into credential values (?,?,?,?,?)",
+                        [(f"cred_{i}", "opencode-go", "Default", f"value-{i}", 1)
+                         for i in range(self.inject_rows)])
+                return self.inject_rows
+            finally:
+                conn.close()
+
+        def cleanup(self, *, db_path):
+            self.calls.append("cleanup")
+            return trial_db.cleanup_trial_db(Path(db_path))
+
+    def _run(self, tmp: Path, *, lifecycle, isolation_ready=True, arms=("W1",),
+             snapshot="default", uid_probe=None, attestation=True):
+        snap = None
+        if snapshot == "default":
+            snap = trial_db.CredentialSnapshot(
+                columns=("id", "integration_id", "label", "value", "active"),
+                rows=(("cred_1", "opencode-go", "Default", "secret-value-1", 1),))
+        elif snapshot is not None:
+            snap = snapshot
+        state_dir = Path(tmp) / "state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        if attestation:
+            (state_dir / "isolation-feasibility.json").write_text(
+                json.dumps({"home_isolated": True, "uid_switchable": True,
+                            "arms_unreadable_by_solver": True, "solver_uid": 65534}),
+                encoding="utf-8")
+        probe_fn = uid_probe or (lambda path, solver_uid: {
+            "euid": 65534, "ok": False, "error": "PermissionError"})
+        return dpr.run(
+            case=CASE,
+            arms=list(arms),
+            model="opencode-go/deepseek-v4.1-flash",
+            prompt=PROMPT_FILE.read_text(encoding="utf-8"),
+            prompt_file=PROMPT_FILE,
+            run_id="phase-a-lifecycle",
+            run_dir=tmp / "run",
+            arms_index_path=tmp / "arms" / "arms.jsonl",
+            total_cap_usd=0.30,
+            per_trial_cap_usd=0.10,
+            db_path=tmp / "fake.db",
+            service_hooks=True,
+            lifecycle=lifecycle,
+            isolation_ready=isolation_ready,
+            credential_snapshot=snap,
+            db_root=tmp / "db",
+            attestation_dir=state_dir,
+            uid_probe=probe_fn,
+            runner=_fake_runner,
+            preflight_fn=lambda *a, **k: (True, []),
+        )
+
+    def test_lifecycle_order_is_start_stop_inject_start_run_stop_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            result = self._run(Path(tmp), lifecycle=lifecycle)
+            self.assertEqual(lifecycle.calls,
+                             ["start", "stop", "inject", "start", "stop", "cleanup"])
+            trial = result["trials"][0]
+            self.assertEqual(trial.credential_rows_copied, 1)
+            self.assertTrue(trial.db_cleanup_ok)
+
+    def test_isolation_not_ready_refuses_to_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            with self.assertRaises(trial_db.IsolationUnavailable):
+                self._run(Path(tmp), lifecycle=lifecycle, isolation_ready=False)
+            self.assertEqual(lifecycle.calls, [])
+
+    def test_injection_failure_fails_closed_without_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp), inject_rows=0)
+            result = self._run(Path(tmp), lifecycle=lifecycle)
+            trial = result["trials"][0]
+            self.assertEqual(trial.credential_rows_copied, 0)
+            self.assertFalse(trial.db_isolated)
+            self.assertTrue(any("注入失败" in p for p in trial.problems), trial.problems)
+
+    def test_trial_db_path_is_under_run_specific_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            self._run(Path(tmp), lifecycle=lifecycle)
+            self.assertIsNotNone(lifecycle.db_path)
+            self.assertIn("phase-a-lifecycle", str(lifecycle.db_path))
+            self.assertTrue(str(lifecycle.db_path).endswith("trial-1.db"))
+
+    def test_missing_snapshot_fails_closed_without_injecting(self):
+        """快照不可得（真实 DB 读不到）⇒ 不注入、不伪造成本（coverage<1）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            result = self._run(Path(tmp), lifecycle=lifecycle, snapshot=None)
+            self.assertNotIn("inject", lifecycle.calls)
+            trial = result["trials"][0]
+            self.assertEqual(trial.credential_rows_copied, 0)
+            self.assertFalse(trial.db_isolated)
+            self.assertTrue(any("快照不可得" in p for p in trial.problems), trial.problems)
+
+    def test_join_miss_keeps_trial_unisolated(self):
+        """session 没落进 trial DB ⇒ `db_isolated=false` + 记录问题（不得判绿）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            lifecycle.session = "ses_other"       # DB 里没有这个 session
+            result = self._run(Path(tmp), lifecycle=lifecycle)
+            trial = result["trials"][0]
+            self.assertFalse(trial.db_isolated)
+            self.assertTrue(any("join 断言失败" in p for p in trial.problems),
+                            trial.problems)
+
+    def test_readable_db_under_solver_uid_is_isolation_violation(self):
+        """探针报「solver uid 可读」⇒ 该 trial 判 isolation_violation（不得继续跑）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            result = self._run(Path(tmp), lifecycle=lifecycle,
+                               uid_probe=lambda path, solver_uid: {
+                                   "euid": 65534, "ok": True})
+            trial = result["trials"][0]
+            self.assertEqual(trial.status, "isolation_violation")
+            self.assertTrue(any("独立 uid 探针" in p for p in trial.problems),
+                            trial.problems)
+            self.assertNotIn("inject", lifecycle.calls)
+
+    def test_probe_running_as_runner_euid_is_rejected(self):
+        """探针自报 euid == runner ⇒ 假隔离（自欺）⇒ 必须拒绝。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            result = self._run(Path(tmp), lifecycle=lifecycle,
+                               uid_probe=lambda path, solver_uid: {
+                                   "euid": os.geteuid(), "ok": False})
+            trial = result["trials"][0]
+            self.assertEqual(trial.status, "isolation_violation")
+
+    def test_missing_attestation_refuses_to_start(self):
+        """attestation 缺失 ⇒ gate 不开 ⇒ **不启动真实 eval**（fail-closed）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            with self.assertRaises(trial_db.IsolationUnavailable):
+                self._run(Path(tmp), lifecycle=lifecycle, attestation=False)
+            self.assertEqual(lifecycle.calls, [])
+
+    def test_db_paths_are_not_shared_between_trials(self):
+        """AC-20：trial 间 DB 路径**不共享**（每个 trial 自己的文件）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            self._run(Path(tmp), lifecycle=lifecycle, arms=("W1", "W2"))
+            unique = list(dict.fromkeys(lifecycle.db_paths))
+            self.assertEqual(len(unique), 2)
+            self.assertNotEqual(unique[0], unique[1])
+            self.assertTrue(str(unique[0]).endswith("trial-1.db"))
+            self.assertTrue(str(unique[1]).endswith("trial-2.db"))
+
+    def test_trial_db_is_removed_after_cleanup(self):
+        """AC-15：stop 之后删 DB ⇒ 文件不在了（也不会被 daemon 重建）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            lifecycle = self._FakeLifecycle(Path(tmp))
+            self._run(Path(tmp), lifecycle=lifecycle)
+            self.assertIsNotNone(lifecycle.db_path)
+            self.assertFalse(lifecycle.db_path.exists())
+
+
+class DiscriminativeContrastTest(unittest.TestCase):
+    """AC-17 判别性对照：**有 / 无** credential 必须让成本可读性**可区分**。
+
+    ⚠ 反例：`cost=0.0` **且** tokens 全 0 ⇒ 哨兵认成「真实 0」⇒ 空转 ⇒ 不算证据。
+    """
+
+    def _run_with(self, tmp: Path, *, cost, tokens):
+        def runner(*, workspace, session, **kwargs):
+            target = Path(workspace) / "src" / "guard.txt"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("OK\n", encoding="utf-8")
+            return {"returncode": 0, "timeout": False, "events": [],
+                    "session_id": session, "cost": cost, "tokens": tokens}
+
+        return dpr.run(
+            case=CASE,
+            arms=["W1"],
+            model="opencode-go/deepseek-v4.1-flash",
+            prompt=PROMPT_FILE.read_text(encoding="utf-8"),
+            prompt_file=PROMPT_FILE,
+            run_id="phase-a-contrast",
+            run_dir=tmp / "run",
+            arms_index_path=tmp / "arms" / "arms.jsonl",
+            total_cap_usd=0.30,
+            per_trial_cap_usd=0.10,
+            db_path=tmp / "fake.db",
+            service_hooks=False,
+            runner=runner,
+            preflight_fn=lambda *a, **k: (True, []),
+        )
+
+    def test_zero_cost_with_tokens_is_not_observed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run_with(
+                Path(tmp), cost=0.0,
+                tokens={"input": 100, "output": 5, "reasoning": 0,
+                        "cache_read": 0, "cache_write": 0})
+            self.assertLess(result["cost_coverage"], 1.0)
+            self.assertEqual(result["cost_source"], "none")
+
+    def test_positive_cost_is_observed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run_with(
+                Path(tmp), cost=1.2e-4,
+                tokens={"input": 100, "output": 5, "reasoning": 0,
+                        "cache_read": 0, "cache_write": 0})
+            self.assertEqual(result["cost_coverage"], 1.0)
+            self.assertEqual(result["cost_source"], "session_db")
+
+
+class TrialSummaryTest(unittest.TestCase):
+    """AC-19：3 个新字段必须**有消费者**（CLI trial 摘要）。"""
+
+    def test_summary_contains_db_fields(self):
+        trial = dpr.TrialRecord(arm="W1", agent="build", db_isolated=True,
+                                credential_rows_copied=10, db_cleanup_ok=True)
+        text = dpr.format_trial_summary(trial)
+        self.assertIn("db_isolated=True", text)
+        self.assertIn("credential_rows_copied=10", text)
+        self.assertIn("db_cleanup_ok=True", text)
+
+
+class ArchiveOutputsTest(unittest.TestCase):
+    """ADR-0009 决策 2：`runs/<run_id>/` 是 run 级事实的**唯一**长期落点。"""
+
+    def test_archives_manifests_into_runs_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "scratch" / "run"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run-manifest.json").write_text("{}", encoding="utf-8")
+            (run_dir / "eval-manifest.json").write_text("{}", encoding="utf-8")
+            archived = dpr.archive_run_outputs(run_dir, "run-x",
+                                               state_root=Path(tmp) / "state")
+            self.assertEqual(sorted(archived),
+                             ["eval-manifest.json", "run-manifest.json"])
+            self.assertTrue(
+                (Path(tmp) / "state" / "runs" / "run-x" / "run-manifest.json").is_file())
 
 
 class TrialPlanTest(unittest.TestCase):

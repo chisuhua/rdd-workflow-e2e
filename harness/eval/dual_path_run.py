@@ -10,10 +10,10 @@
 1. **臂隔离靠独立 HOME，不需要 `--standalone`**：`opencode run` 会为该 HOME 自动拉起
    service（端口读该 HOME 的 service 配置）⇒ arm HOME 里新增的 `w0` agent 可用（实测 rc=0），
    而 `--standalone` 反而**不写成本**（同 token 量：service 路径 5.2e-5 / standalone 0.0）。
-2. **成本只能从真实 DB 读**：session 落 arm HOME 自己的 DB ⇒ `session_v2.cost` 恒 0.0；
-   落真实 DB ⇒ 8.71e-5（同 prompt / 同 10557 input tokens）⇒ solver env 显式
-   `OPENCODE_DB=<真实 DB>`。这就是已登记的降级②：「DB 无法隔离 ⇒ 只能追加到真实 DB；
-   『不污染』= 不修改既有行」。
+2. **每 trial 一个 DB**：trial DB 落在状态根 `db/<run_id>/trial-<n>.db`（ADR-0009 决策 2）⇒
+   真实 DB **只读**（只作 `credential` 快照的源）；trial DB 的 `session_v2.cost` 恒 `0.0`，
+   **注入 `credential` 行后成本才可读**（决策 3）。⚠ 权限位不是隔离证据：同 uid 下 `0600`
+   挡不住 solver ⇒ 必须**独立 uid + 探针**（决策 1）。
 3. **宿主写门会在 trial 工作区留 `.rddf/state/role-claims.json`**（只有 `agent=build` 的臂有；
    W0 的 `w0` agent 不触发门控）⇒ 它是**宿主记账**不是 solver 产出 ⇒ 投影前删掉，且**删了什么
    写进 run record**（不静默、不连带删 solver 自己写的东西）。
@@ -36,11 +36,17 @@ from harness.eval import (
     budget,
     cases,
     cost as cost_sentinel,
+    feasibility,
     masking,
     preflight,
+    probe,
     projection,
     report,
+    trial_db,
 )
+
+#: 隔离前置不成立 ⇒ **不启动真实 eval**（ADR-0006 §5 转容器 / blocked；ADR-0009 决策 1）。
+IsolationUnavailable = trial_db.IsolationUnavailable
 
 #: 真跑里**拿不到事实**的两项行为断言（进 limitations，不装成 pass）。
 UNCOVERED_BEHAVIOR_ASSERTIONS = projection.UNCOVERED_BEHAVIOR_ASSERTIONS
@@ -69,6 +75,13 @@ class TrialRecord:
     fixture_trial: dict | None = None
     removed_harness_artifacts: list[str] = field(default_factory=list)
     post_check: dict = field(default_factory=dict)
+    #: 本 trial 是否**真的用了隔离 DB**（凭据注入成功 **且** session 落进 trial DB）。
+    #: ⚠ 权限位不是隔离证据（ADR-0009 决策 1）——同 uid 下 `0600` 挡不住 solver。
+    db_isolated: bool = False
+    #: 注入的 `credential` 行数（**只记计数**，绝不记内容）。
+    credential_rows_copied: int = 0
+    #: 清理是否完成（DB / WAL / SHM / journal 全删）。
+    db_cleanup_ok: bool = True
 
     def as_dict(self) -> dict:
         return {
@@ -85,12 +98,48 @@ class TrialRecord:
             "oracle": self.oracle,
             "removed_harness_artifacts": list(self.removed_harness_artifacts),
             "post_check": dict(self.post_check),
+            "db_isolated": self.db_isolated,
+            "credential_rows_copied": self.credential_rows_copied,
+            "db_cleanup_ok": self.db_cleanup_ok,
         }
+
+
+def archive_run_outputs(run_dir: Path, run_id: str, *, state_root: Path | None = None,
+                        names=("run-manifest.json", "eval-manifest.json", "fixture.json")) -> list[str]:
+    """把 run 产物归档到 `<state_root>/runs/<run_id>/`（ADR-0009 决策 2：`runs/` 只放归档）。
+
+    ⚠ trial 工作目录（HOME / workspace）在**状态根之外**的 scratch ⇒ 归档是 run 级事实
+    **唯一**的长期落点（scratch 会被清）。
+    """
+    target = (Path(state_root) if state_root else trial_db.DEFAULT_STATE_ROOT) / "runs" / run_id
+    target.mkdir(parents=True, exist_ok=True)
+    archived: list[str] = []
+    for name in names:
+        src = Path(run_dir) / name
+        if not src.is_file():
+            continue
+        shutil.copy2(src, target / name)
+        archived.append(name)
+    return archived
 
 
 def agent_for(arm: str) -> str:
     """臂 → agent 名（W0 用 `w0`，W1/W2 用 `build`）。"""
     return "w0" if arm == "W0" else "build"
+
+
+def format_trial_summary(trial: "TrialRecord") -> str:
+    """trial 摘要一行（**运维 / 审计消费者**，AC-19）。
+
+    ⚠ 只含**布尔与计数**（`db_isolated` / `credential_rows_copied` / `db_cleanup_ok`）——
+    **绝不**输出凭据内容。
+    """
+    return (f"{trial.arm}: {trial.status} session={trial.session_id} "
+            f"cost={trial.cost_usd} "
+            f"oracle={trial.oracle and trial.oracle.get('passed')} "
+            f"db_isolated={trial.db_isolated} "
+            f"credential_rows_copied={trial.credential_rows_copied} "
+            f"db_cleanup_ok={trial.db_cleanup_ok}")
 
 
 def trial_plan(arms: list[str] | tuple[str, ...], *, retry: int = 0) -> list[str]:
@@ -244,6 +293,14 @@ def run(
     preflight_fn=None,
     port_base: int | None = None,
     service_hooks: bool = True,
+    db_root: Path | None = None,
+    credential_snapshot=None,
+    isolation_ready: bool = True,
+    lifecycle=None,
+    attestation_dir: str | Path = ".rddf/state",
+    uid_probe=None,
+    solver_uid: int | None = None,
+    state_root: Path | None = None,
 ) -> dict:
     """跑一个阶段 A run。返回 run 级事实（试次 / 墙钟 / 成本覆盖率）与 trials。
 
@@ -256,6 +313,12 @@ def run(
     if wall_clock_cap_s is not None and wall_clock_cap_s < 0:
         raise ValueError(f"wall_clock_cap_s 必须是 null 或 >=0，实际 {wall_clock_cap_s!r}")
 
+    if not isolation_ready:
+        # ⚠ ADR-0009 决策 1 + ADR-0006 §5：无独立 uid ⇒ **不启动真实 eval**，
+        # 不得降级跑出「coverage<1 的有效 run」（状态根对 solver 不可达才成立）。
+        raise IsolationUnavailable(
+            "独立 uid 隔离不成立 ⇒ 按 ADR-0006 §5 转容器 / blocked，不启动真实 eval")
+
     plan = trial_plan(arms, retry=retry)
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -265,9 +328,55 @@ def run(
     workspace_factory = workspace_factory or cases.scratch_workspace
     preflight_fn = preflight_fn or preflight.run
     port_base = arm_runtime.SERVICE_PORT_BASE if port_base is None else port_base
+    lifecycle = lifecycle or trial_db.DefaultTrialDbLifecycle()
+    uid_probe = uid_probe or probe.collect_as_uid
+
+    lock_path: Path | None = None
+    if service_hooks:
+        # ⚠ preflight：trial 工作目录**不得**落在状态根的受保护目录内（否则 solver
+        #   读不到自己的 HOME ⇒ run 起不来；ADR-0009 决策 2）。
+        trial_db.assert_outside_protected_roots(paths=[run_dir], state_root=state_root)
+        # ⚠ core dump 禁用（service 与 solver 都继承本进程的限制；AC-15）。
+        trial_db.limit_core_dumps()
+
+    # ⚠ **attestation 每 run 复验**（`read_attestation` 无 TTL ⇒ 陈旧 attestation 不得放行）。
+    if service_hooks:
+        attestation = feasibility.read_attestation(Path(attestation_dir))
+        if not feasibility.gate_open(attestation):
+            raise IsolationUnavailable(
+                "attestation 不全 true（home_isolated / uid_switchable / "
+                "arms_unreadable_by_solver）⇒ 按 ADR-0006 §5 转容器 / blocked")
+        uid = solver_uid if solver_uid is not None else int(
+            (attestation or {}).get("solver_uid") or feasibility.DEFAULT_SOLVER_UID)
+    else:
+        uid = solver_uid if solver_uid is not None else feasibility.DEFAULT_SOLVER_UID
+
+    # credential 快照：**run 级一次**（只读源；不每 trial 读活库）。
+    snapshot = credential_snapshot
+    snapshot_error = ""
+    if snapshot is None and service_hooks:
+        try:
+            snapshot = trial_db.read_credential_snapshot(Path(db_path))
+        except trial_db.InjectionError as exc:
+            snapshot = None
+            snapshot_error = str(exc)
 
     index = arms_index.Index(Path(arms_index_path))
     _chmod_private(Path(arms_index_path).parent)
+
+    if service_hooks:
+        # ⚠ **启动期残留扫描**（AC-14/16）：必须**先于本次凭据产生**（否则自命中）。
+        scan_root = (Path(db_root) if db_root else trial_db.default_db_root(state_root))
+        scan = trial_db.scan_residue(
+            root=scan_root,
+            snapshot=snapshot or trial_db.CredentialSnapshot(columns=(), rows=()),
+            run_id=run_id)
+        if scan["byte_hits"]:
+            raise IsolationUnavailable(
+                f"残留扫描命中凭据字节（计数 {scan['byte_hits']}）⇒ 先清理残留再跑")
+        for stale in scan["stale_dirs"]:
+            trial_db.purge_stale_run_dir(scan_root / stale)
+        lock_path = trial_db.write_lock(scan_root / run_id, run_id=run_id, pid=os.getpid())
 
     started_at = time.monotonic()
     spent = 0.0
@@ -303,17 +412,49 @@ def run(
         trial_root.mkdir(parents=True, exist_ok=True)
         home = arm_runtime.build_arm_home(trial_root, arm=arm)
         record.home = str(home)
+        port = port_base + position
+        # ⚠ trial DB 根 = 状态根新顶层 `db/<run_id>/`（ADR-0009 决策 2）⇒ 与 solver
+        # 可读的 HOME / 工作区**不同根**（否则 solver 连自己的 HOME 都打不开）。
+        trial_db_file = trial_db.trial_db_path(run_id=run_id, trial_index=position + 1,
+                                               root=db_root)
         if service_hooks:
-            arm_runtime.configure_service_port(home, port_base + position,
-                                               base_env=base_env, db_path=db_path)
-            arm_runtime.start_service(home, base_env=base_env, db_path=db_path)
+            # 起 service（初始化 trial DB schema）→ 停 → 注入 credential → 再起
+            # （ADR-0009 决策 3；stop 必须真停 ⇒ 注入窗口内无人持句柄）。
+            lifecycle.start(home=home, db_path=trial_db_file, port=port, base_env=base_env)
+            # ⚠ 权限位：DB 目录 0700 / 文件 0600（属主 = runner）⇒ solver uid 连**父目录**
+            #   都穿不过去。⚠ 权限位是**必要非充分**条件（真正证据是下面的独立 uid 探针）。
+            trial_db.chmod_private_if_exists(trial_db_file.parent)
+            trial_db.chmod_private_if_exists(trial_db_file)
+            # ⚠ **独立 uid 探针**（AC-11）：solver uid 必须**打不开** trial DB。
+            #    探针自报 euid；euid == runner ⇒ 就是在 runner 身份下自欺（假隔离）。
+            probe_result = uid_probe(str(trial_db_file), solver_uid=uid)
+            if (probe_result.get("euid") in (None, os.geteuid())
+                    or probe_result.get("ok") is True):
+                record.problems.append(
+                    f"独立 uid 探针：solver uid 仍可读 trial DB（{probe_result}）⇒ 隔离不成立")
+                record.status = "isolation_violation"
+                lifecycle.stop(home=home, db_path=trial_db_file, port=port,
+                               base_env=base_env)
+                lifecycle.cleanup(db_path=trial_db_file)
+                continue
+            lifecycle.stop(home=home, db_path=trial_db_file, port=port, base_env=base_env)
+            if snapshot is not None:
+                try:
+                    record.credential_rows_copied = lifecycle.inject(
+                        db_path=trial_db_file, snapshot=snapshot)
+                except trial_db.InjectionError as exc:
+                    record.problems.append(f"credential 注入失败（fail-closed）: {exc}")
+            elif snapshot_error:
+                record.problems.append(
+                    f"credential 快照不可得（fail-closed）: {snapshot_error}")
+            lifecycle.start(home=home, db_path=trial_db_file, port=port, base_env=base_env)
 
         with workspace_factory(case.get("fixture") or {}) as (workspace, baseline_head):
             record.workspace = str(workspace)
             record.baseline_head = baseline_head
 
             env = arm_runtime.solver_env(arm=arm, home=home, base_env=base_env,
-                                         db_path=db_path)
+                                         db_path=trial_db_file if service_hooks else db_path)
             arm_runtime.assert_no_session_poison(env)
             facts = facts_environment(arm, home, env)
 
@@ -323,7 +464,9 @@ def run(
             if not ok:
                 record.status = "isolation_violation"
                 if service_hooks:
-                    arm_runtime.stop_service(home, base_env=base_env, db_path=db_path)
+                    lifecycle.stop(home=home, db_path=trial_db_file, port=port,
+                                   base_env=base_env)
+                    lifecycle.cleanup(db_path=trial_db_file)
                 continue
 
             label = session_label(run_id, arm)
@@ -334,7 +477,7 @@ def run(
                 model=model,
                 session=label,
                 prompt=prompt,
-                db_path=db_path,
+                db_path=trial_db_file if service_hooks else db_path,
                 timeout=timeout,
                 base_env=base_env,
                 agent=agent_for(arm),
@@ -383,7 +526,20 @@ def run(
             _chmod_private(Path(arms_index_path))
 
             if service_hooks:
-                arm_runtime.stop_service(home, base_env=base_env, db_path=db_path)
+                # ⚠ **join 断言**：session 必须落在 trial DB 里 —— 这是「本 trial 真的
+                # 用了隔离 DB」的唯一证据（路径对了不算数）。
+                joined = trial_db.session_in_db(trial_db_file, record.session_id or "")
+                if joined is not True:
+                    record.problems.append(
+                        "join 断言失败：session 未落 trial DB ⇒ 隔离 DB 未被真正使用")
+                else:
+                    record.db_isolated = record.credential_rows_copied > 0
+                # ⚠ 清理顺序固定：**stop service（真停）→ 删 DB/WAL/SHM/journal**。
+                #    清理失败 ⇒ `CleanupError` 向上抛 ⇒ 整个 run 硬中止（AC-13）。
+                lifecycle.stop(home=home, db_path=trial_db_file, port=port,
+                               base_env=base_env)
+                lifecycle.cleanup(db_path=trial_db_file)
+                record.db_cleanup_ok = True
 
             record.post_check = budget.after_trial(spent=spent + (record.cost_usd or 0.0),
                                                    per_cap=per_trial_cap_usd,
@@ -396,6 +552,9 @@ def run(
 
     wall_clock_s = time.monotonic() - started_at
     trials_executed = count_executed(trials)
+    if lock_path is not None:
+        # ⚠ 锁随 run 结束删除（异常退出时**故意保留**：pid 已死 ⇒ 下次扫描判陈旧并清理）。
+        trial_db.release_lock(lock_path)
     truncated = (trials_executed < len(plan)) or (
         wall_clock_cap_s is not None and wall_clock_s >= wall_clock_cap_s
     )

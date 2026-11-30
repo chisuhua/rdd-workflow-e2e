@@ -18,9 +18,9 @@
 3. **env 是白名单**（不继承 `os.environ`）：`OPENCODE_SERVER_URL` 若被继承 ⇒ 子进程会连到**本会话的服务**，
    DB 与 session 全落真实位置（实测踩到）；`RDD_WORKFLOW_REPO` / `PYTHONPATH` 若被继承 ⇒ 禁用臂仍能触达叠加层。
 
-**`OPENCODE_DB` 不在毒化清单里**（2026-11-28 实测修正）：它指向 **真实 DB** 是**唯一**能读到成本的配置 ——
-同一 prompt / 同一 token 量（10557 in）实测：session 落 arm HOME 自己的 DB ⇒ `session_v2.cost` **恒 0.0**；
-落真实 DB ⇒ **8.71e-5**。⇒ 与已登记的降级②一致：「DB 无法隔离 ⇒ 只能追加到真实 DB；『不污染』= 不修改既有行」。
+**`OPENCODE_DB` 指向哪个 DB，那个 DB 就是 session 落点**（2026-11-28 实测 + ADR-0009）：
+真实 DB ⇒ 成本可读但**无隔离**；trial DB（状态根 `db/<run_id>/`）⇒ **真隔离**，成本需注入
+`credential` 行才可读（实测 0.0 → 7.9302e-05）。
 ⚠ 真正会毒化的是 `OPENCODE_SERVER_URL` / `OPENCODE_SESSION_ID` / `OPENCODE_TERMINAL`（会连到本会话的服务）。
 """
 
@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 #: 真实 skills 根。
@@ -74,7 +75,7 @@ SOLVER_ENV_WHITELIST = ("PATH", "LANG", "LC_ALL", "TZ", "TERM")
 DISABLED_ARM_BLANK = ("RDD_WORKFLOW_REPO", "PYTHONPATH")
 
 #: 会连到「本会话服务」的变量 —— 继承它们会让子进程用**本会话的**配置与服务（实测踩到）。
-#: ⚠ `OPENCODE_DB` **不在**此列：指向真实 DB 是读成本的唯一途径（见模块 docstring 的实测）。
+#: ⚠ `OPENCODE_DB` **不在**此列：它指向哪个 DB，session 就落哪个 DB（ADR-0009 决策 2）。
 SESSION_POISON = ("OPENCODE", "OPENCODE_SERVER_URL", "OPENCODE_SESSION_ID",
                   "OPENCODE_TERMINAL")
 
@@ -210,8 +211,8 @@ def solver_env(*, arm: str, home: Path, base_env: dict | None = None,
     ⚠ `base_env` 只用于**取凭据**（`MINIMAX_API_KEY` / `OPENCODE_GO_KEY` 等），
     且必须是显式列出的键 —— 绝不整份继承。
 
-    ⚠ `db_path` 给了就**显式**写入 `OPENCODE_DB`：成本只能从**真实 DB** 读
-    （arm HOME 自己的 DB 里 cost 恒 0，实测 0.0 vs 8.71e-5）。
+    ⚠ `db_path` 给了就**显式**写入 `OPENCODE_DB`：session 落该 DB（trial DB ⇒ 真隔离；
+    成本需注入 `credential` 行才可读 —— ADR-0009 决策 2/3）。
     """
     src = dict(base_env if base_env is not None else os.environ)
     env: dict[str, str] = {}
@@ -287,15 +288,44 @@ def start_service(home: Path, *, base_env: dict | None = None,
 
 
 def stop_service(home: Path, *, base_env: dict | None = None,
-                 db_path: Path | None = None, runner=None) -> None:
-    """停掉该臂 HOME 的 service（避免 trial 间共用常驻进程 / 泄漏）。失败不抛（清理面）。"""
+                 db_path: Path | None = None, runner=None,
+                 port: int | None = None, port_open_check=None,
+                 release_timeout_s: float = 30.0) -> None:
+    """停掉该臂 HOME 的 service。⚠ **失败即致命**（ADR-0009 决策 1/5）。
+
+    ⚠ 旧实现吞掉一切异常（`except (OSError, SubprocessError): pass`）⇒ 调用方无法知道
+    daemon 是否真的停了 ⇒ 删 DB 会被它重建（WAL 复活）⇒ 凭据仍可读。
+    ⚠ 给了 `port` ⇒ 额外校验端口**确实不再监听**（stop 返回 0 不等于进程已退）。
+    """
     runner = runner or subprocess.run
     env = service_env(home=home, base_env=base_env, db_path=db_path)
     try:
-        runner(["opencode", "service", "stop"], env=env, capture_output=True,
-               text=True, timeout=120)
-    except (OSError, subprocess.SubprocessError):
-        pass
+        proc = runner(["opencode", "service", "stop"], env=env, capture_output=True,
+                      text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"停止臂 service 失败（{home}）: {exc}") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"停止臂 service 失败（{home}）: rc={proc.returncode} "
+            f"{(proc.stderr or '').strip()}")
+    if port is None:
+        return
+    check = port_open_check or _port_open
+    deadline = time.monotonic() + release_timeout_s
+    while time.monotonic() < deadline:
+        if not check(port):
+            return
+        time.sleep(0.2)
+    raise RuntimeError(f"臂 service 端口 :{port} 仍在监听 ⇒ 未真正停止（{home}）")
+
+
+def _port_open(port: int) -> bool:
+    """端口是否仍在监听（stop 后校验用）。"""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(1.0)
+        return s.connect_ex(("127.0.0.1", int(port))) == 0
 
 
 def assert_no_session_poison(env: dict) -> None:

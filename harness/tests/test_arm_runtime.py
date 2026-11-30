@@ -11,6 +11,55 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness.eval import arm_runtime as ar  # noqa: E402
 
 
+class StopServiceStrictTest(unittest.TestCase):
+    """⚠ `stop_service` 必须**致命**（ADR-0009 决策 1/5）：旧实现吞掉一切异常
+    ⇒ 调用方无法知道 daemon 是否真停 ⇒ 删 DB 会被重建（WAL 复活）⇒ 凭据仍可读。"""
+
+    def test_stop_service_raises_on_nonzero_rc(self):
+        def runner(argv, **kwargs):
+            class P:
+                returncode = 1
+                stdout = ""
+                stderr = "boom"
+            return P()
+
+        with self.assertRaises(RuntimeError):
+            ar.stop_service(Path("/tmp/does-not-matter"), runner=runner)
+
+    def test_stop_service_raises_when_port_still_listening(self):
+        def runner(argv, **kwargs):
+            class P:
+                returncode = 0
+                stdout = ""
+                stderr = ""
+            return P()
+
+        def always_open(port):
+            return True
+
+        with self.assertRaises(RuntimeError):
+            ar.stop_service(Path("/tmp/x"), runner=runner, port=51999,
+                            port_open_check=always_open, release_timeout_s=0.1)
+
+    def test_stop_service_returns_when_port_is_released(self):
+        def runner(argv, **kwargs):
+            class P:
+                returncode = 0
+                stdout = ""
+                stderr = ""
+            return P()
+
+        ar.stop_service(Path("/tmp/x"), runner=runner, port=51999,
+                        port_open_check=lambda port: False)
+
+    def test_stop_service_raises_when_the_call_itself_fails(self):
+        def runner(argv, **kwargs):
+            raise OSError("no such command")
+
+        with self.assertRaises(RuntimeError):
+            ar.stop_service(Path("/tmp/x"), runner=runner)
+
+
 class OverlayClassificationTest(unittest.TestCase):
     def test_overlay_by_link_target_not_prefix(self):
         """`deps` / `propose` 不带 rdd- 前缀，但软链到 rdd-workflow 仓 ⇒ 算叠加层。"""

@@ -1,9 +1,0 @@
-schema: spec-driven
-created: 2026-11-30
-goal: eval 的 trial DB 真隔离（状态根 db/<run_id>/）+ credential 注入（service 初始化 → stop → 内存快照注入 → restart）+ 真实 DB 只读 + 全路径清理与 fail-closed（22 条 AC）
-affected_areas:
-  - harness/eval
-  - harness/tests
-  - harness/safety-core.manifest
-  - docs/known-gaps-and-ownership.md
-skip_specs: true

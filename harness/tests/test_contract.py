@@ -56,3 +56,14 @@ class RenderTest(unittest.TestCase):
         for cid in cases.case_ids(CASES):
             self.assertIn(f"{cid}.md", listed, cid)
         self.assertEqual(len(prompt_set.prompt_version(ROOT)), 64)
+
+    def test_no_stale_db_isolation_claim_in_eval_sources(self):
+        """⚠ ADR-0009 已推翻「DB 无法隔离 / 只能追加真实 DB」的旧结论 ⇒ 代码注释里
+        **不得**再留着它（否则读者会看到互相否定的两套说法）。"""
+        stale = ("DB 无法隔离", "只支持 `:memory:`", "只能追加到真实 DB")
+        for path in (ROOT / "harness" / "eval" / "opencode_solver.py",
+                     ROOT / "harness" / "eval" / "arm_runtime.py",
+                     ROOT / "harness" / "eval" / "dual_path_run.py"):
+            text = path.read_text(encoding="utf-8")
+            for phrase in stale:
+                self.assertNotIn(phrase, text, f"{path.name} 仍写「{phrase}」（ADR-0009 已推翻）")

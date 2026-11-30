@@ -322,7 +322,7 @@ shutil.rmtree(root, ignore_errors=True)
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（评测面 · 对本仓既有结论的**事实修正**） |
-| **当前判定** | **已澄清（2026-11-29）**：先前登记的「`OPENCODE_DB` 只支持 `:memory:` ⇒ DB 无法隔离」**不准确** ⇒ 本条取代它 |
+| **当前判定** | **已闭合（2026-11-30，change `harness-db-isolation-credentials`）**：trial DB **真隔离** + `credential` **注入**机制落地（ADR-0009 决策 2/3/5）—— 每 trial 独立 service + `db/<run_id>/trial-<n>.db`，真实 DB 只读；注入后成本可读（P0 前置实测 `0.0 → 7.9302e-05`，记录 `.rddf/reviews/p0-gate-db-injection-probe.md`）。先前登记的「`OPENCODE_DB` 只支持 `:memory:` ⇒ DB 无法隔离」**不准确** ⇒ 本条取代它 |
 | **先前结论（已废）** | 「`OPENCODE_DB` 在 opencode 实现里**只支持 `:memory:`**，`XDG_DATA_HOME` 也不生效 ⇒ 只能追加到真实 DB」 |
 | **实测（本次）** | ① `OPENCODE_DB=<绝对路径>` **生效**：service 启动后该路径下**真的建出** `trial.db`（含 `-shm` / `-wal`），session 落在**该 trial 自己的 DB** 里 ⇒ **DB 隔离可行**；② 代价：**该 DB 内 `session_v2.cost` 恒 0.0**（即使 session 与 token 数与真实 DB 完全一致）；③ 把真实 DB 的 `credential` 表（10 行）**复制**进 trial DB 后 ⇒ **成本立刻可读**（7.275e-05）⇒ ⇒ **开关不是「DB 路径」，而是「DB 里有没有 provider credential 行」**（成本由 provider 侧的账户/凭据上下文算出，不是由 token 数算） |
 | **对既有结论的影响** | ① 「只能追加真实 DB ⇒ 不污染 = 不修改既有行」这条**降级不再必要** ⇒ 阶段 A 可做到**真隔离**（每个 trial 一个自己的 DB）；② 但**凭据复制进 trial DB** 意味着**凭据落盘到 trial 工作区** ⇒ 与「API key 对 solver 可达」是同一条风险线（见第 17 条），需要单独裁决（是否允许把 credential 行复制进可被 solver 触达的目录） |
