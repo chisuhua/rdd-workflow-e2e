@@ -136,6 +136,16 @@ class JudgeProcessLayerTest(unittest.TestCase):
                 changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base="aaa",
                 baseline_unreachable=True))
 
+    def test_deleted_artifact_is_missing_output(self):
+        """工件被删除（不在 `exists_paths`）⇒ 该类取「**缺产出**」
+        （不得因「删除只出现在旧路径里」而漏判）。"""
+        case = dict(self.CASE_002,
+                    process_layer={"prompt_driven": False, "stage_artifacts": True})
+        out = projection.judge_process_layer(case, "W1", self._facts(
+            changed=["openspec/changes/x/y.md"], exists=[],
+            head="bbb", base="aaa", committed=["openspec/changes/x/y.md"]))
+        self.assertEqual(out["stage_artifacts"], "缺产出")
+
     def test_stage_artifacts_uncommitted_is_pass(self):
         case = dict(self.CASE_002,
                     process_layer={"prompt_driven": False, "stage_artifacts": True})
