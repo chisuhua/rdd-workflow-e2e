@@ -8,6 +8,7 @@
 
 **优先级**: P1 | **来源**: known-gaps #20 · 用户 2026-11-30 裁决 · ADR-0009 · ADR-0006 · ADR-0005 §6 · metis
 **阶段**: phase-2 | **分类**: harness | **类型**: feature
+**归档**: ✅ 2026-11-30 —— `openspec/changes/archive/2026-11-30-harness-db-isolation-credentials/`（实现 `a8ad027`，归档 `3fee8e3`）；验收 AC 22/22 PASS（489 单测全绿）
 
 ## Why
 
