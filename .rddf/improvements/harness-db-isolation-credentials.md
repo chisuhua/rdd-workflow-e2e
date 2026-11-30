@@ -63,7 +63,7 @@ B3 让「成本不可读」可区分，但 eval 真跑仍**没有真正做到 DB
 
 ### 前置与范围
 
-- [ ] **AC-1 架构确认已闭合**：ADR-0009 已定案（`docs/adr/ADR-0009-eval-db-isolation-and-credential-copy.md`；oracle + critic 双审，BLOCKER 全闭，审稿记录 `.rddf/reviews/adr-0009-db-isolation-review.md`）；ADR-0001 决策 2/4 与 ADR-0006 §1.4 已回填；本 improvement 已按 ADR 同步（2026-11-30）。builder **不得**再改 ADR 决策（发现冲突 ⇒ 走 `design_drift`）。
+- [ ] **AC-1 架构确认已闭合**：ADR-0009 已定案（`docs/adr/ADR-0009-eval-db-isolation-and-credential-copy.md`；oracle + critic 双审，BLOCKER 全闭，审稿记录 `.rddf/reviews/adr-0009-db-isolation-review.md`）；ADR-0001 决策 2/4 与 ADR-0006 §1.4 已回填；本 improvement 已按 ADR 同步（2026-11-30）；**P0 前置门已过**（stop→inject→restart 实测 `cost > 0`，记录 `.rddf/reviews/p0-gate-db-injection-probe.md`）。builder **不得**再改 ADR 决策（发现冲突 ⇒ 走 `design_drift`）。
 - [ ] **AC-2 不跑真模型**：本 change 全程 $0（stub solver / 合成 DB）；真跑可达 `coverage=1` **不在本 change 验收范围**。⚠ P0 前置探针（一次真调用）不是本 change 的验收证据。
 
 ### per-trial service 与 DB
@@ -113,7 +113,7 @@ B3 让「成本不可读」可区分，但 eval 真跑仍**没有真正做到 DB
 | 清理失败处置 | **硬中止整个 run + fail**（非零退出，不继续下一 trial） | ADR-0009 决策 5 |
 | ADR-0001 联动 | **已回填**：决策 2 新增顶层 `db/`、`runs/` 只归档；决策 4 写者 = service（常态）+ trial runner（注入窗口，service 已停） | 已完成（`f37b7ea` / `67bdf35`） |
 | ADR-0006 联动 | `db/**` 进 `runtime:` 清单（**由本 change 写**）；放行由既有 attestation 闸门整批放行；每 run 复验 | ADR-0006 §1.4（已改） |
-| P0 前置门 | stop → inject → restart 探针实测（restart 后 `session_v2.cost > 0`）；预算已批准 ≈$0.01；未过 ⇒ 决策 3 不成立，不进 P0 | ADR-0009 决策 3 |
+| P0 前置门 | ✅ **已过（2026-11-30）**：stop → inject → restart 实测 ⇒ restart 后 `session_v2.cost = 7.9302e-05 > 0`；credential 10 行 restart 后仍存活；清理后凭据字节命中 0；花费 $0.0000793。记录 `.rddf/reviews/p0-gate-db-injection-probe.md` | ADR-0009 决策 3 |
 | env 明文 key | known-gaps #17 既有风险；本 change 不扩大解决 | 记录，不阻塞 |
 
 ## Capabilities
