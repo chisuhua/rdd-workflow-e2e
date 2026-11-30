@@ -52,7 +52,7 @@ B3（成本哨兵）已归档，但 eval 真跑仍把 `OPENCODE_DB` 指向**真�
    - core：对 daemon 与 solver 两侧设 `ulimit -c 0`，并断言 run/state 根无 core 文件；
    - **启动期残留扫描**：在本次 run 产生任何凭据之前，扫描 `db/**` 与 `runs/**` 的历史 `*.db` / `-wal` / `-shm` / `-journal`；每个 run 在 `db/<run_id>/.lock` 写 `pid` / `owner` / `start`，扫描**跳过活锁（pid alive 且 owner 匹配）与当前 run**，只清理无活锁且 `run_id != 本 run` 的陈旧目录（锁文件随 run 结束删除）；命中则清理或 fail；扫描用**内存源凭据值**做字节匹配（只报告命中计数，不落日志）。
 6. **字段与版本**：`kind=eval` 的 21 字段 / `manifest_version=2` / `SCHEMA_VERSION=2` / `TRACE_VERSION=2` **不变**；`kind=run` 的 `TrialRecord` 增 `db_isolated` / `credential_rows_copied` / `db_cleanup_ok`，由 CLI trial 摘要消费（运维/审计）。
-7. **数据面归属（ADR-0001 联动）**：新增状态根顶层目录 `db/`（含密运行工件）；写入者 = **该 trial 的 opencode service 进程**（由 trial runner 以 runner 身份起停）；solver **不可读、不可写**。ADR-0001 决策 2 的穷举列表与决策 4 的 single writer 表同步增补（**这是强制项**，因为 `db/` 是新顶层目录）。
+7. **数据面归属（ADR-0001 联动）**：新增状态根顶层目录 `db/`（含密运行工件）；写入者 = **该 trial 的 opencode service 进程**（常态）+ **trial runner**（credential 注入窗口，service 已停、顺序独占）；solver **不可读、不可写**。ADR-0001 决策 2 的穷举列表与决策 4 的 single writer 表同步增补（**这是强制项**，因为 `db/` 是新顶层目录）。
 8. **隔离断言（ADR-0006 联动）**：`db/**` 进 `harness/safety-core.manifest` 的 `runtime:` 集；放行由**既有 attestation 闸门**覆盖（三键全 true ⇒ 整批放行 `runtime:`），**不新增静态放行、不改逐条语义**。**每 run 必须重新验证 attestation**（当前 `read_attestation` 无 TTL ⇒ 需加 run 级复验）；陈旧 attestation ⇒ fail-closed。
 9. **失败矩阵（fail-closed）**：
 
