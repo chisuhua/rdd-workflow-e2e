@@ -9,9 +9,10 @@
 | 外部依据 | `docs/research/01-harness-and-eval-engineering.md`（统计与成本口径）、`docs/research/03-safety-permission-and-eval-integrity.md`（判据缺陷与作弊） |
 | 后审补写 | 2026-11-20：P0 实测回写「未知率 / 错误类别分布 / 执行失败率」三条指标（未经 critic 复审，理由与证据见 `docs/research/08-p0-findings-and-writeback.md`） |
 | Parent | ADR-0001 |
-| 关联 change | `backlog: harness-p0`（指标定义与 manifest，**未立项**）；`openspec/changes/archive/2026-11-27-harness-p1/`（change-1：§1 判据缺陷率 / 假阴性率口径、§3 `kind=eval` 14 字段）；`backlog: harness-criteria-prompt`（gate 四元组与夜间，**待立项**） |
-| AC 映射 | change-1（`openspec/changes/archive/2026-11-27-harness-p1/`）的 **AC-13**（`kind=eval` manifest 14 字段 ⇒ 覆盖 §3 字段表与四元组回滚集）· **AC-15/AC-16**（§1 `judge_defect_rate` / `false_negative_rate` / 审计覆盖率的分母与抽样口径）· **AC-14 + pilot-002/003**（§1 恒真检查的 harness case 判别力面 ⇒ 本次澄清是**回填既有事实**，不改判据）。**未覆盖**：§2 分层 gate 的运行侧、§4 统计与预算、§5 假绿监控的阈值告警（需 runner 与夜间） |
+| 关联 change | `backlog: harness-p0`（指标定义与 manifest，**未立项**）；`openspec/changes/archive/2026-11-27-harness-p1/`（change-1：§1 判据缺陷率 / 假阴性率口径、§3 `kind=eval` 14 字段）；`backlog: harness-criteria-prompt`（gate 四元组与夜间，**待立项**）；**B3 草案（2026-11-30）** → `backlog: harness-cost-coverage`（成本覆盖率哨兵化 + `partial` 替代控制，**待 planner 立项**） |
+| AC 映射 | change-1（`openspec/changes/archive/2026-11-27-harness-p1/`）的 **AC-13**（`kind=eval` manifest 14 字段 ⇒ 覆盖 §3 字段表与四元组回滚集）· **AC-15/AC-16**（§1 `judge_defect_rate` / `false_negative_rate` / 审计覆盖率的分母与抽样口径）· **AC-14 + pilot-002/003**（§1 恒真检查的 harness case 判别力面 ⇒ 本次澄清是**回填既有事实**，不改判据）。**未覆盖**：§2 分层 gate 的运行侧、§4 统计与预算、§5 假绿监控的阈值告警（需 runner 与夜间）。**B3 草案的 AC 映射待立项后回填**（预计覆盖 §1 成本行 / §3 `kind=eval` 字段 / §4 `partial` 替代控制） |
 | 本次修订 | 2026-11-27：`kind=eval` manifest 增 `manifest_version`、`path_config_version`、`arms_index_sha256`、`budget_usd`、`cost_usd_actual`（共 14 字段）+ 字段演进规则 + `prompt_version` 多臂并集口径 + 归属修订的四元组回滚集。**指标定义、分母口径、gate 语义一律不变**（指向 ADR-0007 / ADR-0008）；同日（2026-11-27）**恒真检查行新增「两模型」适用口径澄清**（见 §1 该行）—— 澄清的是**适用口径**，未改公式、未改行粒度、未改任何阈值 ⇒ **gate 语义与分母口径不变**；`metrics_version` **不变** —— 本次只补**适用口径与判据注释**（公式列的计算式未改）；判据侧的判别力检查**已实现**（`harness/criteria/oracle.py` 基线缺失即抛错、`harness/tests/test_cases.py` 的 no-op 红检查），但那是**判据**、不是**报告指标** ⇒ 无实现漂移；若后续把「恒真检查」作为**报告指标**实现（数值 / 分母 / 告警阈值），再随实现升版 |
+| 本次修订（2026-11-30 · **B3 草案，未实施 / 未签批**） | 新增 **§6**：`cost_coverage` 改**哨兵感知** + `cost_source`；`cost_usd_actual` 不可得时记 `null`；`partial` 改**替代控制**（触顶 `max_trials` 或 `wall_clock_cap_s`）；§3 manifest 草案 14 → 21 字段。⚠ **未生效前 §1 / §3 / §4 原文继续有效**；生效前提见 §6.4（#20 裁决 / 用户签批 / oracle→critic 重审）。 |
 
 ## 背景与问题
 
@@ -33,7 +34,7 @@ P0 的成功判据是「指标可复算」，因此本 ADR 的第一要务不是
 |---|---|
 | 成功率 | `succeeded / (succeeded + failed + interrupted + unknown)`；`idle_outcome=null` 归 `unknown`，**计入分母**；同时输出「剔除 unknown」的分口径值。P0 按 session 行计 |
 | 工具错误率 | `count(tool calls with non-empty state.error) / count(tool calls)` |
-| 成本 | `sum(cost)` **跳过 null 值**（不按 0 计），单列 `cost_coverage = non_null / total` |
+| 成本 | `sum(cost)` **跳过 null 值**（不按 0 计），单列 `cost_coverage = non_null / total`。⚠ **2026-11-30 草案修订见 §6.2（哨兵感知：`0.0 + tokens>0` 视为不可读）；生效前以本行为准** |
 | token | 子会话按 `parent_id` 归并到根会话后求和，避免重复计 |
 | 时延 | `time_updated - time_created`；P0 按 session，P1 按 unit；报 p50/p95 |
 | 委托深度 | 从根会话到叶子的 `parent_id` 链长度 |
@@ -70,7 +71,7 @@ P0 的成功判据是「指标可复算」，因此本 ADR 的第一要务不是
 | kind | 必填字段 |
 |---|---|
 | `metrics`（P0） | `kind`, `snapshot_sha256`, `metrics_version`, `metrics_sha`, `generated_at`, `tool_version`, `granularity` |
-| `eval`（P1+） | `kind`, `manifest_version`, `opencode_sha`, `product_sha`, `model_id`, `prompt_version`, `criteria_version`, `taskset_version`, `snapshot_sha`, `granularity`（10 个版本/规格字段；旧称「五元组」是本表的子集），**2026-11-27 增补** `path_config_version`（期望归属声明的内容哈希，ADR-0007 决策 4）、`arms_index_sha256`（本次 run 所用臂索引的内容哈希，ADR-0008 决策 2）、`budget_usd`（本次 run 的预算上限）、`cost_usd_actual`（本次 run 的实际消耗）⇒ 共 **14** 字段 |
+| `eval`（P1+） | `kind`, `manifest_version`, `opencode_sha`, `product_sha`, `model_id`, `prompt_version`, `criteria_version`, `taskset_version`, `snapshot_sha`, `granularity`（10 个版本/规格字段；旧称「五元组」是本表的子集），**2026-11-27 增补** `path_config_version`（期望归属声明的内容哈希，ADR-0007 决策 4）、`arms_index_sha256`（本次 run 所用臂索引的内容哈希，ADR-0008 决策 2）、`budget_usd`（本次 run 的预算上限）、`cost_usd_actual`（本次 run 的实际消耗）⇒ 共 **14** 字段。⚠ **2026-11-30 草案拟改为 21 字段**（+`cost_coverage` / `cost_source` / `planned_trials` / `trials_executed` / `max_trials` / `wall_clock_cap_s` / `wall_clock_s`；`cost_usd_actual` 可为 null；`manifest_version` 1→2），见 §6.2(5)；**生效前仍为 14 字段**。⚠ §6 生效后 `cost_usd_actual` 的语义 = **已观测消耗（coverage<1 时是下界）**，coverage=1 时才是「实际消耗」 |
 
 - `criteria_version`：oracle 定义集的内容哈希（排序后拼接再哈希）。
 - `taskset_version`：用例 + fixture 集的内容哈希。
@@ -92,10 +93,79 @@ P0 的成功判据是「指标可复算」，因此本 ADR 的第一要务不是
 - PR 不调用模型；夜间 capability 有固定预算上限；候选全量评测手动触发。
 - 「夜间」= 本机 cron（不是 GitHub Actions），时区固定为 UTC。
 - `metrics_version` 变更门：改指标公式未升版本 ⇒ CI 红。
+- **`partial` 的替代控制**（2026-11-30 草案，见 §6.2(4)）：`partial ⇔ (trials_executed < planned_trials) ∨ (wall_clock_s >= wall_clock_cap_s)`。⚠ **未生效前**的现状是：`partial` 由预算闸门处置位（前置闸门 `spent + reserve >= cap` 或单 trial 超 `per_cap`），且 `budget.after_trial` 在成本读不到时**明确置 `partial=False`**（这是现状，不是目标）。
 
 ### 5. 假绿监控
 
 拆为三项独立指标：`skip_rate`、`恒真检查`、`oracle_mutation_catch_rate`；另有 `judge_defect_rate` 与**判据审计覆盖率**。任一低于阈值即告警；`oracle_mutation_catch_rate` 低于阈值或 `judge_defect_rate` 超阈值时阻断 RSI 合并（P2）与 capability 扩量。
+
+### 6. B3 草案：成本覆盖率的哨兵语义与 `partial` 的完整截断定义（2026-11-30，**未实施 / 未签批**）
+
+> 来源：`.rddf/reviews/harness-measurement-validity-oracle.md` 的 G1–G6 / P5 与 B3 修法。
+> **状态：草案。** 在 §6.4 的前置满足前，§1 / §3 / §4 的原文继续有效，本节**不生效**（新字段**不落盘**）。
+
+#### 6.1 问题（可复现的盲区）
+
+- **G1 覆盖率全盲**：`cost_coverage = non_null / total` 只看「是否为 null」。真跑里 trial 的 `session_v2.cost` 在**没有 provider credential 行**时恒为 `0.0`（非 null）⇒ 覆盖率 1 ∧ `cost_usd_actual = 0` ∧「未触顶」。`harness/trace.py:241` 与 `:330`（`completeness`）都是这个 `is not None` 口径。
+- **G2 两层未对齐**：§1 已定「跳过 null + 单列 `cost_coverage`」，§3 的 `kind=eval` manifest 却只有 `cost_usd_actual` 一个标量 ⇒ 「成本不可读」无处表示。
+- **G3 `partial` 断言依赖美元值**：`report.py` 现要求 `partial ⇒ cost_usd_actual >= budget_usd` ⇒ 成本不可读时该断言失效。
+- **G6 无 run 级上限与截断记录**：没有 `planned_trials` / `max_trials` / `wall_clock_cap_s` 的数据源 ⇒ 「`partial` 的替代控制」无法落地；且预算闸门截断不会自动成为 `partial`。
+- **G7 读取器吞掉 0.0**：`budget.read_cost_polling` 用 `if value:` ⇒ `0.0` 与「读不到」都归成 `None` ⇒ 哨兵的两条分支在 eval 层不可达（必须改读取器，否则 §6.2 无法实现）。
+- 编号说明：上一轮 oracle 记录中**无 G5**；G4（Verification 只数 key、零判别力）由本草案的「声明字段 21 ∧ dict key 22」承接。
+
+#### 6.2 决策（草案）
+
+1. **哨兵感知的覆盖率**：`cost_coverage = observed / executed`（`executed == 0 ⇒ 0.0`）
+   - `cost` 取 trial 级三态 `{None, 0.0, >0}`（**必须保留 `0.0`**，不得在读取时与 `None` 合并）；
+   - `tokens_known := 五个 token 字段（input / output / reasoning / cache_read / cache_write）**全部不为 None**`；`total_tokens := 五者之和`。⚠ 缺一个字段 ⇒ `tokens_known=False`，**不得**把缺失当 0（只观测到 `cache_read=0` 而其余为 None 时，不能据此断言「未调用模型」）；
+   - `observed := cost is not None and (cost > 0 or (tokens_known and total_tokens == 0))`；
+   - `executed` = **实际启动过的 trial 数**（成功 / 失败都计；`partial_gate` 未启动的不计 —— 不是计划数、不是 task 数）；
+   - **P0 session 级等价定义**：按 `parent_id` 归并到根 session 后，取该 session 的 `cost` 与五个 token 字段之和，用**同一** `observed` 判定；`cost_coverage = Σ observed root sessions / Σ root sessions`（分母 0 ⇒ 0.0）。P0 的落点是 `harness/metrics.py` / `harness/run.py`（见 §6.3），与 trial 级共用同一哨兵；
+   - `cost=0.0 ∧ tokens_known ∧ total_tokens>0` ⇒ **不可读**（provider 侧未记账）；`cost=0.0 ∧ tokens_known ∧ total_tokens==0` ⇒ **真实 0 成本**（未调用模型）；`tokens_known=False ∧ cost=0.0` ⇒ **不可读**（token 也缺失 ⇒ 不能断言「未调用模型」）；
+   - ⚠ **适用范围**：本仓当前只接 **paid provider**；将来接免费 / 本地模型（合法 0 成本）须显式声明 `zero_cost_ok`，未声明时按「不可读」保守处理。
+2. **成本来源**：`cost_source ∈ {session_db, provider_api, none}`
+   - `session_db` = 从 `session_v2.cost` 读到；`provider_api` = 从 provider 账单 API 读到（**当前无实现，保留值**）；`none` = 无可用成本；
+   - **映射（不得自相矛盾）**：`observed == 0 ⇒ cost_source = none`；`observed > 0 ⇒ cost_source ∈ {session_db, provider_api}`。`coverage > 0` 时 `cost_source` 必须是**单一**合法值；`observed > 0 ∧ source = none` 或混合来源 ⇒ **报错**（当前单 run 单来源；将来要混合须先扩枚举语义）。`coverage < 1` 由覆盖率表达，不改变 `source` 的「至少一个已观测来源」语义。
+3. **已观测消耗（下界）**：`cost_usd_actual = Σ(observed trial costs)`
+   - `observed == 0 ⇒ cost_usd_actual = null`（**不得写 0**）；`cost_coverage = 0 ⇔ cost_usd_actual = null`；
+   - `coverage < 1` 时它是**下界**（lower bound），**不是**「本次 run 的实际消耗」⇒ §3 字段描述同步改为「已观测消耗（coverage=1 时才是实际消耗）」；预算闸门**不得**把下界当完整 actual —— `coverage < 1` 时**不得**依赖美元下界（否则 `spent` 不增长、闸门永不触发）⇒ 截断控制改用 §6.2(4) 的试次 / 墙钟，美元只作已观测告警；
+   - 类型 = `number | null`。**`coverage=0 ∧ cost_usd_actual=0` 非法**（表示不可得必须为 null）；`coverage>0 ∧ cost_usd_actual=0` **合法**（全部是真实 0 成本）。
+4. **`partial` 的完整定义（双向）**：令 `planned_trials` = 本次 run **计划执行**的 trial 数（case × arm 的计划集，含失败；未执行不计入 `trials_executed`），`max_trials` = run 级**试次安全帽**，`wall_clock_cap_s` = run 级**墙钟上限**，`wall_clock_s` = run 实际墙钟：
+   - **`partial ⇔ (trials_executed < planned_trials) ∨ (wall_clock_s >= wall_clock_cap_s)`**；
+   - `max_trials` / `wall_clock_cap_s` 在 run 配置中**必填**；某维度不设上限 ⇒ 记 `null`（**不是 0**），该维度**永不触发**截断（`wall_clock_cap_s=null` ⇒ 第二项恒假）；
+   - 预算闸门截断（前置闸门或单 trial 超限）⇒ 必然 `trials_executed < planned_trials` ⇒ **`partial=true`**（不再用美元值判 partial）；`planned_trials > max_trials` ⇒ 安全帽截断 ⇒ 同上；
+   - `partial=true` 的 run **不得**支撑 Δ（不进 `conclusions` 的 C1 `run_ids`；`limitations.partial_runs` 记账）。
+5. **§3 manifest（生效时）14 → 21 字段**：+`cost_coverage`、`cost_source`、`planned_trials`、`trials_executed`、`max_trials`、`wall_clock_cap_s`、`wall_clock_s`；`cost_usd_actual` 改 `number | null`；**`manifest_version` 1 → 2**（「不可得」由 `0.0` 改为 `null` —— 旧消费者会把 `0.0` 当真实成本 ⇒ 破坏性变更）。⚠ 把试次 / 墙钟的**上限与实际值**一并落 manifest，是为了让 `partial` 与截断事实**可从 manifest 独立推导 / 核对**（ADR-0008 决策 5 的「manifest 侧对应事实」不再依赖美元值）。
+6. **报告 schema（生效时）**：`SCHEMA_VERSION` 1 → 2；`run` 增 `planned_trials` / `trials_executed` / `max_trials` / `wall_clock_cap_s` / `wall_clock_s`（**`REPORT_EXACT_KEYS["run"]` 与 `build()` 的 run 记录同步扩键**）；`run.cost` 增 `cost_coverage` / `cost_source`，`cost_usd_actual` 可 null。
+7. **trace 层（ADR-0002 联动，**同一 change 内**）**：`TRACE_VERSION` 1 → 2；`harness/trace.py` 的 **unit 级** `cost_coverage` 改为哨兵口径（`0` / `1`，用同一 `observed` 定义与 `tokens_known`）；`completeness()` 改 `Σ observed units / Σ units`；`total_tokens` 的求和在 trace 层定义（复用 6.2(1) 的五字段规则）；`harness/run.py:55` 的口径文字同步。⚠ 未升 `TRACE_VERSION` 会让新旧 trace 同版本、报告可混算（ADR-0002 决策 9）。
+
+#### 6.3 数据源与 writer（规范落点；**逐处都须改**，否则同一口径出现第二定义 / 字段无值可填）
+
+| 值 / 工件 | 现有 producer（已核实） | 要改 |
+|---|---|---|
+| trial `cost`（三态） | `budget.read_cost_polling` 用 `if value:` 把 `0.0` 与「读不到」合并（`budget.py:61-76`）；`opencode_solver.py:155-158` | **先改读取器**：轮询到 `> 0` 即返回；**用尽时返回最后一次原始值**（保留 `0.0` / `None`，**不得**把 `0.0` 归成 `None`）；`opencode_solver.run` 透传原始值，哨兵在 runner 侧结合 tokens 判定（不能用 `is not None` 立即返回 —— 会读到异步更新前的 `0.0`） |
+| `tokens_known` / `total_tokens` | 无 producer；`opencode_solver.run` 返回无 tokens（`:159-165`）；`TrialRecord` 只有 `cost_usd`（`dual_path_run.py:55-67`）；`trace.py:242-248` 有五元 dict | `opencode_solver.run` 返回 `tokens` dict（从 `session_v2.tokens_*` 或 NDJSON）；`TrialRecord` 增 `tokens`；按 6.2(1) 求和 |
+| `trials_executed` | `dual_path_run.run()` 的 `trials` 列表（含失败） | 计 `status != "partial_gate"` 的条数 |
+| `planned_trials` | 无 | `run()` 接收计划集大小（CLI 的 case × arm 计划数） |
+| `max_trials` / `wall_clock_cap_s` | 无；`budget.py:26` 只有 per-trial `DEFAULT_TIMEOUT_SECONDS` | `cli.py` 新增 `--max-trials` / `--wall-clock-cap-s`；`run()` 消费，并传入 `build_fixture` / `build_run_manifest` / `build_eval` |
+| `wall_clock_s` | 无 | `run()` 用 `time.monotonic()` 记 run 起止 |
+| `partial` | 预算闸门处置位（`dual_path_run.py:254-268, 355-362`）；`budget.after_trial` 在 `trial_cost is None` 时 `partial=False`（`budget.py:40-41`） | 改为 6.2(4) 的双向定义；移除「None ⇒ partial=False」 |
+| manifest | `manifest.build_eval`（14 声明字段 + `generated_at`）；`dual_path_run.build_run_manifest`（`partial` / `cost_usd_actual`，`:397-417`）；`cli.py:143, 204, 284` 调用；`cli.py:156` 强转 `float`、`:431` 默认 `0.0` | +7 参数；`cost_usd_actual: float \| None`；`manifest_version=2`；`build_run_manifest` 同步写新字段；`cli` 的 eval-manifest 加 `--cost-coverage` / `--cost-source`，`--cost-usd-actual` 可缺省；**ADR-0008 决策 5 / Verification 的「manifest 侧对应事实」改为这些字段**（§6.4(5)） |
+| P0 session 级 | `harness/metrics.py:324-328`（`coverage = cost_sessions/total_sessions`）与渲染 `harness/run.py:55,73` | 改用**同一哨兵**（按根 session 归并，见 6.2(1)）；`metrics_version` 升；`run.py` 口径文字同步 |
+| report fixture / 报告 | `FIXTURE_EXACT_KEYS["run"]` / `["run.cost"]`（`report.py:65-66`）、`partial` 断言（`:213-215`）、`REPORT_EXACT_KEYS["run"]`（`:129`）、`build()` 的 run 记录（`:611-622`）、`SCHEMA_VERSION`（`:27`）、`projection.to_report_fixture`（`:186-205`） | 扩键 + cost 类型（null 合法）+ 6.2(4) 断言 + `SCHEMA_VERSION=2` + 签名加 6 个参数 |
+| trace / P0 报告 | `trace.py:241`、`:330-337`、`TRACE_VERSION`（`:43`）；`run.py:55` 硬编码旧口径 | `TRACE_VERSION=2` + 哨兵 + `completeness` + 文字同步（6.2(7)） |
+| `metrics_version` | `harness/__init__.py:12` = `p0-metrics-v3` | **升版**（改指标定义 ⇒ 安全核人审，§1 末段） |
+| 测试 / 数据 | `test_report.py:108-111`（旧 partial 用例，需**替换**）、`:334`（`set(run) == REPORT_EXACT_KEYS["run"]`）；`harness/tests/fixtures/dual-path-report/*.json`（扩键后需迁移）；`test_metrics.py:86-90`、`test_trace_completeness.py`、`test_trace`、`test_eval_manifest`、`test_projection_budget` | 覆盖 6.2 的 (1)(3)(4)(6)(7) 与 session 级 |
+| 代码注释 | `manifest.py:65`、`cli.py:7, 194, 283` 仍写「14 字段」 | 同步为 21 |
+
+#### 6.4 生效前提（缺一不生效；**生效前新字段不落盘**）
+
+1. **#20 裁决**（DB 隔离 / 是否复制 credential 行）：裁决前 `cost_coverage` 不落盘、只可作为**离线观测值**；**不得**作 `partial` 或预算闸门依据（oracle P5：`#20` 是 B3 的上游）；
+2. **用户签批**：本修订改**指标定义** ⇒ 安全核人审（`metrics_version` 升）；
+3. **重审**：oracle → critic（以评审报告为准；本草案不构成通过）；
+4. **ADR-0002 联动必须同 change**：trace 层口径变更 ⇒ 同 change 内修订 ADR-0002 决策 3 / 6 / 9 并升 `TRACE_VERSION`；否则删掉 §6.3 的 trace 行、保持 ADR-0002 旧口径（二选一，不得半改）；
+5. **ADR-0008 联动必须同 change**：决策 5 / Verification 的「`partial` 的 manifest 侧对应事实 = `budget_usd` / `cost_usd_actual`」与「`cost_usd_actual` 与实际一致」在 B3 后失效（null + 下界 + 试次/墙钟）⇒ 同 change 修订为引用 §6.2(4)(5) 的新事实（`planned_trials` / `trials_executed` / `wall_clock_s` / 上限字段）；否则本草案不生效；
+6. **P1 说明**：本修订不改 `harness/criteria/**` ⇒ `criteria_version` 不变 ⇒ **不触发** ADR-0003 决策 3 第 5 条的再审计；若实施时顺带改判据语义，P1 必须列入**同一 change**。
 
 ## 选项对比
 
@@ -113,7 +183,7 @@ P0 的成功判据是「指标可复算」，因此本 ADR 的第一要务不是
 
 - P0 指标可复算：同一快照重跑必得同数。
 - CI 保持快速、无模型依赖。
-- 版本集（eval: **14** 字段，含两个内容哈希 + 预算记账 + manifest 版本号）使任何结论可复现；pin 落到装置层而不是文档承诺。
+- 版本集（eval: **14** 字段，含两个内容哈希 + 预算记账 + manifest 版本号；§6 草案生效后为 **21**）使任何结论可复现；pin 落到装置层而不是文档承诺。
 
 **负面**
 
@@ -141,3 +211,15 @@ P0 的成功判据是「指标可复算」，因此本 ADR 的第一要务不是
 - [ ] mutation 命中率低于阈值时产生告警与阻断信号。
 - [ ] 夜间报告包含「较上一窗口的 Top 3 退化」。
 - [ ] 删除 manifest 中的 `snapshot_sha` 后，复现脚本拒绝运行。
+
+**B3 草案（§6；未生效前不验收，生效后逐条机判）**
+
+- [ ] **哨兵感知（含 token 缺失）**：`cost=0.0 ∧ tokens_known ∧ total_tokens>0` ⇒ `observed=false`；`cost=0.0 ∧ tokens_known ∧ total_tokens==0` ⇒ `observed=true`；`cost=0.0 ∧ tokens_known=False` ⇒ `observed=false`；`cost>0` ⇒ `observed=true`。⚠ `tokens_known` = 五字段**全部**非 None；构造「`cache_read=0`、其余 None、cost=0.0」⇒ 必须 `observed=false`（不得因 `total_tokens==0` 判真实 0）。
+- [ ] **P0 session 级同一哨兵**：按 `parent_id` 归并到根后，`cost_coverage = Σ observed root sessions / Σ root sessions`；与 trial 级同一 `observed` 定义；`harness/metrics.py` 与 `run.py` 的口径文字/数值一致。
+- [ ] **空分母与空观测**：`executed==0` ⇒ `cost_coverage=0.0 ∧ cost_usd_actual=null ∧ cost_source=none`；`cost_coverage=0 ⇔ cost_usd_actual=null`（双向）；`coverage=0 ∧ cost_usd_actual=0` ⇒ **报错**；`coverage>0 ∧ cost_usd_actual=0` **合法**（真实 0 成本）。
+- [ ] **成本来源映射**：`observed==0 ⇒ cost_source=none`；`observed>0 ⇒ ∈ {session_db, provider_api}`；`coverage>0` 时必须是**单一**合法值，`observed>0 ∧ source=none` 或混合来源 ⇒ **报错**；非法值 ⇒ 报错。
+- [ ] **partial 双向定义**：`partial=true` **当且仅当** `trials_executed < planned_trials ∨ wall_clock_s >= wall_clock_cap_s`；构造「截断但 partial=false」⇒ **报错**；构造「partial=true 但未截断」⇒ **报错**；预算闸门截断 ⇒ `partial=true` 且该 run **不进** C1 `run_ids`（`partial_runs` 记账）。
+- [ ] **manifest 字段计数**：`kind=eval` **声明字段 21** ∧ dict key **22**（含 `generated_at`）；`manifest_version=2`；`cost_usd_actual=null` 合法；`cost_usd_actual=0` 仅在 `cost_coverage>0` 时合法；`partial` 可由 manifest 的 `planned_trials` / `trials_executed` / `wall_clock_s` / 上限字段独立核对。
+- [ ] **报告 schema**：`SCHEMA_VERSION=2`；`run` 含 `planned_trials` / `trials_executed` / `max_trials` / `wall_clock_cap_s` / `wall_clock_s`（`REPORT_EXACT_KEYS["run"]` 与 `build()` 记录同步）；`run.cost` 含 `cost_coverage` / `cost_source`，`cost_usd_actual` 可 null；`harness/tests/fixtures/dual-path-report/*.json` 同步迁移。
+- [ ] **下界语义与闸门**：`coverage<1` 时 `cost_usd_actual` 是**已观测下界**（字段描述已改）；预算闸门不得据它判「已用满」（`coverage<1` 时改用试次 / 墙钟截断控制）。构造「成本恒不可读」的 run ⇒ 闸门仍能按试次/墙钟停止，且 `partial` 正确为 true。
+- [ ] **trace 联动**：`TRACE_VERSION=2`；unit 级 `cost_coverage ∈ {0,1}` 用同一哨兵定义；`completeness()` = `Σ observed units / Σ units`；`tokens_known=False` 的 unit 不计 observed；`run.py` 的口径文字与数值一致。
