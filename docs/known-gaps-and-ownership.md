@@ -314,7 +314,7 @@ shutil.rmtree(root, ignore_errors=True)
 | **事实** | 阶段 A 实测出**成本只在「run 连到常驻 service」时写入**，且**只在真实 DB** 里可读：① `--standalone` 的私有 server ⇒ `session_v2.cost` 恒 0.0；② session 落 arm HOME 自己的 DB ⇒ 恒 0.0（同 prompt / 同 10557 input tokens：真实 DB 8.71e-5 vs 本地 DB 0.0）；③ `OPENCODE_DB` 只支持 `:memory:`（实测）⇒ **无法隔离** ⇒ 只能追加到真实 DB（⇒「不污染」= 不修改既有行） |
 | **影响** | 「成本读不到」不是理论风险而是**常态路径**（前两条）⇒ 若沿用「读不到就写 0」，`cost_usd_actual` 会是**假数据** ⇒ 熔断与预算声明失去意义 |
 | **处置（本轮已做）** | ① `budget.read_cost_polling` 读不到 ⇒ 返回 `None`（**不写 0**）⇒ `budget.after_trial` 标 `cost_unavailable` 且**不**据此判 partial；② 阶段 A 走「每臂一个常驻 service + `OPENCODE_DB` 指真实 DB」的形态 ⇒ 三臂成本均可读（W0 1.20e-4 / W1 8.22e-5 / W2 4.28e-4） |
-| **仍未闭合** | 「成本确实不可得」时的**正式记账口径**（`cost_usd_actual` 记 `null` + `cost_coverage < 1`？`report.py` 现要求该字段为数值 ⇒ 需决策）**未做** ⇒ 归本仓待办 |
+| **仍未闭合** | ~~「成本确实不可得」时的**正式记账口径**（`cost_usd_actual` 记 `null` + `cost_coverage < 1`？`report.py` 现要求该字段为数值 ⇒ 需决策）**未做**~~ ⇒ **2026-11-30 闭合**（`harness-cost-coverage`）：`cost_usd_actual: number \| null`，`coverage=0 ⇔ null`，`coverage<1` 为已观测下界；report schema 2 / manifest_version 2 / metrics v4 / trace v2。 |
 | **复现命令** | `python3 -c "import sqlite3;c=sqlite3.connect('file:/home/ubuntu/.local/share/opencode/opencode.db?mode=ro',uri=True);print(c.execute(\"select id,cost from session_v2 where id='ses_harnessphasea20261128T184305Zw2'\").fetchall())"` |
 
 ### 20. ⚠ **推翻**：DB **可以**隔离 —— 成本可读性的真正开关是「DB 里有没有 provider credential 行」
@@ -326,7 +326,7 @@ shutil.rmtree(root, ignore_errors=True)
 | **先前结论（已废）** | 「`OPENCODE_DB` 在 opencode 实现里**只支持 `:memory:`**，`XDG_DATA_HOME` 也不生效 ⇒ 只能追加到真实 DB」 |
 | **实测（本次）** | ① `OPENCODE_DB=<绝对路径>` **生效**：service 启动后该路径下**真的建出** `trial.db`（含 `-shm` / `-wal`），session 落在**该 trial 自己的 DB** 里 ⇒ **DB 隔离可行**；② 代价：**该 DB 内 `session_v2.cost` 恒 0.0**（即使 session 与 token 数与真实 DB 完全一致）；③ 把真实 DB 的 `credential` 表（10 行）**复制**进 trial DB 后 ⇒ **成本立刻可读**（7.275e-05）⇒ ⇒ **开关不是「DB 路径」，而是「DB 里有没有 provider credential 行」**（成本由 provider 侧的账户/凭据上下文算出，不是由 token 数算） |
 | **对既有结论的影响** | ① 「只能追加真实 DB ⇒ 不污染 = 不修改既有行」这条**降级不再必要** ⇒ 阶段 A 可做到**真隔离**（每个 trial 一个自己的 DB）；② 但**凭据复制进 trial DB** 意味着**凭据落盘到 trial 工作区** ⇒ 与「API key 对 solver 可达」是同一条风险线（见第 17 条），需要单独裁决（是否允许把 credential 行复制进可被 solver 触达的目录） |
-| **本轮处置** | 阶段 A 的三个 trial **仍用真实 DB**（成本可读 + 不额外复制凭据）⇒ 结论有效；「真隔离 + 凭据复制」的形态**已具备可行性证据但未实施** ⇒ 留给下一个 change 裁决（凭据落盘位置是否可接受） |
+| **本轮处置** | 阶段 A 的三个 trial **仍用真实 DB**（成本可读 + 不额外复制凭据）⇒ 结论有效；「真隔离 + 凭据复制」的形态**已具备可行性证据但未实施** ⇒ 留给下一个 change 裁决（凭据落盘位置是否可接受）。**2026-11-30 裁决：允许把真实 DB 的 `credential` 行复制进 trial DB**；复制机制（凭据落盘位置 / 清理 / 安全审）**另立 change**，`harness-cost-coverage` 只保证哨兵在可读 / 不可读两态正确。 |
 | **复现命令** | 见 `harness/eval/dual_path_run.py` 模块 docstring 的三条实测；复现脚本：`python3 -m harness.eval.cli dual-path-run --case cap-001 --arms W1 --model opencode-go/deepseek-v4.1-flash --out /tmp/opencode/iso-check --max-cost-usd-total 0.30 --max-cost-usd-per-trial 0.10 --retry 0`（把 `--db` 指向 trial 内路径 ⇒ 观察 `cost` 恒 0） |
 
 ### 21. 阶段工件类在现有三个 case 上**恒「不适用」** ⇒ 双路径对照的「流程层事实表」对冲**只填了一半**

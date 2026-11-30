@@ -1,0 +1,8 @@
+schema: spec-driven
+created: 2026-11-30
+goal: 成本覆盖率哨兵化（不可读 vs 真实 0）+ partial 改试次/墙钟截断 + manifest 21 字段（35 条 AC）
+affected_areas:
+  - harness
+  - harness/eval
+  - docs/adr
+skip_specs: true

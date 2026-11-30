@@ -18,10 +18,12 @@
 | 工具调用 / 错误 / 原始错误率 | 142,349 / 3,157 / **2.22%** |
 | 错误类别 | `permission.rejected` 1,488（47%）· `tool.execution` 1,035 · `unknown` 468 · `aborted` 127 · `tool.input-json` 35 · `provider.*` 4 |
 | 执行失败率（去权限拒绝/中断/供应商故障） | **1.08%**（1,538 / 142,349） |
-| 总成本 / 每根 session 平均 | 319.18 / 0.381（cost_coverage = 1.0） |
+| 总成本 / 每根 session 平均 | 319.18 / 0.381（cost_coverage = 1.0，**旧口径 `p0-metrics-v3`**） |
 | 时延 p50 / p95 | 44.3 s / ≈16.4 h |
 | 委托深度 | 深度 1：126 根；深度 2：3 根 |
 | 消息类型 | assistant 120,413 · user 4,449 · model-switched 1,024 · agent-switched 592 · idle 4,427 · compaction 393 · location-switched 9 |
+
+> ⚠ **2026-11-30 口径变更**（`harness-cost-coverage`）：`cost_coverage` 改为哨兵口径（`0.0 + 有 token` 视为不可读），分母由 session 改**根 session** ⇒ `metrics_version` `p0-metrics-v3 → v4`。上表为**旧口径**数字，与新口径报告**不可拼接**（同一 fixture 的示例：0.75 → 2/3）。
 
 ## 2. 三个发现
 

@@ -39,7 +39,9 @@ runs/<UTC-stamp>/
 
 - 一行 = 一个**根 session**；子会话按 `parent_id` 归并到根。
 - 成功率分母 = `succeeded + failed + interrupted + unknown`；`idle_outcome` 为 null 归 `unknown` 并计入分母。
-- 成本 `sum` 跳过 null；`cost_coverage` = 有成本值的 session / 全部 session。
+- 成本 `sum` 跳过 null；`cost_coverage` = **已观测根 session** / 全部根 session
+  （已观测 = `cost > 0`，或 `cost = 0` 且五个 token 均已知且总和为 0；`0.0 + 有 token` 视为不可读）。
+  ⚠ `metrics_version` 已升 `p0-metrics-v4`：分母由 session 改根 session ⇒ **旧值 0.75 与新值 2/3 不可拼接**。
 - 工具错误率 = `state.error` 非空的工具调用 / 工具调用总数；**必须与错误类别分布同读**：
   `permission.rejected`（该 agent 无权用该工具）是设计行为，单列 `permission_denied`，不计入
   `tool_execution_error_rate`（= 1 − (权限拒绝 + 中断 + 供应商故障) / 调用总数）。
@@ -131,11 +133,13 @@ python3 -m harness.eval.cli masking --env /tmp/env.json --arm W0
 python3 -m harness.eval.cli arms-index --path ~/.local/share/rddf-harness/arms/index.jsonl \
   --session-id ses_x --run-id run_x --arm W2 --prompt-hash <sha256>
 
-# 产出 kind=eval manifest（14 字段）
+# 产出 kind=eval manifest（21 声明字段 + generated_at；manifest_version=2）
 python3 -m harness.eval.cli eval-manifest --out /tmp/run-manifest.json \
   --opencode-sha <sha> --product-sha <sha> --model-id <id> \
   --prompt-version <hash> --criteria-version <hash> --taskset-version <hash> \
-  --snapshot-sha <sha>
+  --snapshot-sha <sha> \
+  --cost-coverage 0.0 --cost-source none \
+  --planned-trials 0 --trials-executed 0 --wall-clock-s 0
 
 # 判据审计汇总（三个率 + 冻结判定）
 python3 -m harness.eval.cli audit --findings /tmp/findings.json \
@@ -165,7 +169,7 @@ python3 -m unittest discover -s harness/tests -t .
 | `harness/eval/masking.py` | 遮蔽探针（四项断言 + 按臂条件化 + 路径可达性三态：违规 / `vacuous` / 期望集） | ADR-0008 决策 6 |
 | `harness/eval/prompts/w0-base.md` + `markers.yaml` | W0 通用 prompt 副本 + 角色矩阵关键段清单（版本化） | ADR-0008 决策 1 |
 | `harness/eval/arms_index.py` | 臂索引 writer（五字段；标签只在此） | ADR-0008 决策 2；ADR-0001 决策 4 |
-| `harness/manifest.py::build_eval` | `kind=eval` manifest（14 字段） | ADR-0005 §3 |
+| `harness/manifest.py::build_eval` | `kind=eval` manifest（21 声明字段 + generated_at；`manifest_version=2`） | ADR-0005 §3 / §6 |
 | `harness/criteria/cases/*.json` + `harness/criteria/oracle.py` | cap 集首族 case（机械 oracle + reference / alternative / mutation） | ADR-0003 决策 3；主题文档 §6 |
 | `harness/eval/audit.py` | 判据审计三率 + 冻结扩量判定 | ADR-0005 指标定义；ADR-0003 决策 4 |
 | `harness/eval/probe.py` | **真实可达性采集器**（独立 uid 自报 euid + 真 open / 真建删；锚点前缀 ⇒ exit 2；每 glob ≤ 锚点 + 8 子项） | ADR-0006 §2 轻量档的「路径可达性探针」的采集侧 |
