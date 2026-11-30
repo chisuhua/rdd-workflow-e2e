@@ -35,7 +35,10 @@ phase-1 (O) ──> phase-2 (E) ──> phase-3 (R)
 - **change-2（E 层主体）**：trace 投影、contract / adversarial 两档任务集、轻量档隔离（容器档按 ADR-0006 触发线）
 - **外部依赖**：delegate outcome 持久化（跨仓变更需单独获批）；runner 与真模型对照 run 另立
 - **门禁**：ADR-0006 §5 判定 memo 未落盘 ⇒ 对照 run 不得开工
-- **B3（成本覆盖率哨兵化 + `partial` 替代控制）**：improvement `.rddf/improvements/harness-cost-coverage.md`（metis 1 轮，35 条 AC）；**gates cleared 2026-11-30**（A 指标定义签批；B `#20` 裁决允许复制 credential 行，实现另立 change）；**awaiting architect D1–D3**（ADR 事实性更正），之后 builder 实施；规范见 ADR-0005 §6（commit `68ade60`）
+- **B3（成本覆盖率哨兵化 + `partial` 替代控制）**：✅ **已归档 2026-11-30**（`openspec/changes/archive/2026-11-30-harness-cost-coverage/`，归档提交 `9e28b62`）；改进记录 `.rddf/improvements/harness-cost-coverage.md`；规范 ADR-0005 §6（已生效）。
+- **A（DB 隔离 + credential 复制机制）**：**下一步（P1）**。improvement `.rddf/improvements/harness-db-isolation-credentials.md`（草案，22 条 AC；metis 1 轮已吸收）。目标：每个 trial 独立 service + 独立 DB、真实 DB 只读；仅在独立 uid 隔离成立时复制 credential 行 ⇒ 成本可读 + 结构上允许 `cost_coverage=1`；凭据清理可证。**前置**：architect 确认 trial DB 路径 / credential 模板 / 清理失败处置，并回填 ADR-0001 决策 2/4 + ADR-0006 不可读集。
+- **B（B2：ADR-0008 决策 4 求值域收缩 + P1 再审计）**：A 之后。需 architect 决策修订 + planner 把 P1 列入同一 change。
+- **C（known-gaps #21：阶段工件类真实适用 case）**：最后。需 ADR-0003 决策 3 准入八条（reference / 替代正解 / 变红演练 / 100% 审计）。
 
 ## phase-3（P2）范围预告
 
