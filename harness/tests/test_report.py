@@ -499,6 +499,26 @@ class ProcessVerdictTest(unittest.TestCase):
         self.assertIn("prompt_driven", md)
         self.assertIn("stage_artifacts", md)
 
+    def test_markdown_reports_cost_coverage_source_and_lower_bound(self):
+        """AC-31：cost_coverage / cost_source / coverage<1 ⇒ 下界提示。"""
+        fixture = valid_fixture()
+        fixture["run"]["cost"].update(
+            {"cost_usd_actual": 0.2, "cost_coverage": 0.5, "cost_source": "session_db"}
+        )
+        md = report_mod.render_markdown(report_mod.build([fixture], generated_at=TS))
+        self.assertIn("cost_coverage", md)
+        self.assertIn("cost_source", md)
+        self.assertIn("下界", md)
+
+    def test_empty_plan_is_not_partial(self):
+        """AC-24：planned_trials=0 ⇒ partial=false、coverage=0、actual=null。"""
+        fixture = valid_fixture()
+        fixture["run"].update({"planned_trials": 0, "trials_executed": 0, "partial": False})
+        fixture["run"]["cost"].update(
+            {"cost_usd_actual": None, "cost_coverage": 0.0, "cost_source": "none"}
+        )
+        report_mod.validate_fixture(fixture)
+
     def test_missing_trial_does_not_pollute_aggregation(self):
         """AC-19：某臂某 task 无 trial（status != ok）⇒ 聚合按已有值算，不当「不适用」。"""
         by_task = {}

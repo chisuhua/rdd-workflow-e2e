@@ -263,6 +263,25 @@ class RunTest(unittest.TestCase):
             self.assertEqual([t.status for t in result["trials"]], ["partial_gate"] * 3)
             self.assertEqual(result["trials_executed"], 0)
             self.assertTrue(result["partial"])
+            # AC-16：executed==0 ⇒ coverage=0 / actual=null / source=none
+            self.assertEqual(result["cost_coverage"], 0.0)
+            self.assertEqual(result["cost_source"], "none")
+            self.assertEqual(result["spent_usd"], 0.0)
+
+    def test_gate_stops_with_trials_when_cost_unreadable(self):
+        """AC-18：成本恒不可读时，截断仍由试次上限触发（不依赖美元下界）。"""
+
+        def unreadable_runner(**kwargs):
+            return {"returncode": 0, "timeout": False, "events": [],
+                    "session_id": kwargs["session"], "cost": None, "tokens": None}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run(Path(tmp), runner=unreadable_runner, max_trials=1,
+                               total=1e9, per_trial=0.0)
+            self.assertEqual(result["trials_executed"], 1)
+            self.assertEqual(result["trials"][1].status, "partial_gate")
+            self.assertTrue(result["partial"])
+            self.assertEqual(result["cost_coverage"], 0.0)
 
     def test_last_trial_over_per_trial_cap_is_failure_not_partial(self):
         """AC-20：最后一个 trial 超 per-trial 上限 ⇒ 失败，但 executed==planned ⇒ partial=false。"""

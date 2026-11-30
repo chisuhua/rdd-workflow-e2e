@@ -24,6 +24,8 @@
 | 消息类型 | assistant 120,413 · user 4,449 · model-switched 1,024 · agent-switched 592 · idle 4,427 · compaction 393 · location-switched 9 |
 
 > ⚠ **2026-11-30 口径变更**（`harness-cost-coverage`）：`cost_coverage` 改为哨兵口径（`0.0 + 有 token` 视为不可读），分母由 session 改**根 session** ⇒ `metrics_version` `p0-metrics-v3 → v4`。上表为**旧口径**数字，与新口径报告**不可拼接**（同一 fixture 的示例：0.75 → 2/3）。
+>
+> **同快照重算**（2026-11-30，DB 备份 `2455 session / 950 根`）：旧 `p0-metrics-v3` `cost_coverage = 1.0` → 新 `v4` `= 0.9505`（903/950 根已观测）；总成本不变（470.430224）—— 差异全部来自旧口径把 47 个「`cost=0.0` 但有 token」的根算作已观测。
 
 ## 2. 三个发现
 
