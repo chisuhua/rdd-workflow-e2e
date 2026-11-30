@@ -111,6 +111,11 @@ def session_label(run_id: str, arm: str) -> str:
     return f"ses_harness{slug}{arm.lower()}"
 
 
+def count_executed(trials: list["TrialRecord"]) -> int:
+    """`trials_executed` 口径：`status != "partial_gate"`（**含失败**）。"""
+    return sum(1 for trial in trials if trial.status != "partial_gate")
+
+
 def prompt_hash(*, arm: str, arm_home: Path, task_prompt: Path) -> str:
     """该臂的 prompt 集合哈希（agent prompt + 任务 prompt，逐字节）。
 
@@ -390,7 +395,7 @@ def run(
         spent += record.cost_usd or 0.0
 
     wall_clock_s = time.monotonic() - started_at
-    trials_executed = sum(1 for t in trials if t.status != "partial_gate")
+    trials_executed = count_executed(trials)
     truncated = (trials_executed < len(plan)) or (
         wall_clock_cap_s is not None and wall_clock_s >= wall_clock_cap_s
     )

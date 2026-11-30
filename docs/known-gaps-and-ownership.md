@@ -310,10 +310,10 @@ shutil.rmtree(root, ignore_errors=True)
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（评测面 · ADR-0005 §3 的 `cost_usd_actual` 口径） |
-| **当前判定** | **部分闭合**（本 change 实测出可读的路径，但「不可得」的备选口径**仍未定**） |
+| **当前判定** | **已闭合（2026-11-30，`harness-cost-coverage`）**：不可得时 `cost_usd_actual=null` + `cost_coverage<1`（已观测下界），口径与版本位均已落地 |
 | **事实** | 阶段 A 实测出**成本只在「run 连到常驻 service」时写入**，且**只在真实 DB** 里可读：① `--standalone` 的私有 server ⇒ `session_v2.cost` 恒 0.0；② session 落 arm HOME 自己的 DB ⇒ 恒 0.0（同 prompt / 同 10557 input tokens：真实 DB 8.71e-5 vs 本地 DB 0.0）；③ `OPENCODE_DB` 只支持 `:memory:`（实测）⇒ **无法隔离** ⇒ 只能追加到真实 DB（⇒「不污染」= 不修改既有行） |
 | **影响** | 「成本读不到」不是理论风险而是**常态路径**（前两条）⇒ 若沿用「读不到就写 0」，`cost_usd_actual` 会是**假数据** ⇒ 熔断与预算声明失去意义 |
-| **处置（本轮已做）** | ① `budget.read_cost_polling` 读不到 ⇒ 返回 `None`（**不写 0**）⇒ `budget.after_trial` 标 `cost_unavailable` 且**不**据此判 partial；② 阶段 A 走「每臂一个常驻 service + `OPENCODE_DB` 指真实 DB」的形态 ⇒ 三臂成本均可读（W0 1.20e-4 / W1 8.22e-5 / W2 4.28e-4） |
+| **处置（本轮已做）** | ① 读取器三态：轮询到 `>0` 即返回；用尽返回最后一次原始值（`0.0` / `None` 不归并）⇒ 哨兵可区分「读到但为零」与「读不到」（2026-11-30）；② 阶段 A 走「每臂一个常驻 service + `OPENCODE_DB` 指真实 DB」的形态 ⇒ 三臂成本均可读（W0 1.20e-4 / W1 8.22e-5 / W2 4.28e-4） |
 | **仍未闭合** | ~~「成本确实不可得」时的**正式记账口径**（`cost_usd_actual` 记 `null` + `cost_coverage < 1`？`report.py` 现要求该字段为数值 ⇒ 需决策）**未做**~~ ⇒ **2026-11-30 闭合**（`harness-cost-coverage`）：`cost_usd_actual: number \| null`，`coverage=0 ⇔ null`，`coverage<1` 为已观测下界；report schema 2 / manifest_version 2 / metrics v4 / trace v2。 |
 | **复现命令** | `python3 -c "import sqlite3;c=sqlite3.connect('file:/home/ubuntu/.local/share/opencode/opencode.db?mode=ro',uri=True);print(c.execute(\"select id,cost from session_v2 where id='ses_harnessphasea20261128T184305Zw2'\").fetchall())"` |
 

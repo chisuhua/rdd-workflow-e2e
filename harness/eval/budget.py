@@ -7,7 +7,7 @@ session 行先写 `cost=0`，随后才被填充）⇒ 美元上限只能是**事
 |---|---|
 | **前置闸门** | 启动下一 trial 前查「累计已花 + 下一 trial 的预留」≥ 总上限 ⇒ 不启动 + `partial` |
 | **墙钟** | trial 的 subprocess timeout（600–900s）。实测一次真实委托 >600s 不自愈 |
-| **后置判定** | trial 结束后：超 per-trial 上限 ⇒ `budget_exceeded` + `partial` |
+| **后置判定** | trial 结束后：超 per-trial 上限 ⇒ 该 trial `budget_exceeded`（**不单独构成 run 级 `partial`**；run 级 `partial` 只看试次/墙钟截断，ADR-0005 §6.2(4)） |
 
 ⚠ 单 trial 的**真实止损靠墙钟与 `--auto`**，不是靠美元上限。
 """
@@ -34,8 +34,11 @@ def may_start(*, spent: float, cap: float, reserve: float = 0.0) -> bool:
 def after_trial(*, spent: float, per_cap: float, trial_cost: float | None) -> dict:
     """后置判定。返回 `{partial, reason}`。
 
+    ⚠ 这里的 `partial=True` 是 **trial 级预算越限信号**（调用方把该 trial 标
+    `budget_exceeded`），**不是 run 级 `partial`** —— 后者由 `dual_path_run` 按
+    「试次/墙钟截断」公式计算（ADR-0005 §6.2(4)）。
     ⚠ `trial_cost is None` ⇒ 成本**不可读**（不得当 0）：标 `cost_unavailable`，
-    但**不**据此判 partial（否则读不到成本就全废）——由调用方决定是否走备选口径。
+    但**不**据此判越限（否则读不到成本就全废）。
     """
     if trial_cost is None:
         return {"partial": False, "reason": "cost_unavailable"}

@@ -56,6 +56,12 @@ class SessionLabelTest(unittest.TestCase):
 
 
 class ClassifyTest(unittest.TestCase):
+    def test_executed_counts_all_but_partial_gate(self):
+        """AC-9：executed = count(status != partial_gate)，含失败。"""
+        statuses = ["ok", "solver_error", "budget_exceeded", "solver_timeout", "partial_gate"]
+        trials = [dpr.TrialRecord(arm="W0", agent="w0", status=s) for s in statuses]
+        self.assertEqual(dpr.count_executed(trials), 4)
+
     def test_four_kinds(self):
         self.assertEqual(dpr.classify_trial({"timeout": True}), "solver_timeout")
         self.assertEqual(dpr.classify_trial({"returncode": 1, "session_id": "ses_x"}),
