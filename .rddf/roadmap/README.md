@@ -35,6 +35,7 @@ phase-1 (O) ──> phase-2 (E) ──> phase-3 (R)
 - **change-2（E 层主体）**：trace 投影、contract / adversarial 两档任务集、轻量档隔离（容器档按 ADR-0006 触发线）
 - **外部依赖**：delegate outcome 持久化（跨仓变更需单独获批）；runner 与真模型对照 run 另立
 - **门禁**：ADR-0006 §5 判定 memo 未落盘 ⇒ 对照 run 不得开工
+- **B3（成本覆盖率哨兵化 + `partial` 替代控制）**：improvement `.rddf/improvements/harness-cost-coverage.md`（metis 1 轮，35 条 AC）；**blocked-on-gates** = `#20` 裁决 + 用户签批「改指标定义」；规范见 ADR-0005 §6（commit `68ade60`）
 
 ## phase-3（P2）范围预告
 
