@@ -95,3 +95,37 @@ class AuditRecordTest(unittest.TestCase):
             self.assertTrue(recorded, f"{cid} 的最新审计记录缺 oracle_sha")
             current = criteria_hash.oracle_sha(CASES_DIR / f"{cid}.json")
             self.assertEqual(recorded, current, f"{cid}: 审计记录的 oracle_sha 与当前 oracle 不一致（须重审）")
+
+
+class P1AuditRoundTests(unittest.TestCase):
+    """P1 再审计的**义务本体**（ADR-0008 决策 4「P1 再审计的触发与范围」）。"""
+
+    def _record(self) -> dict:
+        path = AUDIT_DIR / "pilot-005.json"
+        self.assertTrue(path.is_file(), "P1 的审计记录必须落盘")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_frame_is_the_three_cap_cases_and_auditor_is_not_author(self):
+        data = self._record()
+        self.assertEqual(data["frame_size"], 3)
+        self.assertEqual(sorted(f["oracle_id"] for f in data["findings"]),
+                         ["cap-001", "cap-002", "cap-003"])
+        self.assertNotEqual(data["auditor"], data["author_of_cases"])
+
+    def test_defect_rate_is_recomputable(self):
+        data = self._record()
+        report = audit.summarize(
+            data["findings"],
+            audited_total=3,
+            sampling_method=data["sampling_method"],
+        )
+        self.assertEqual(report.judge_defect_rate, data["judge_defect_rate"])
+        self.assertEqual(report.audit_coverage, data["audit_coverage"])
+        self.assertEqual(bool(report.freeze_expansion), data["freeze_expansion"])
+
+    def test_record_declares_denominator_and_sampling_method(self):
+        """分母口径与抽样方法**必须写明**（ADR-0005 指标定义要求）。"""
+        data = self._record()
+        self.assertIn("分母", data["sampling_method"])
+        self.assertIn("100%", data["sampling_method"])
+        self.assertTrue(data["false_negative_rate_denominator"])

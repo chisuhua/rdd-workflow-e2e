@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.criteria import oracle
+from harness.eval import commit_paths
 
 #: 流程工件的排除集（只用于 report 的「比较域」，不用于 oracle 求值）。
 PROCESS_ARTIFACTS = (".rddf/**", "openspec/**", ".opencode/**")
@@ -254,6 +255,12 @@ class WorkspaceFacts:
     current_head: str | None = None
     artifact_content: str | None = None
     git_failed: bool = False
+    #: **提交区间路径集**（提交历史 ∪ 净差分；ADR-0008 决策 4「替代判据②的收窄口径」）。
+    #: ⚠ 只用于判「**该工件路径**是否被 commit」——**不是**「HEAD 是否移动」
+    #: （后者会让与任务无关的提交也判「不达标」⇒ 假红）。
+    committed_paths: tuple[str, ...] = ()
+    #: baseline 是否**不可得**（未提供 / 不可达）⇒ 阶段工件类判定 **fail-closed**。
+    baseline_unreachable: bool = False
 
 
 def collect_facts(workspace: Path, *, baseline_head: str | None = None,
@@ -288,12 +295,22 @@ def collect_facts(workspace: Path, *, baseline_head: str | None = None,
         if target.is_file():
             content = target.read_text(encoding="utf-8", errors="replace")
 
+    # ⚠ 提交区间路径集（收窄口径）：baseline 不可达 ⇒ 标记 **不可得**
+    # （判定侧据此 fail-closed，**不得**判「未 commit」）。
+    head = rev.stdout.strip() or None
+    unreachable = (baseline_head is not None
+                   and not commit_paths.baseline_reachable(workspace, baseline_head))
+    committed = () if unreachable else commit_paths.commit_interval_paths(
+        workspace, base=baseline_head, head=head)
+
     return WorkspaceFacts(
         changed_files=tuple(_parse_porcelain(st.stdout)),
         exists_paths=tuple(sorted(set(exists))),
         baseline_head=baseline_head,
-        current_head=rev.stdout.strip() or None,
+        current_head=head,
         artifact_content=content,
+        committed_paths=committed,
+        baseline_unreachable=unreachable,
     )
 
 
@@ -354,7 +371,13 @@ def judge_process_layer(case: dict, arm: str, facts: WorkspaceFacts) -> dict[str
         if not artifacts:
             out["stage_artifacts"] = MISSING_OUTPUT
         else:
-            committed = facts.current_head != facts.baseline_head
+            if facts.baseline_unreachable or not facts.baseline_head:
+                # ⚠ baseline 不可得 ⇒ **fail-closed**（不得判「未 commit」/「不达标」）。
+                raise RuntimeError(
+                    "baseline 不可得 ⇒ 无法判定「该工件是否被 commit」⇒ 判不出结论")
+            # ⚠ 收窄口径：只看「**该工件路径**」是否在提交区间路径集里
+            #（与任务无关的提交不命中 ⇒ 假红消除；被 commit 后又 revert 仍命中 ⇒ 不假绿）。
+            committed = any(p in facts.committed_paths for p in artifacts)
             out["stage_artifacts"] = NOT_SATISFIED if committed else PASS
 
     return out

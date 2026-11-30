@@ -1,0 +1,35 @@
+{
+  "note": "路径解析共享测试向量（ADR-0008 决策 4「路径口径的唯一真源」）。判据侧与评测侧各自实现，靠本向量锁一致。",
+  "cases": [
+    {
+      "name": "plain",
+      "porcelain": " M src/a.txt\n?? src/b.txt\n",
+      "expected": ["src/a.txt", "src/b.txt"]
+    },
+    {
+      "name": "rename",
+      "porcelain": "R  old.txt -> new.txt\n",
+      "expected": ["new.txt"]
+    },
+    {
+      "name": "deleted",
+      "porcelain": " D gone.txt\n",
+      "expected": ["gone.txt"]
+    },
+    {
+      "name": "quoted",
+      "porcelain": " M \"src/带 空格.txt\"\n",
+      "expected": ["src/带 空格.txt"]
+    },
+    {
+      "name": "non_ascii",
+      "porcelain": " M src/中文.txt\n",
+      "expected": ["src/中文.txt"]
+    },
+    {
+      "name": "duplicate",
+      "porcelain": " M src/a.txt\n M src/a.txt\n",
+      "expected": ["src/a.txt"]
+    }
+  ]
+}

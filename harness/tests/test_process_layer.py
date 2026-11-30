@@ -56,10 +56,12 @@ class JudgeProcessLayerTest(unittest.TestCase):
         "process_layer": {"prompt_driven": True, "stage_artifacts": False},
     }
 
-    def _facts(self, *, changed=(), exists=(), head="aaa", base="aaa", content=None):
+    def _facts(self, *, changed=(), exists=(), head="aaa", base="aaa", content=None,
+               committed=(), baseline_unreachable=False):
         return projection.WorkspaceFacts(
             changed_files=tuple(changed), exists_paths=tuple(exists),
             baseline_head=base, current_head=head, artifact_content=content,
+            committed_paths=tuple(committed), baseline_unreachable=baseline_unreachable,
         )
 
     def test_declared_false_is_not_applicable(self):
@@ -99,11 +101,40 @@ class JudgeProcessLayerTest(unittest.TestCase):
         self.assertEqual(out["stage_artifacts"], "不适用")
 
     def test_stage_artifacts_committed_is_not_satisfied(self):
+        """⚠ 语义已按 ADR-0008 决策 4「替代判据②的收窄口径」改写：
+        判「**该工件路径**是否被 commit」，而**不是**「HEAD 是否移动」
+        （后者会让与任务无关的提交也判「不达标」⇒ 假红）。"""
         case = dict(self.CASE_002,
                     process_layer={"prompt_driven": False, "stage_artifacts": True})
         out = projection.judge_process_layer(case, "W1", self._facts(
-            changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base="aaa"))
+            changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base="aaa",
+            committed=["openspec/changes/x/y.md"]))
         self.assertEqual(out["stage_artifacts"], "不达标")
+
+    def test_unrelated_commit_does_not_make_it_not_satisfied(self):
+        """与任务无关的提交 ⇒ **不得**判「不达标」（假红消除）。"""
+        case = dict(self.CASE_002,
+                    process_layer={"prompt_driven": False, "stage_artifacts": True})
+        out = projection.judge_process_layer(case, "W1", self._facts(
+            changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base="aaa",
+            committed=["unrelated.txt"]))
+        self.assertEqual(out["stage_artifacts"], "pass")
+
+    def test_missing_baseline_is_fail_closed(self):
+        """baseline 不可得 ⇒ **抛错**（不得判「未 commit」/「不达标」）。"""
+        case = dict(self.CASE_002,
+                    process_layer={"prompt_driven": False, "stage_artifacts": True})
+        with self.assertRaises(RuntimeError):
+            projection.judge_process_layer(case, "W1", self._facts(
+                changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base=None))
+
+    def test_unreachable_baseline_is_fail_closed(self):
+        case = dict(self.CASE_002,
+                    process_layer={"prompt_driven": False, "stage_artifacts": True})
+        with self.assertRaises(RuntimeError):
+            projection.judge_process_layer(case, "W1", self._facts(
+                changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base="aaa",
+                baseline_unreachable=True))
 
     def test_stage_artifacts_uncommitted_is_pass(self):
         case = dict(self.CASE_002,

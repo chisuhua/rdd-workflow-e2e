@@ -67,3 +67,34 @@ class RenderTest(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             for phrase in stale:
                 self.assertNotIn(phrase, text, f"{path.name} 仍写「{phrase}」（ADR-0009 已推翻）")
+
+
+class LayeringAndVersionPinTests(unittest.TestCase):
+    """ADR-0008 决策 4：本 change **不跨层 import**、**不动**版本位。"""
+
+    def test_criteria_does_not_import_eval(self):
+        """判据面（`harness/criteria/**`）**不得** import 评测面
+        （ADR-0004 决策 4：判据资产对 solver 不可读不可写 ⇒ 判据面保持独立）。"""
+        import ast
+        for path in (ROOT / "harness" / "criteria").rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                mod = ""
+                if isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                elif isinstance(node, ast.Import):
+                    mod = ",".join(alias.name for alias in node.names)
+                self.assertNotIn(
+                    "harness.eval", mod,
+                    f"{path.name} import 了评测面（{mod}）⇒ 判据面必须独立")
+
+    def test_version_pins_unchanged(self):
+        """四个版本位**不动**（本 change 不扩 schema、不改 manifest / 指标 / trace）。"""
+        from harness import METRICS_VERSION
+        from harness import trace
+        from harness.eval import report
+        self.assertEqual(METRICS_VERSION, "p0-metrics-v4")
+        self.assertEqual(report.SCHEMA_VERSION, 2)
+        self.assertEqual(trace.TRACE_VERSION, 2)
+        manifest = (ROOT / "harness" / "manifest.py").read_text(encoding="utf-8")
+        self.assertIn('"manifest_version": 2', manifest)

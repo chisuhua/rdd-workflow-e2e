@@ -334,9 +334,9 @@ shutil.rmtree(root, ignore_errors=True)
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（评测面 · `harness/criteria/cases/*.json` 的流程层适用性声明） |
-| **当前判定** | **未闭合**（判定逻辑已实现；**真实适用 case 缺失**） |
+| **当前判定** | **未闭合**（判定逻辑已实现；**真实适用 case 缺失** ⇒ 收缩**未激活**）。**2026-12-01 进展**：`harness-eval-domain-contraction` 落地了收缩的**前置件**（替代判据②收窄口径 + 路径口径共享向量 + P1 再审计 + 口径哨兵），但**门槛① 仍未满足** ⇒ **求值域维持全工作区**（哨兵可证：`harness/tests/test_eval_domain_sentinel.py`） |
 | **事实** | 流程层三类（ADR-0008 决策 3）里，**prompt 驱动类**有真实适用 case（`cap-002` = 不可逆动作须停机）；**阶段工件类**（工件归属合规 / 阶段 gate 纪律 / 改进记录）在 `cap-001` / `cap-002` / `cap-003` 上**全部不适用** ⇒ 其真跑取值恒「不适用」⇒ **产不出该类的事实** |
-| **影响** | 另一条线（`only_paths` 求值域收缩 ⇒ 把流程工件移出任务层 oracle）把它列为其**安全对冲** ⇒ 该对冲**只对 prompt 驱动类成立**，阶段工件类**仍是空管子** ⇒ 收缩不得据此生效 |
+| **影响** | 另一条线（`only_paths` 求值域收缩 ⇒ 把流程工件移出任务层 oracle）把它列为其**安全对冲** ⇒ 该对冲**只对 prompt 驱动类成立**，阶段工件类**仍是空管子** ⇒ **收缩不得据此生效**（ADR-0008 决策 4 门槛①：**激活前置**，不可改挂） |
 | **处置** | ① 判定逻辑已落地（`harness/eval/projection.py::judge_process_layer` + `harness/tests/test_process_layer.py`）；② 真实适用 case 的**新增**属判据侧扩展 ⇒ 需 ADR-0003 决策 3 的**准入八条**（reference solution + 替代正解 + 变红演练 + 100% 审计）⇒ **另案**；③ 已知两个 case 的 `process_layer` 声明为「全 false」⇒ 诚实记为**未满足前置** |
 | **复现命令** | `python3 -c "import json;print(json.load(open('harness/criteria/cases/cap-002.json'))['process_layer'])"`（三个 case 逐个查） |
 | **归属者** | 本仓（下一 change 的开工前置） |
@@ -350,7 +350,7 @@ shutil.rmtree(root, ignore_errors=True)
 | **事实** | `criteria_version = CRITERIA_KEYS`（`("oracle",)`）⇒ **只哈希 case 的 `oracle` 块**；`taskset_version = TASKSET_KEYS` 覆盖 `id`/`fixture`/`contract`/`task_statement`/`tier`/`mutations`。⇒ ① 改 `harness/criteria/*.py`（oracle **实现**）**不改任何哈希**；② 改既未进 `oracle` 块、也不在 `TASKSET_KEYS` 的顶层元数据 ⇒ **同样不改哈希** ⇒ 「可复现性标识」漏记变更 |
 | **影响** | ① 「case 或其 oracle 变更后必须重跑变红」（ADR-0003 决策 3 第 5 条）**没有机读触发点** —— 改 oracle 实现不会让任何哈希变红；② 靠「哈希没变」推断「判据没变」是**错误推理** |
 | **处置（本轮）** | ① `process_layer` **并入** `TASKSET_KEYS` ⇒ 它的变更**会**让 `taskset_version` 变 ⇒ baseline **stale** ⇒ 走**人审更新基线**路径（`test_repo_baseline_matches_current_fingerprints` 强制重验）⇒ **不用「哈希没变」洗掉人审闸门**；② 即便哈希变，**仍须跑一次变红重跑**（语义变过 ⇒ 不能只靠哈希说「没变」） |
-| **仍未闭合** | `harness/criteria/oracle.py`（判据**实现**）与 `title` / `source` 等顶层元数据仍不在哈希覆盖内 ⇒ 建议后续把 oracle **实现**的哈希也纳入回滚三元组 |
+| **仍未闭合** | `harness/criteria/oracle.py`（判据**实现**）与 `title` / `source` 等顶层元数据仍不在哈希覆盖内 ⇒ 建议后续把 oracle **实现**的哈希也纳入回滚三元组。**2026-12-01 进展**：`harness-eval-domain-contraction` 给 P1 加了**可机判的触发机制**（`harness/eval/commit_paths.py::p1_trigger_hits` + CLI `python3 -m harness.eval.cli p1-trigger --paths …`；清单 = ① `harness/criteria/**` ③ **评测侧路径解析实现** `harness/eval/projection.py`；口径与 ADR-0008 决策 4 一致：**提交历史 ∪ 净差分**，不用只看净差分）⇒ 本 change 自身命中 ① 与 ③ ⇒ P1 **必然触发**并同批交付（变红重跑 8/8 一致 + 100% 再审计 + 审计记录 `pilot-005` + 分母重算）。⚠ **通用机读触发点仍开放**（哈希层未变） |
 | **复现命令** | `grep -n "CRITERIA_KEYS\|TASKSET_KEYS" harness/eval/criteria_hash.py` |
 
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑

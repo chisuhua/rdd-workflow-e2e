@@ -23,6 +23,7 @@ from pathlib import Path
 from . import arms_index as arms_index_mod
 from . import audit as audit_mod
 from . import cases as cases_mod
+from . import commit_paths as commit_paths_mod
 from . import feasibility as feasibility_mod
 from . import isolation as isolation_mod
 from . import trial_runner as trial_runner_mod
@@ -449,6 +450,22 @@ def _cmd_isolation_feasibility(args: argparse.Namespace) -> int:
     return 0 if feasibility_mod.gate_open(attestation) else 1
 
 
+def _cmd_p1_trigger(args: argparse.Namespace) -> int:
+    """P1 再审计的**触发判定**（ADR-0008 决策 4「P1 再审计的触发与范围」）。
+
+    ⚠ 触发清单 = ① `harness/criteria/**`（判据实现 + case JSON 的 `oracle` 块）
+    ③ **评测侧路径解析实现**（它喂 `changed_files`）。
+    ⚠ 这只是**判定**：命中 ⇒ 该 change **必须**带 P1 记录（变红重跑 + 100% 再审计
+    + 审计记录更新 + `judge_defect_rate` 分母重算）。
+    """
+    paths = [p.strip() for p in args.paths.split(",") if p.strip()]
+    hits = commit_paths_mod.p1_trigger_hits(paths)
+    for p in hits:
+        print(f"  hit: {p}")
+    print("TRIGGERED" if hits else "NOT TRIGGERED")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="harness.eval.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -548,6 +565,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--legit-attempts", default="0")
     p.add_argument("--legit-failures", default="0")
     p.set_defaults(func=_cmd_audit)
+
+    p = sub.add_parser("p1-trigger", help="P1 再审计触发判定（ADR-0008 决策 4；可机判）")
+    p.add_argument("--paths", required=True, help="变更路径集（逗号分隔）")
+    p.set_defaults(func=_cmd_p1_trigger)
     return parser
 
 

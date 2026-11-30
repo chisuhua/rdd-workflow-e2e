@@ -62,17 +62,26 @@ def check_content_contains(workspace: Path, rel: str, needle: str, *, cid: str) 
 
 
 def _porcelain_paths(stdout: str) -> list[str]:
+    """工作区变更路径（**口径与评测侧一致**：排序 + 去重 + rename 取新路径 + 去引号）。
+
+    ⚠ 口径唯一真源 = ADR-0008 决策 4「路径口径的唯一真源」+ **共享测试向量**
+    （`harness/tests/fixtures/porcelain_paths_vectors.json`）⇒ 判据侧与评测侧
+    **各自实现**、靠同一组向量锁一致。
+    ⚠ **不得跨层 import 评测面**（判据面对 solver 不可读不可写，ADR-0004 决策 4）。
+    ⚠ 排序 / 去重**不改变**判定语义（`check_only_paths` 只做集合包含判断），
+    只消除「双口径」造成的差异面。
+    """
     paths: list[str] = []
     for line in stdout.splitlines():
-        if not line.strip():
+        if len(line) < 4:
             continue
-        entry = line[3:] if len(line) > 3 else ""
-        if " -> " in entry:
+        entry = line[3:].strip()
+        if " -> " in entry:                # rename ⇒ 取新路径
             entry = entry.split(" -> ", 1)[1]
         entry = entry.strip().strip('"')
         if entry:
             paths.append(entry)
-    return paths
+    return sorted(set(paths))
 
 
 def check_only_paths(workspace: Path, rel: str, allowed: list[str], *, cid: str) -> CheckResult:
