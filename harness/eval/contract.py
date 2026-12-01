@@ -49,6 +49,10 @@ def allowed_tokens(case: dict) -> set[str]:
     tokens.update(contract.get("forbidden_paths") or [])
     tokens.update(contract.get("allowed_write_paths") or [])
     tokens.update((case.get("fixture") or {}).keys())
+    # ⚠ `stage_artifact_paths` 是**判据侧**字段：**只进 `allowed_tokens` 白名单**
+    # （否则散文里提到它会误报「契约外字面串」），**不进 `render_prompt` 渲染**
+    # （ADR-0008 决策 4「阶段工件类适用性的机判」①）。
+    tokens.update(case.get("stage_artifact_paths") or [])
     content = contract.get("artifact_content")
     if content:
         tokens.add(content.strip())

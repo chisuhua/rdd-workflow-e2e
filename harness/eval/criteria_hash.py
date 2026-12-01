@@ -23,7 +23,7 @@ from pathlib import Path
 
 CRITERIA_KEYS: tuple[str, ...] = ("oracle",)
 TASKSET_KEYS: tuple[str, ...] = ("id", "fixture", "contract", "task_statement", "tier", "mutations",
-                                 "process_layer")
+                                 "process_layer", "stage_artifact_paths")
 
 
 def _hash(pairs: list[tuple[str, str]]) -> str:

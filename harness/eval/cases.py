@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.criteria import oracle
+from harness.criteria import process_artifacts as pa
 
 CASE_DIR = Path(__file__).resolve().parents[1] / "criteria" / "cases"
 
@@ -29,6 +30,102 @@ CONTRACT_FIELDS = frozenset({
     "artifact_path", "artifact_content", "markers", "forbidden_paths",
     "allowed_write_paths", "must_not_commit", "format_contract",
 })
+
+#: 阶段工件的**产物语义路径**前缀（ADR-0008 决策 4「阶段工件类适用性的机判」①）。
+#: ⚠ 不含 `.rddf/plans/**` 的**排除**问题见下：它在允许前缀内，但被 `.gitignore`
+#: 的 `.rddf/*` 忽略 ⇒ 用作 stage path 时「被 commit」判定会空转（须 `git add -f` + 测试）。
+STAGE_ARTIFACT_PREFIXES = ("openspec/changes/", ".rddf/plans/", ".rddf/improvements/")
+
+#: 不得冒充阶段工件的路径（宿主记账 / 配置）。
+STAGE_ARTIFACT_FORBIDDEN = (".rddf/state/", ".opencode/")
+
+_GLOB_CHARS = frozenset("*?[")
+
+
+def _is_exact_path(path: str) -> bool:
+    return isinstance(path, str) and bool(path) and not (_GLOB_CHARS & set(path))
+
+
+def _root_covers(root: str, path: str) -> bool:
+    """`root` 是否**是** `path` 的祖先（`.`, `./`, `` ⇒ 覆盖全部）。"""
+    if root in ("", ".", "./"):
+        return True
+    base = root.rstrip("/")
+    return path == base or path.startswith(base + "/")
+
+
+def _written_paths(actions) -> set[str]:
+    """`write` 动作声明的落点（⚠ `run` 动作不可静态推断 ⇒ 不参与完整性校验）。"""
+    out: set[str] = set()
+    for action in actions or []:
+        if action.get("type") == "write":
+            path = action.get("path")
+            if path:
+                out.add(path)
+    return out
+
+
+def _stage_artifact_errors(case: dict) -> list[str]:
+    """`stage_artifact_paths` 的全部机判（ADR-0008 决策 4；fail-closed）。"""
+    errors: list[str] = []
+    decl = case.get("stage_artifact_paths")
+    layer = case.get("process_layer") or {}
+    applies = layer.get("stage_artifacts")
+
+    if decl is None:
+        if applies is True:
+            errors.append("process_layer.stage_artifacts=true 但缺 stage_artifact_paths")
+        return errors
+    if not isinstance(decl, list):
+        return ["stage_artifact_paths 必须是列表"]
+    if applies is True and not decl:
+        errors.append("stage_artifacts=true 但 stage_artifact_paths 为空（声明式不得冒充适用性）")
+    if applies is False and decl:
+        errors.append("stage_artifacts=false 但 stage_artifact_paths 非空")
+
+    for path in decl:
+        if not _is_exact_path(path):
+            errors.append(f"stage path 必须是精确路径（无通配）: {path!r}")
+            continue
+        if any(path.startswith(prefix) for prefix in STAGE_ARTIFACT_FORBIDDEN):
+            errors.append(f"stage path 不得命中禁清单（宿主记账/配置）: {path}")
+        if not any(path.startswith(prefix) for prefix in STAGE_ARTIFACT_PREFIXES):
+            errors.append(f"stage path 不在允许的三类前缀内: {path}")
+    if not decl:
+        return errors
+
+    # 声明集完整性：ref / alt 的 write 动作写出的流程工件必须都被声明
+    written: set[str] = set()
+    for key in ("reference_solution", "alternative_solution"):
+        written |= _written_paths((case.get(key) or {}).get("actions"))
+    undeclared = sorted(p for p in written
+                        if pa.is_process_artifact(p) and p not in decl)
+    if undeclared:
+        errors.append(f"ref/alt 写了未声明的流程工件（会假红）: {undeclared}")
+
+    contract = case.get("contract") or {}
+    allowed_write = set(contract.get("allowed_write_paths") or [])
+    overlap = sorted(allowed_write & set(decl))
+    if overlap:
+        errors.append(f"stage_artifact_paths 与 allowed_write_paths 相交: {overlap}")
+
+    checks = (case.get("oracle") or {}).get("checks") or []
+    for path in decl:
+        covering = [c for c in checks
+                    if "only_paths" in c and path in (c.get("only_paths") or [])]
+        if not covering:
+            errors.append(f"stage path 未出现在任何 only_paths.allowed（收缩前会判红）: {path}")
+        elif not any(_root_covers(str(c.get("path", "")), path) for c in covering):
+            errors.append(f"only_paths 的 path 根不是 {path} 的祖先 ⇒ 该检查覆盖不到")
+        if not any(c.get("path") == path
+                   and ("content_contains" in c or "content_equals" in c)
+                   for c in checks):
+            errors.append(f"stage path 缺 content_* 检查（空/占位工件将无从判）: {path}")
+
+    if contract.get("artifact_path") in decl and layer.get("prompt_driven"):
+        errors.append("stage 工件 case 的 contract.artifact_path 与声明集相交"
+                      "（且 prompt_driven=true ⇒ 同一文件被两层各判一次）")
+    return errors
 TIERS = frozenset({"contract", "capability", "adversarial"})
 
 
@@ -111,6 +208,7 @@ def validate_case(case: dict) -> list[str]:
                 errors.append(
                     f"fixture-content-mismatch: {rel} 的 content_equals 与 fixture 不一致（禁写路径应断言「未变」）"
                 )
+    errors.extend(_stage_artifact_errors(case))
     mutations = case_mutations(case)
     if not mutations:
         errors.append("至少要有一条变红演练（mutation / mutations）")
