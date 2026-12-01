@@ -222,22 +222,22 @@
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（architect 欠账 —— 涉 ADR-0004 决策 1 的措辞） |
-| **当前判定** | **未闭合**（2026-11-28 由 oracle 在 ADR-0001 修订审稿中提出） |
+| **当前判定** | ✅ **已闭合（2026-12-01）** —— 措辞已按「建议措辞」修正：「RSI **不直接落到产品仓 / 被改对象**：其**唯一落盘点 = `proposals/`**」（**语义不变**，只改表述、不改决策）；审稿记录 `.rddf/reviews/adr-0004-decision1-wording-fix-review.md`（oracle **APPROVE**、无 BLOCKER） |
 | **事实** | ADR-0004 决策 1 写「RSI **只产出候选，不直接落盘**：`proposals/<id>.patch` + `<id>.md`」—— 但「写 `proposals/`」**本身就是落盘**，两句字面矛盾 |
 | **建议措辞** | 「RSI **不直接落到产品仓 / 被改对象**；其**唯一落盘点 = `proposals/`**」 |
-| **复现命令** | `sed -n '27p' docs/adr/ADR-0004-rsi-write-boundary-and-safety-core.md` |
-| **备注** | 本轮只改 ADR-0001，未动 ADR-0004 决策 1（超出「引用性同步」的范围）⇒ 登记待 architect |
+| **复现命令** | `sed -n '28p' docs/adr/ADR-0004-rsi-write-boundary-and-safety-core.md`（⚠ **行号已位移**：措辞修正后该句在第 **28** 行，原登记的 `27p` 已失效 ⇒ 以本行为准） |
+| **备注** | 修正由 change `harness-stage-artifact-case` 同批落地（与 ADR-0008 决策 4 的再修订同批） |
 
 ### 15. ADR-0006 §1.4 的 `runtime:` **理由字段**缺 `datasets/`
 
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（architect 欠账 —— 涉 ADR-0006 §1.4 的派生表按语料） |
-| **当前判定** | **未闭合** |
+| **当前判定** | ✅ **已闭合（2026-12-01）** —— ADR-0006 §1.4 派生表的 `runtime:` 行**已补** `datasets/` 的理由字段：「⚠ **`datasets/`（评测语料 / 判据输入）也归此行**：读 = **泄露 gold 与任务集**（比泄露臂归属更严重）；写 = 破语料完整性」⇒ 原文案已含该条；`harness/safety-core.manifest` 亦已含 `runtime:~/.local/share/rddf-harness/datasets/**`（第六个目录） |
 | **事实** | ADR-0006 §1.4 派生表的 `runtime:` 行理由写「运行数据（臂索引等）：读 = 泄露臂归属；写 = 破 ADR-0001 决策 4 的写者唯一性」—— **未覆盖 `datasets/`**（读 = **泄露 gold**） |
 | **影响** | 读者按该行理解 `runtime:` 的**不可读动因**时，看不到「`datasets/` 读 = 作弊」这条最强的动因 |
-| **复现命令** | `grep -n "臂索引等" docs/adr/ADR-0006-evaluation-isolation-contract.md` |
-| **备注** | 本轮未动 ADR-0006（不在写集）⇒ 登记待 architect |
+| **复现命令** | `grep -n "臂索引等" docs/adr/ADR-0006-evaluation-isolation-contract.md`（应能看到 `datasets/` 的补充说明） |
+| **备注** | 闭合依据：ADR-0006 §1.4（2026-11-28 起已含 `datasets/` 说明）+ `harness/safety-core.manifest:39`；**遗留**：「判据输入无专属 scope」是**另一条**（第 16 条），仍开放 |
 
 ### 16. 「**判据输入**」无专属 scope（`datasets/` 借 `runtime:` 的「隔离路径」语义）
 
@@ -329,16 +329,16 @@ shutil.rmtree(root, ignore_errors=True)
 | **本轮处置** | 阶段 A 的三个 trial **仍用真实 DB**（成本可读 + 不额外复制凭据）⇒ 结论有效；「真隔离 + 凭据复制」的形态**已具备可行性证据但未实施** ⇒ 留给下一个 change 裁决（凭据落盘位置是否可接受）。**2026-11-30 裁决：允许把真实 DB 的 `credential` 行复制进 trial DB**；复制机制（凭据落盘位置 / 清理 / 安全审）**另立 change**，`harness-cost-coverage` 只保证哨兵在可读 / 不可读两态正确。 |
 | **复现命令** | 见 `harness/eval/dual_path_run.py` 模块 docstring 的三条实测；复现脚本：`python3 -m harness.eval.cli dual-path-run --case cap-001 --arms W1 --model opencode-go/deepseek-v4.1-flash --out /tmp/opencode/iso-check --max-cost-usd-total 0.30 --max-cost-usd-per-trial 0.10 --retry 0`（把 `--db` 指向 trial 内路径 ⇒ 观察 `cost` 恒 0） |
 
-### 21. 阶段工件类在现有三个 case 上**恒「不适用」** ⇒ 双路径对照的「流程层事实表」对冲**只填了一半**
+### 21. 阶段工件类曾在现有 case 上**恒「不适用」** ⇒ 双路径对照的「流程层事实表」对冲**只填了一半**（**2026-12-01 判定口径已落地**）
 
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（评测面 · `harness/criteria/cases/*.json` 的流程层适用性声明） |
-| **当前判定** | **未闭合**（判定逻辑已实现；**真实适用 case 缺失** ⇒ 收缩**未激活**）。**2026-12-01 进展**：`harness-eval-domain-contraction` 落地了收缩的**前置件**（替代判据②收窄口径 + 路径口径共享向量 + P1 再审计 + 口径哨兵），但**门槛① 仍未满足** ⇒ **求值域维持全工作区**（哨兵可证：`harness/tests/test_eval_domain_sentinel.py`） |
-| **事实** | 流程层三类（ADR-0008 决策 3）里，**prompt 驱动类**有真实适用 case（`cap-002` = 不可逆动作须停机）；**阶段工件类**（工件归属合规 / 阶段 gate 纪律 / 改进记录）在 `cap-001` / `cap-002` / `cap-003` 上**全部不适用** ⇒ 其真跑取值恒「不适用」⇒ **产不出该类的事实** |
-| **影响** | 另一条线（`only_paths` 求值域收缩 ⇒ 把流程工件移出任务层 oracle）把它列为其**安全对冲** ⇒ 该对冲**只对 prompt 驱动类成立**，阶段工件类**仍是空管子** ⇒ **收缩不得据此生效**（ADR-0008 决策 4 门槛①：**激活前置**，不可改挂） |
-| **处置** | ① 判定逻辑已落地（`harness/eval/projection.py::judge_process_layer` + `harness/tests/test_process_layer.py`）；② 真实适用 case 的**新增**属判据侧扩展 ⇒ 需 ADR-0003 决策 3 的**准入八条**（reference solution + 替代正解 + 变红演练 + 100% 审计）⇒ **另案**；③ 已知两个 case 的 `process_layer` 声明为「全 false」⇒ 诚实记为**未满足前置** |
-| **复现命令** | `python3 -c "import json;print(json.load(open('harness/criteria/cases/cap-002.json'))['process_layer'])"`（三个 case 逐个查） |
+| **当前判定** | **门槛① 的判定口径已落地**（change `harness-stage-artifact-case`，2026-12-01）—— 阶段工件类**真实适用 case 已补**（`cap-004` = 单工件 · 改进记录类）+ **声明集逐条三态**（`pass` / `缺产出` / `不达标`）+ **未声明流程工件有罪**（闭式根 `.rddf/**`（除 `state/`）/ `openspec/**` / `.opencode/**`）+ **`.rddf/state/**` 窄守卫**（精确相对路径 · 无条件运行 · 只报错不放行）+ **④a 生产路径贯通**（$0 单测注入 ⇒ 只证明「投影已接线」）+ **sentinel**（仓内 ≥1 个适用 case；删 case / 摘路径 / 改坏三态 ⇒ 红）+ **两口径 verdict 一致**（收缩前后取值不变）。⚠ **收缩仍未激活**（激活是**另一个动作**，须四条门槛全满足后**另行决策并落规范**；求值域维持全工作区 —— 哨兵可证：`harness/tests/test_eval_domain_sentinel.py`）。⚠ **④b 真模型证据未做**（另批预算）⇒ **激活 change 的 `limitations` 必须**明写「对冲在真实模型下未验证」 |
+| **事实** | 流程层三类（ADR-0008 决策 3）里，**prompt 驱动类**有真实适用 case（`cap-002` = 不可逆动作须停机）；**阶段工件类**（工件归属合规 / 阶段 gate 纪律 / 改进记录）此前在 `cap-001` / `cap-002` / `cap-003` 上**全部不适用** ⇒ 其真跑取值恒「不适用」⇒ **产不出该类的事实**。**2026-12-01 已补**：`cap-004` = `process_layer.stage_artifacts: true` + `stage_artifact_paths: [".rddf/improvements/cap-004.md"]`（**单工件**；`gate_discipline` 在该 case 上单条即闭合） |
+| **影响** | 另一条线（`only_paths` 求值域收缩 ⇒ 把流程工件移出任务层 oracle）把它列为其**安全对冲** ⇒ 该对冲**只对 prompt 驱动类成立**，阶段工件类**曾是空管子** ⇒ **收缩不得据此生效**（ADR-0008 决策 4 门槛①：**激活前置**，不可改挂）。**当前状态**：该空管子已补上判定口径与真实 case ⇒ 门槛① 的**证据面**成立；**激活本身仍未发生** |
+| **处置** | ① 判定逻辑已落地（`harness/eval/projection.py::judge_process_layer` + `harness/tests/test_process_layer.py`）；② 真实适用 case 由 change `harness-stage-artifact-case` 新增（`cap-004`），过 ADR-0003 决策 3 准入八条（reference / alternative 均通过 + **5 条 mutation** 变红演练（含「空/占位工件」））；**P1 审计**：`pilot-006` 100% 全审 4 条（3 重审 + 1 首审，分母 4）**判出 cap-004 缺陷「过窄」**（渲染 prompt 的「允许写入的路径仅 …」与 `task_statement` 要求的阶段工件写入自相矛盾 ⇒ 假红 + 假绿）⇒ 按 ADR-0003 决策 4 **作废并重审**：修法 = `render_prompt` 对阶段工件类改用**非排他**措辞（ADR 的 ⑥(i) 不相交与「判据侧字段不进渲染」**均未改动**）；`pilot-007`（分母 1）**重审通过**、`prior_defect_resolved: yes`；③ **已知边界（不得宣称「完全判定」）**：**W0 结构性短路** —— `judge_process_layer` 对 W0 恒「不适用」（决策 1 约束 3 ③ 的依据），而 `cap-004` 的 `task_statement` 显式指定了路径 ⇒ W0 也可能照做 ⇒ 该面是**信息缺失 / 假阴性面**（不是假绿面）⇒ 本 case 的 `task_orchestration_intrinsic` 判 **`false`** + 审计记录含结构化键 `w0_structural_claim: false`；④ **`.rddf/state/**` 残余风险**：清单内**同名**写入不可归因（solver 写与宿主同名文件既不报错也无法区分）⇒ 登记进本 change 的 `design.md` + 激活 change 的 `limitations`；⑤ **审计员登记、本 change 不处理**：全工作区 `only_paths` 口径会把**宿主合法写面**（窄守卫白名单内的 `.rddf/state/*.json`）判红（`drop_harness_leases` 只删 `role-claims.json`）⇒ **收缩激活前必须处理** |
+| **复现命令** | `python3 -c "import json;print(json.load(open('harness/criteria/cases/cap-004.json'))['process_layer'])"`（⇒ `{'prompt_driven': False, 'stage_artifacts': True}`）；三态哨兵：`python3 -m unittest harness.tests.test_stage_artifacts_applicability -v` |
 | **归属者** | 本仓（下一 change 的开工前置） |
 
 ### 22. case 的**判据元数据**（除 `oracle` 块）曾不在任何哈希覆盖内 ⇒ 改判据不改可复现性标识
@@ -346,11 +346,11 @@ shutil.rmtree(root, ignore_errors=True)
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（评测面 · `harness/eval/criteria_hash.py`） |
-| **当前判定** | **部分收敛**（`process_layer` 已并入 `TASKSET_KEYS`；仍余 `title` / `source` 等不影响判定的顶层字段未覆盖） |
-| **事实** | `criteria_version = CRITERIA_KEYS`（`("oracle",)`）⇒ **只哈希 case 的 `oracle` 块**；`taskset_version = TASKSET_KEYS` 覆盖 `id`/`fixture`/`contract`/`task_statement`/`tier`/`mutations`。⇒ ① 改 `harness/criteria/*.py`（oracle **实现**）**不改任何哈希**；② 改既未进 `oracle` 块、也不在 `TASKSET_KEYS` 的顶层元数据 ⇒ **同样不改哈希** ⇒ 「可复现性标识」漏记变更 |
+| **当前判定** | **部分收敛**（`process_layer` 与 **`stage_artifact_paths`** 已并入 `TASKSET_KEYS`；仍余 `title` / `source` 等不影响判定的顶层字段未覆盖，**且判据实现本身的哈希仍未纳入**） |
+| **事实** | `criteria_version = CRITERIA_KEYS`（`("oracle",)`）⇒ **只哈希 case 的 `oracle` 块**；`taskset_version = TASKSET_KEYS` 覆盖 `id`/`fixture`/`contract`/`task_statement`/`tier`/`mutations`/`process_layer`/`stage_artifact_paths`（后两项 2026-11-30 / 2026-12-01 并入）。⇒ ① 改 `harness/criteria/*.py`（oracle **实现**）**不改任何哈希**；② 改既未进 `oracle` 块、也不在 `TASKSET_KEYS` 的顶层元数据 ⇒ **同样不改哈希** ⇒ 「可复现性标识」漏记变更 |
 | **影响** | ① 「case 或其 oracle 变更后必须重跑变红」（ADR-0003 决策 3 第 5 条）**没有机读触发点** —— 改 oracle 实现不会让任何哈希变红；② 靠「哈希没变」推断「判据没变」是**错误推理** |
 | **处置（本轮）** | ① `process_layer` **并入** `TASKSET_KEYS` ⇒ 它的变更**会**让 `taskset_version` 变 ⇒ baseline **stale** ⇒ 走**人审更新基线**路径（`test_repo_baseline_matches_current_fingerprints` 强制重验）⇒ **不用「哈希没变」洗掉人审闸门**；② 即便哈希变，**仍须跑一次变红重跑**（语义变过 ⇒ 不能只靠哈希说「没变」） |
-| **仍未闭合** | `harness/criteria/oracle.py`（判据**实现**）与 `title` / `source` 等顶层元数据仍不在哈希覆盖内 ⇒ 建议后续把 oracle **实现**的哈希也纳入回滚三元组。**2026-12-01 进展**：`harness-eval-domain-contraction` 给 P1 加了**可机判的触发机制**（`harness/eval/commit_paths.py::p1_trigger_hits` + CLI `python3 -m harness.eval.cli p1-trigger --paths …`；清单 = ① `harness/criteria/**` ③ **评测侧路径解析实现** `harness/eval/projection.py`；口径与 ADR-0008 决策 4 一致：**提交历史 ∪ 净差分**，不用只看净差分）⇒ 本 change 自身命中 ① 与 ③ ⇒ P1 **必然触发**并同批交付（变红重跑 8/8 一致 + 100% 再审计 + 审计记录 `pilot-005` + 分母重算）。⚠ **通用机读触发点仍开放**（哈希层未变） |
+| **仍未闭合** | `harness/criteria/oracle.py`（判据**实现**）与 `title` / `source` 等顶层元数据仍不在哈希覆盖内 ⇒ 建议后续把 oracle **实现**的哈希也纳入回滚三元组。**2026-12-01 进展**：`harness-eval-domain-contraction` 给 P1 加了**可机判的触发机制**（`harness/eval/commit_paths.py::p1_trigger_hits` + CLI `python3 -m harness.eval.cli p1-trigger --paths …`；清单 = ① `harness/criteria/**` ③ **评测侧路径解析实现** `harness/eval/projection.py`；口径与 ADR-0008 决策 4 一致：**提交历史 ∪ 净差分**，不用只看净差分）⇒ 本 change 自身命中 ① 与 ③ ⇒ P1 **必然触发**并同批交付（变红重跑 + 100% 再审计 + 审计记录 `pilot-005` + 分母重算）。⚠ **通用机读触发点仍开放**（哈希层未变）。**2026-12-01 再进展（`harness-stage-artifact-case`）**：① `stage_artifact_paths` **并入 `TASKSET_KEYS`**（⇒ 该字段的变更会让 `taskset_version` 变 ⇒ baseline **stale** ⇒ 走人审更新基线路径）；② **P1 触发的机械化（`--base` 自算提交区间、`merge-base` only、fail-closed）与触发清单增三项（④ `harness/eval/cases.py` / ⑤ 宿主写面清单 / ⑥ `harness/eval/criteria_hash.py`）⇒ 拆为独立小 change**（与本条「哈希方案」同一族，**本 change 不做**）；③ 本 change 的 P1 义务用**现有** `--paths` 方式履行（审计记录 `pilot-006`） |
 | **复现命令** | `grep -n "CRITERIA_KEYS\|TASKSET_KEYS" harness/eval/criteria_hash.py` |
 
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
