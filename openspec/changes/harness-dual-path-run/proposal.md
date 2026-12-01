@@ -93,6 +93,14 @@
 
 ## Acceptance
 
+> ⚠ **2026-12-01 验收更正（AC-10 / AC-11）**：这两条的原文本与**已交付实现相反** ——
+> 实现**刻意**把 `OPENCODE_DB` 指向**真实 DB**（`harness/eval/arm_runtime.py:177-187`：
+> 2026-11-29 实测「成本只能从含 provider credential 行的真实 DB 读」），实跑证据可证
+> （3 个 trial 的 session 行落在真实 DB，run 目录无 trial DB）。该偏离当时已登记在
+> `design.md` §8 第 2 条与 `known-gaps` #20，但 AC 文本未同步 ⇒ 本次按**已交付行为**更正。
+> ⚠ **trial 级 DB 隔离不在本 change 范围**：由后续 change `harness-db-isolation-credentials`
+> （ADR-0009：`db/<run_id>/trial-<n>.db` + 真实 DB 只读 + credential 注入）实现。
+
 **Task 1 预检（花钱 ~$0.01，最先做）**
 
 - [x] **成本可读**：1 次最小真跑 ⇒ trial DB 的 `session_v2.cost` **非 null** 且 `cost_coverage == 1`；否则**停在 Task 1** 并输出三备选。
@@ -107,9 +115,8 @@
 - [x] **PATH / env 条件化**：禁用臂的 solver 子进程 `command -v rddf` 失败、`RDD_WORKFLOW_REPO`/`PYTHONPATH` 为空（子进程自报）。
 - [x] **配置复制白名单**：被复制文件集合逐项 diff == 白名单（无 `.env` / `.git` / `node_modules` / `skills/`）。
 - [x] **凭据路径正确**：`MINIMAX_API_KEY` 在 solver 进程内可见（来自 `.env` 显式注入，**不是** `auth.json` 软链）。
-- [x] **session 库独立**：trial 的 `OPENCODE_DB` 在 trial 内绝对路径，**不是**真实 `opencode-local.db`。
-- [x] **不污染**：trial 前后 `~/.agents/skills` / `~/.config/opencode` / `~/.local/share/opencode/` / `~/.local/share/rddf-harness/`
-      的目录集合 + mtime 均不变；两仓 `git status` 前后快照 diff 为空。
+- [x] **session 库指向显式化**（⚠ 2026-12-01 按已交付行为更正，原文为「session 库独立：trial 的 `OPENCODE_DB` 在 trial 内绝对路径，不是真实 `opencode-local.db`」）：`OPENCODE_DB` 由 `arm_runtime` **显式**写入 solver env（不继承父进程、不软链 `auth.json`），**值 = 真实 DB 的绝对路径** —— 因为 2026-11-29 实测「成本只能从含 provider credential 行的真实 DB 读」；**trial 级 DB 隔离不在本 change 范围**（由 `harness-db-isolation-credentials` / ADR-0009 实现）。
+- [x] **不污染（追加式）**（⚠ 2026-12-01 按已交付行为更正，原文要求 `~/.local/share/opencode/` 的 mtime 也不变）：trial 前后 `~/.agents/skills` / `~/.config/opencode` / `~/.local/share/rddf-harness/` 的**目录集合 + mtime 不变**；`~/.local/share/opencode/` **允许追加** session 行（读成本的唯一途径，见上一 AC），但**不得修改既有行**；两仓 `git status` 前后快照 diff 为空。
 
 **B 组：solver（dry-run 层）**
 
