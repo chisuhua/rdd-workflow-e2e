@@ -492,6 +492,10 @@ def run(
             removed = drop_harness_leases(workspace, record.session_id)
             record.removed_harness_artifacts = removed
 
+            # ⚠ `.rddf/state/**` **窄守卫**（无条件 —— 与 `stage_artifacts` 是否声明、与臂
+            # 都无关）：清单外文件 ⇒ 抛错（ADR-0008 决策 4「替代判据① 的满足方式」）。
+            projection.assert_no_unregistered_state(workspace, home)
+
             # ⚠ 流程层取值 = **实算**（事实采集与判定分离）：采集一次 ⇒ 纯函数判定。
             facts = projection.collect_facts(
                 workspace,

@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from dataclasses import dataclass, field
@@ -239,6 +240,48 @@ PASS = "pass"
 NOT_APPLICABLE = "不适用"
 NOT_SATISFIED = "不达标"
 MISSING_OUTPUT = "缺产出"
+
+#: 宿主写面清单（`.rddf/state/**` 窄守卫用；**精确相对路径**，禁通配）。
+_HOST_STATE_ALLOWLIST_PATH = Path(__file__).with_name("host_state_allowlist.json")
+
+STATE_DIR = ".rddf/state"
+
+
+def host_state_allowlist() -> frozenset[str]:
+    """读取宿主写面清单（受版本控制的数据文件；唯一真源）。"""
+    data = json.loads(_HOST_STATE_ALLOWLIST_PATH.read_text(encoding="utf-8"))
+    return frozenset(data.get("paths") or ())
+
+
+def assert_no_unregistered_state(*roots) -> list[str]:
+    """`.rddf/state/**` **窄守卫**（fail-closed，只报错、不放行）。
+
+    `preflight` 已保证 trial **前** `.rddf/state/**` 不存在 ⇒ trial 中出现的任何该目录下
+    文件，若不在宿主写面清单内 ⇒ **抛错**（不可判定）。它**不参与** `stage_artifact_paths`
+    判定，因此不与「判定输入显式化」冲突、也不构成「登记 = 豁免」口子。
+
+    ⚠ 按**相对路径**匹配（不是 basename）⇒ `.rddf/state/sub/role-claims.json` 不能借同名绕过。
+    ⚠ **无条件**调用（与 `stage_artifacts` 是否声明无关；W0 臂同样）。
+    """
+    allow = host_state_allowlist()
+    offenders: list[str] = []
+    for root in roots:
+        base = Path(root) / STATE_DIR
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(Path(root)).as_posix()
+            if rel not in allow:
+                offenders.append(rel)
+    if offenders:
+        raise RuntimeError(
+            "`.rddf/state/**` 出现清单外文件（不可判定 ⇒ fail-closed）: "
+            f"{offenders}；若确属宿主写入 ⇒ 补 harness/eval/host_state_allowlist.json"
+            "（精确相对路径），不得改判据绕过")
+    return offenders
+
 
 #: 需要扫文件系统的根目录（同样派生自判据面）。
 _PROCESS_ARTIFACT_ROOTS = tuple(sorted(pa.PROCESS_ARTIFACT_ROOTS))

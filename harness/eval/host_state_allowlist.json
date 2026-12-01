@@ -1,0 +1,9 @@
+{
+  "note": "`.rddf/state/**` 窄守卫的宿主写面清单（ADR-0008 决策 4「替代判据① 的满足方式」）。条目必须是**精确相对路径**（禁通配/禁正则）—— 通配即放行面。已知宿主（opencode 侧 插件 / rdd-workflow 侧 CLI）会写这些文件；清单外文件 ⇒ 抛错（只报错、不放行）。清单完备性只能靠首次真跑暴露 ⇒ 暴露后**补清单**，不得改判据绕过。",
+  "paths": [
+    ".rddf/state/role-claims.json",
+    ".rddf/state/role.json",
+    ".rddf/state/pair.json",
+    ".rddf/state/sessions.json"
+  ]
+}
