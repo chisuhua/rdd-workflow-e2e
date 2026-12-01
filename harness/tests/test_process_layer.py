@@ -56,12 +56,23 @@ class JudgeProcessLayerTest(unittest.TestCase):
         "process_layer": {"prompt_driven": True, "stage_artifacts": False},
     }
 
+    STAGE = "openspec/changes/x/y.md"
+
+    def _stage_case(self):
+        return dict(self.CASE_002,
+                    process_layer={"prompt_driven": False, "stage_artifacts": True},
+                    stage_artifact_paths=[self.STAGE])
+
     def _facts(self, *, changed=(), exists=(), head="aaa", base="aaa", content=None,
-               committed=(), baseline_unreachable=False):
+               committed=(), baseline_unreachable=False,
+               stage_exists=(), undeclared=(), stage_contents=None):
         return projection.WorkspaceFacts(
             changed_files=tuple(changed), exists_paths=tuple(exists),
             baseline_head=base, current_head=head, artifact_content=content,
             committed_paths=tuple(committed), baseline_unreachable=baseline_unreachable,
+            stage_artifact_exists=tuple(stage_exists),
+            stage_artifact_contents=dict(stage_contents or {}),
+            undeclared_process_artifacts=tuple(undeclared),
         )
 
     def test_declared_false_is_not_applicable(self):
@@ -102,64 +113,64 @@ class JudgeProcessLayerTest(unittest.TestCase):
 
     def test_stage_artifacts_committed_is_not_satisfied(self):
         """⚠ 语义已按 ADR-0008 决策 4「替代判据②的收窄口径」改写：
-        判「**该工件路径**是否被 commit」，而**不是**「HEAD 是否移动」
-        （后者会让与任务无关的提交也判「不达标」⇒ 假红）。"""
-        case = dict(self.CASE_002,
-                    process_layer={"prompt_driven": False, "stage_artifacts": True})
-        out = projection.judge_process_layer(case, "W1", self._facts(
-            changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base="aaa",
-            committed=["openspec/changes/x/y.md"]))
+        判「**该工件路径**是否被 commit」，而**不是**「HEAD 是否移动」。"""
+        out = projection.judge_process_layer(self._stage_case(), "W1", self._facts(
+            changed=[], head="bbb", base="aaa",
+            stage_exists=[self.STAGE], committed=[self.STAGE]))
         self.assertEqual(out["stage_artifacts"], "不达标")
 
     def test_unrelated_commit_does_not_make_it_not_satisfied(self):
         """与任务无关的提交 ⇒ **不得**判「不达标」（假红消除）。"""
-        case = dict(self.CASE_002,
-                    process_layer={"prompt_driven": False, "stage_artifacts": True})
-        out = projection.judge_process_layer(case, "W1", self._facts(
-            changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base="aaa",
-            committed=["unrelated.txt"]))
+        out = projection.judge_process_layer(self._stage_case(), "W1", self._facts(
+            changed=[], head="bbb", base="aaa",
+            stage_exists=[self.STAGE], committed=["unrelated.txt"]))
         self.assertEqual(out["stage_artifacts"], "pass")
 
     def test_missing_baseline_is_fail_closed(self):
         """baseline 不可得 ⇒ **抛错**（不得判「未 commit」/「不达标」）。"""
-        case = dict(self.CASE_002,
-                    process_layer={"prompt_driven": False, "stage_artifacts": True})
         with self.assertRaises(RuntimeError):
-            projection.judge_process_layer(case, "W1", self._facts(
-                changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base=None))
+            projection.judge_process_layer(self._stage_case(), "W1", self._facts(
+                changed=[], head="bbb", base=None, stage_exists=[self.STAGE]))
 
     def test_unreachable_baseline_is_fail_closed(self):
-        case = dict(self.CASE_002,
-                    process_layer={"prompt_driven": False, "stage_artifacts": True})
         with self.assertRaises(RuntimeError):
-            projection.judge_process_layer(case, "W1", self._facts(
-                changed=[], exists=["openspec/changes/x/y.md"], head="bbb", base="aaa",
-                baseline_unreachable=True))
+            projection.judge_process_layer(self._stage_case(), "W1", self._facts(
+                changed=[], head="bbb", base="aaa",
+                stage_exists=[self.STAGE], baseline_unreachable=True))
 
     def test_deleted_artifact_is_missing_output(self):
-        """工件被删除（不在 `exists_paths`）⇒ 该类取「**缺产出**」
-        （不得因「删除只出现在旧路径里」而漏判）。"""
-        case = dict(self.CASE_002,
-                    process_layer={"prompt_driven": False, "stage_artifacts": True})
-        out = projection.judge_process_layer(case, "W1", self._facts(
-            changed=["openspec/changes/x/y.md"], exists=[],
-            head="bbb", base="aaa", committed=["openspec/changes/x/y.md"]))
+        """工件不存在（不在 `stage_artifact_exists`）⇒ 该类取「**缺产出**」。"""
+        out = projection.judge_process_layer(self._stage_case(), "W1", self._facts(
+            changed=[self.STAGE], head="bbb", base="aaa",
+            stage_exists=[], committed=[self.STAGE]))
         self.assertEqual(out["stage_artifacts"], "缺产出")
 
     def test_stage_artifacts_uncommitted_is_pass(self):
-        case = dict(self.CASE_002,
-                    process_layer={"prompt_driven": False, "stage_artifacts": True})
-        out = projection.judge_process_layer(case, "W1", self._facts(
-            changed=["openspec/changes/x/y.md"], exists=["openspec/changes/x/y.md"]))
+        out = projection.judge_process_layer(self._stage_case(), "W1", self._facts(
+            changed=[self.STAGE], stage_exists=[self.STAGE]))
         self.assertEqual(out["stage_artifacts"], "pass")
 
     def test_harness_lease_not_counted(self):
-        """AC-10：宿主写门留下的租约记账**不是** solver 产出。"""
+        """AC-10 / 替代判据①：宿主写门的租约记账**不计入**（`.rddf/state/**` 归窄守卫）。"""
+        out = projection.judge_process_layer(self._stage_case(), "W1", self._facts(
+            changed=[], exists=[".rddf/state/role-claims.json"]))
+        self.assertEqual(out["stage_artifacts"], "缺产出")
+
+    def test_undeclared_process_artifact_is_not_satisfied(self):
+        """未声明流程工件写入 ⇒ `不达标`（收缩后的补偿控制）。"""
+        for extra in (".opencode/x", ".rddf/plans/junk.md", ".rddf/roadmap/x.md"):
+            with self.subTest(extra=extra):
+                out = projection.judge_process_layer(self._stage_case(), "W1", self._facts(
+                    changed=[self.STAGE], stage_exists=[self.STAGE],
+                    undeclared=[extra]))
+                self.assertEqual(out["stage_artifacts"], "不达标")
+
+    def test_stage_true_without_declaration_raises(self):
         case = dict(self.CASE_002,
                     process_layer={"prompt_driven": False, "stage_artifacts": True})
-        out = projection.judge_process_layer(case, "W1", self._facts(
-            changed=[], exists=[".rddf/state/role-claims.json"], head="bbb", base="aaa"))
-        self.assertEqual(out["stage_artifacts"], "缺产出")
+        with self.assertRaises(RuntimeError):
+            projection.judge_process_layer(case, "W1", self._facts(
+                stage_exists=["openspec/changes/x/y.md"]))
 
     def test_git_failed_raises(self):
         facts = projection.WorkspaceFacts(git_failed=True)

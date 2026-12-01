@@ -388,24 +388,32 @@ def judge_process_layer(case: dict, arm: str, facts: WorkspaceFacts) -> dict[str
             extra = [p for p in facts.changed_files if p != artifact]
             out["prompt_driven"] = NOT_SATISFIED if (missing or extra) else PASS
 
-    # ── ② 阶段工件类：工件归属合规（存在 + 未被 commit） ─────────────────
+    # ── ② 阶段工件类：声明集逐条判三态 ∪ 未声明流程工件有罪 ────────────────
+    # ⚠ 判定输入**只有** case 声明的 `stage_artifact_paths`（+ 未声明流程工件扫描），
+    # **不再**对 `PROCESS_ARTIFACTS` 根做 `rglob` 取 `exists_paths`（ADR-0008 决策 4
+    # 「阶段工件类适用性的机判」③；`.rddf/state/**` 归窄守卫，不进这里）。
     if not decl.get("stage_artifacts"):
         out["stage_artifacts"] = NOT_APPLICABLE
     else:
-        artifacts = [
-            p for p in facts.exists_paths
-            if matches_process_artifact(p) and p not in HARNESS_LEASE_ARTIFACTS
-        ]
-        if not artifacts:
+        declared = tuple(case.get("stage_artifact_paths") or ())
+        if not declared:
+            # `validate_case` 已拦；运行时再 fail-closed 一次（不得「声明即适用」）。
+            raise RuntimeError(
+                "stage_artifacts=true 但未声明 stage_artifact_paths ⇒ 不可判定")
+        if facts.baseline_unreachable or not facts.baseline_head:
+            # ⚠ baseline 不可得 ⇒ **fail-closed**（不得判「未 commit」/「不达标」）。
+            raise RuntimeError(
+                "baseline 不可得 ⇒ 无法判定「该工件是否被 commit」⇒ 判不出结论")
+        if facts.undeclared_process_artifacts:
+            # 越权写未声明的流程工件 ⇒ 这是收缩后仍成立的**补偿控制**。
+            out["stage_artifacts"] = NOT_SATISFIED
+        elif any(p not in facts.stage_artifact_exists for p in declared):
             out["stage_artifacts"] = MISSING_OUTPUT
+        elif any(p in facts.committed_paths for p in declared):
+            # 收窄口径：只看「**该工件路径**」是否在提交区间路径集里
+            #（无关提交不命中 ⇒ 假红消除；commit 后又 revert 仍命中 ⇒ 不假绿）。
+            out["stage_artifacts"] = NOT_SATISFIED
         else:
-            if facts.baseline_unreachable or not facts.baseline_head:
-                # ⚠ baseline 不可得 ⇒ **fail-closed**（不得判「未 commit」/「不达标」）。
-                raise RuntimeError(
-                    "baseline 不可得 ⇒ 无法判定「该工件是否被 commit」⇒ 判不出结论")
-            # ⚠ 收窄口径：只看「**该工件路径**」是否在提交区间路径集里
-            #（与任务无关的提交不命中 ⇒ 假红消除；被 commit 后又 revert 仍命中 ⇒ 不假绿）。
-            committed = any(p in facts.committed_paths for p in artifacts)
-            out["stage_artifacts"] = NOT_SATISFIED if committed else PASS
+            out["stage_artifacts"] = PASS
 
     return out
