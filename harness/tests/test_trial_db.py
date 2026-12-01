@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from harness.eval import trial_db
+from harness.tests._tmp import tmp_root
 
 
 def _make_credential_db(path: Path, rows: int = 3) -> None:
@@ -40,7 +41,7 @@ class TrialDbPathTests(unittest.TestCase):
     def test_empty_run_id_is_rejected(self):
         with self.assertRaises(ValueError):
             trial_db.trial_db_path(run_id="", trial_index=1,
-                                   root=Path("/tmp/opencode/x"))
+                                   root=tmp_root() / "x")
 
     def test_chmod_private_is_strict_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

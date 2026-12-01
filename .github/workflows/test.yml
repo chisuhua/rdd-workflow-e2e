@@ -11,7 +11,7 @@ on:
 
 jobs:
   test:
-    name: bats (Ubuntu 22.04)
+    name: bats + harness unit tests (Ubuntu 22.04)
     runs-on: ubuntu-22.04
     timeout-minutes: 15
 
@@ -31,6 +31,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y jq python3-jsonschema
+
+      # ⚠ 固定 python 版本：本地开发/验证用的是 3.12；runner 默认的 3.10 **未经验证**
+      # ⇒ 固定到已验证版本，避免「CI 因解释器差异红」这种与判据无关的噪声。
+      - name: Set up Python (unit tests)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Install bats-core 1.10+ (apt ships 1.2 which is too old)
         run: |
@@ -55,6 +62,49 @@ jobs:
           #   实测（2026-11-26）：`--depth 1` ⇒ 9 条红；完整克隆 ⇒ 0 条。
           #   代价：仓很小（配置仓），完整克隆的耗时可接受。
           git clone "https://github.com/chisuhua/opencode-config.git" "$HOME/.config/opencode"
+
+      # ⚠ 测试床 fixture：CI 上 **opencode 未安装** ⇒ 它的内置 skill（如 `cmake`）
+      #   不在 `~/.agents/skills` ⇒ harness 单测里「存在非叠加层 skill」的断言
+      #   没有事实基础（本地有）。补一个**普通目录** skill（非软链 ⇒ 非叠加层）即可。
+      - name: "Fixture: non-overlay skill (harness unit tests)"
+        run: |
+          mkdir -p "$HOME/.agents/skills/cmake"
+          printf '%s\n' \
+            '---' \
+            'name: cmake' \
+            'description: CI fixture（普通目录 ⇒ 非叠加层）—— 仅供 harness 单测的分类断言。' \
+            '---' \
+            '' \
+            '# CI fixture' > "$HOME/.agents/skills/cmake/SKILL.md"
+          ls "$HOME/.agents/skills" | head -5
+
+      # ⚠ 判据 / 契约 / 台账一致性的回归网（harness/tests）——**之前不在 CI**，
+      #   只在本地生效 ⇒ 判据改坏在 PR 上不会变红。
+      #   skip 纪律（ADR-0003 决策 8）：runner 读 executed/pass/fail/skip 四元组，
+      #   「全 skip 但 0 新增失败」判红，未登记的 skip 判红。
+      #   ⚠ 必须排在「克隆 opencode 配置仓」**之后**：harness 的臂 HOME 构造要复制
+      #   真实 `~/.config/opencode`（治理面白名单）⇒ 配置仓缺失 ⇒ 断言无事实基础。
+      - name: Run harness unit tests (skip discipline)
+        run: |
+          set -e
+          # ⚠ 与 bats 步骤**同一**口径：叠加层判定锚 rdd-workflow 仓根
+          #   （CI 里装在**临时克隆路径** ⇒ 不导出该变量 ⇒ `is_overlay` 全判 False
+          #   ⇒ 遮蔽断言**假绿**）。
+          if [ -e "$HOME/.agents/skills/rdd-workflow" ]; then
+            RDD_WORKFLOW_REPO=$(readlink -f "$HOME/.agents/skills/rdd-workflow")
+            export RDD_WORKFLOW_REPO
+            echo "RDD_WORKFLOW_REPO=$RDD_WORKFLOW_REPO"
+          else
+            echo "❌ 缺 ~/.agents/skills/rdd-workflow ⇒ 叠加层判定无锚点" >&2
+            exit 1
+          fi
+          # ⚠ `rddf` CLI（install.sh --global 装到 ~/.local/bin）**必须在 PATH 上**：
+          #   启用臂（W2）的遮蔽断言要求「PATH 上有 rddf」（它是叠加层的声明环境）；
+          #   禁用臂（W0/W1）则由 harness 主动从 PATH 里剔除 `~/.local/bin`。
+          #   ⚠ GH runner 的默认 PATH **不含** ~/.local/bin ⇒ 必须显式补。
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v rddf
+          python3 tests/scripts/run_unit_tests.py
 
       - name: Install bun（plan-topics CLI 以 bun 运行）
         run: |

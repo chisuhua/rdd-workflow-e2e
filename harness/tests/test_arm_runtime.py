@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from harness.eval import arm_runtime as ar  # noqa: E402
+from harness.tests._tmp import tmp_root  # noqa: E402
 
 
 class StopServiceStrictTest(unittest.TestCase):
@@ -75,6 +76,18 @@ class OverlayClassificationTest(unittest.TestCase):
         non = ar.non_overlay_skills()
         self.assertIn("cmake", non)
         self.assertNotIn("deps", non)
+
+    def test_non_overlay_skills_are_same_set_in_every_arm(self):
+        """⚠ **关系式**断言（不依赖具体 skill 名）：各臂的非叠加层集合**逐项相同**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            sets = {}
+            for arm in ("W0", "W1", "W2"):
+                home = ar.build_arm_home(Path(tmp), arm=arm)
+                skills_dir = home / ".agents" / "skills"
+                sets[arm] = {p.name for p in skills_dir.iterdir()
+                             if not ar.is_overlay_in(home, p.name)}
+        self.assertEqual(sets["W1"], sets["W2"])
+        self.assertEqual(sets["W0"], sets["W1"])
 
     def test_overlay_contains_more_than_rdd_prefix(self):
         overlay = ar.overlay_skills()
@@ -187,11 +200,31 @@ class SolverEnvTest(unittest.TestCase):
         ar.assert_no_session_poison({"PATH": "/usr/bin"})
 
 
+class RepoRootSanityTest(unittest.TestCase):
+    """⚠ **防空转**：`RDD_WORKFLOW_REPO` 指错 ⇒ 叠加层分类**全部失效**
+    （软链目标不在仓根下 ⇒ `is_overlay` 恒 False）⇒ 遮蔽断言**假绿**。
+
+    ⇒ 这条是 CI 的**假绿防线**：CI 里 rdd-workflow 装在临时克隆路径 ⇒ 必须导出
+    `RDD_WORKFLOW_REPO` ⇒ 指错时本条变红。
+    """
+
+    def test_overlay_classification_is_not_vacuous(self):
+        root = ar.SKILLS_ROOT
+        if not root.is_dir():
+            self.fail(f"skills 根不存在：{root} ⇒ harness 的环境前置不满足")
+        candidates = [p.name for p in root.iterdir() if p.name.startswith("rdd-")]
+        if not candidates:
+            self.fail(f"skills 根里没有 rdd-* 条目（{root}）⇒ 无从判断叠加层分类")
+        self.assertTrue(
+            any(ar.is_overlay(name) for name in candidates),
+            f"RDD_WORKFLOW_REPO={ar.RDD_WORKFLOW_REPO} 不可达 ⇒ 叠加层分类失效（假绿面）")
+
+
 class OverlayRootTest(unittest.TestCase):
     """判定根可注入 + 前缀误判修正 + 悬空软链（AC-4 / AC-7 / AC-8）。"""
 
     def _home_with_links(self, names_targets):
-        root = Path(tempfile.mkdtemp(prefix="overlay-root-", dir="/tmp/opencode"))
+        root = Path(tempfile.mkdtemp(prefix="overlay-root-", dir=tmp_root()))
         self.addCleanup(shutil.rmtree, root, True)
         skills = root / ".agents" / "skills"
         skills.mkdir(parents=True)
@@ -201,7 +234,7 @@ class OverlayRootTest(unittest.TestCase):
 
     def test_root_is_injectable(self):
         """真实根里没有的名字，在指定根下能被认出（AC-4）。"""
-        repo = Path(tempfile.mkdtemp(prefix="fake-repo-", dir="/tmp/opencode"))
+        repo = Path(tempfile.mkdtemp(prefix="fake-repo-", dir=tmp_root()))
         self.addCleanup(shutil.rmtree, repo, True)
         home = self._home_with_links({"tmp-only": repo})
         # ⚠ 必须把判定目标也 mock 成这个临时 repo —— 否则软链目标不在
@@ -216,7 +249,7 @@ class OverlayRootTest(unittest.TestCase):
 
     def test_prefix_sibling_is_not_overlay(self):
         """/repo 与 /repo-sibling：后者不在 repo 下（AC-8）。"""
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory(dir=tmp_root()) as tmp:
             base = Path(tmp)
             repo = base / "rddf-repo"
             repo.mkdir()
@@ -228,11 +261,11 @@ class OverlayRootTest(unittest.TestCase):
 
     def test_dangling_symlink_is_not_overlay(self):
         """悬空软链不可用 ⇒ 不算叠加层（禁用臂不得假红）（AC-7）。"""
-        home = self._home_with_links({"dangling": Path("/tmp/opencode/definitely-missing-xyz")})
+        home = self._home_with_links({"dangling": tmp_root() / "definitely-missing-xyz"})
         self.assertNotIn("dangling", ar.overlay_names_in(home))
 
     def test_missing_skills_dir_is_empty(self):
-        root = Path(tempfile.mkdtemp(prefix="overlay-empty-", dir="/tmp/opencode"))
+        root = Path(tempfile.mkdtemp(prefix="overlay-empty-", dir=tmp_root()))
         self.addCleanup(shutil.rmtree, root, True)
         self.assertEqual(ar.overlay_names_in(root), set())
 

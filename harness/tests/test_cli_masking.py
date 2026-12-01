@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from harness.eval import cli  # noqa: E402
+from harness.tests._tmp import tmp_root  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -63,7 +64,7 @@ class CmdMaskingPayloadTest(unittest.TestCase):
     """`_cmd_masking` 从 payload 重建 `Environment` 时三态不丢（AC-9）。"""
 
     def _captured(self, payload):
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory(dir=tmp_root()) as tmp:
             p = Path(tmp) / "env.json"
             p.write_text(json.dumps(payload), encoding="utf-8")
             captured = {}

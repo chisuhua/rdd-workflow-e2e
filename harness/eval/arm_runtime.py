@@ -38,7 +38,12 @@ from pathlib import Path
 SKILLS_ROOT = Path.home() / ".agents" / "skills"
 
 #: rdd-workflow 仓（叠加层的真实源）。
-RDD_WORKFLOW_REPO = Path("/workspace/main/rdd-workflow")
+#: ⚠ **可由环境变量覆盖**（默认不变）：CI 里 rdd-workflow 装在**临时克隆路径**
+#: （`install_testbed.sh --clone` ⇒ `/tmp/rdd-workflow-*`）⇒ 写死本机路径会让
+#: 叠加层判定（`is_overlay`）**全部失效**（软链目标不在仓根下）⇒ 遮蔽断言假红。
+#: ⇒ 取值口径与 bats 工作流一致：`RDD_WORKFLOW_REPO=$(readlink -f ~/.agents/skills/rdd-workflow)`。
+#: ⚠ **默认值逐字不变** ⇒ 本机行为零变化（未设该变量时）。
+RDD_WORKFLOW_REPO = Path(os.environ.get("RDD_WORKFLOW_REPO", "/workspace/main/rdd-workflow"))
 
 #: 从真实配置复制的白名单（**不整目录复制**）。
 GOVERNANCE_WHITELIST = (

@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from harness.eval import feasibility, probe  # noqa: E402
 
+#: 集成层的**三项外部前置**（缺任一项 ⇒ **跳过**，不是 error）。
+#: ⚠ 与 `tests/scripts/unit_test_skip_allowlist.json` 的
+#: `probe_integration_unavailable` 条件**同一判定** ⇒ 跳过可被登记、被计数。
 HAVE_SUDO = subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0
+HAVE_SETPRIV = shutil.which("setpriv") is not None
+HAVE_SYSTEM_PYTHON = os.path.exists("/usr/bin/python3")
+PROBE_INTEGRATION_MISSING = [
+    name for name, ok in (("passwordless sudo", HAVE_SUDO),
+                          ("setpriv", HAVE_SETPRIV),
+                          ("/usr/bin/python3", HAVE_SYSTEM_PYTHON)) if not ok
+]
 
 
 class AttestationTest(unittest.TestCase):
@@ -99,8 +110,9 @@ class ProbeIdentityIntegrationTest(unittest.TestCase):
     """需 sudo + setpriv；无则 skip 并**记为 skipped、不计 pass**。"""
 
     def setUp(self):
-        if not HAVE_SUDO:
-            self.skipTest("无 passwordless sudo ⇒ 集成层 skipped（不计 pass）")
+        if PROBE_INTEGRATION_MISSING:
+            self.skipTest("集成层前置不满足（缺 %s）⇒ skipped（不计 pass）"
+                          % "、".join(PROBE_INTEGRATION_MISSING))
 
     def test_self_reported_euid_differs_from_runner(self):
         with tempfile.TemporaryDirectory() as tmp:

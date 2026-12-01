@@ -1,0 +1,8 @@
+schema: spec-driven
+created: 2026-12-02
+goal: CI 真跑 harness/tests 单测 + 临时根去硬编码 + skip 四元组纪律（14 条 AC）
+affected_areas:
+  - .github/workflows/test.yml
+  - harness/tests
+  - tests/scripts
+skip_specs: true

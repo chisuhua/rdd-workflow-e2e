@@ -47,6 +47,20 @@ This repo's `.github/workflows/test.yml` runs on:
 
 Each CI run executes `./install_testbed.sh --clone` (fresh install from latest rdd-workflow master) then `bats -r tests/`（bats 默认**不递归**子目录；漏 `-r` 会跑出 `1..0`）。
 
+**另有一路 Python 单测**（`harness/tests/`，判据 / 契约 / 台账一致性的回归网）：
+
+```bash
+python3 tests/scripts/run_unit_tests.py    # 本地同款；CI 里在 bats 之前跑
+```
+
+- 入口 `tests/scripts/run_unit_tests.py` 按 **ADR-0003 决策 8 的 skip 纪律**判红：
+  读 `executed / pass / fail / skip` 四元组；**「全 skip 但 0 新增失败」判红**；
+  未登记的 skip 判红（登记表 = `tests/scripts/unit_test_skip_allowlist.json`）。
+- CI 里该步骤**依赖三项环境事实**：`RDD_WORKFLOW_REPO`（指向实际安装路径）·
+  PATH 含 `~/.local/bin`（`rddf` CLI）· skills 根里有非叠加层 skill（CI 用 fixture 补）。
+- 本地跑需要：`python3` ≥ 3.9（无第三方依赖）、`~/.agents/skills/rdd-workflow` 已安装、
+  `~/.config/opencode` 存在（harness 的臂 HOME 构造要复制治理面白名单）。
+
 ## Test suite breakdown（计数以本节末的实跑口径为准）| File | Cases | What it validates |
 |------|------:|-------------------|
 | `tests/integration/test_full_workflow_e2e.bats` | 7 | Full arch→planner→builder→archive workflow with real handoff contracts (ADR-0016 v3 schema, planner-handoff-v1, builder-handoff-v1, iteration schema) |

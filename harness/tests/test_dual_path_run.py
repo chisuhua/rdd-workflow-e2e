@@ -10,6 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from harness.eval import cases, dual_path_run as dpr, report, trial_db  # noqa: E402
+from harness.tests._env import dummy_base_env  # noqa: E402
+from harness.tests._tmp import tmp_root  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CASE = cases.load(REPO_ROOT / "harness" / "criteria" / "cases" / "cap-001.json")
@@ -125,6 +127,7 @@ class PerTrialDbLifecycleTest(unittest.TestCase):
             uid_probe=probe_fn,
             runner=_fake_runner,
             preflight_fn=lambda *a, **k: (True, []),
+            base_env=dummy_base_env(),
         )
 
     def test_lifecycle_order_is_start_stop_inject_start_run_stop_cleanup(self):
@@ -263,6 +266,7 @@ class DiscriminativeContrastTest(unittest.TestCase):
             service_hooks=False,
             runner=runner,
             preflight_fn=lambda *a, **k: (True, []),
+            base_env=dummy_base_env(),
         )
 
     def test_zero_cost_with_tokens_is_not_observed(self):
@@ -444,6 +448,7 @@ class RunTest(unittest.TestCase):
             db_path=tmp / "fake.db",
             runner=runner,
             preflight_fn=preflight_fn,
+            base_env=dummy_base_env(),
             service_hooks=False,
             max_trials=max_trials,
             wall_clock_cap_s=wall_clock_cap_s,
@@ -601,7 +606,7 @@ class FactsEnvironmentTest(unittest.TestCase):
     """facts_environment 的填值（AC-1 / AC-3 的调用侧）。"""
 
     def _home(self, link_names):
-        root = Path(tempfile.mkdtemp(prefix="facts-env-", dir="/tmp/opencode"))
+        root = Path(tempfile.mkdtemp(prefix="facts-env-", dir=tmp_root()))
         self.addCleanup(shutil.rmtree, root, True)
         skills = root / ".agents" / "skills"
         skills.mkdir(parents=True)

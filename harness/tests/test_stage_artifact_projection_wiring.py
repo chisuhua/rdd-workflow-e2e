@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from harness.eval import cases, dual_path_run as dpr  # noqa: E402
+from harness.tests._env import dummy_base_env  # noqa: E402
 
 CASE_DIR = Path(__file__).resolve().parents[1] / "criteria" / "cases"
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "criteria" / "task-prompts" / "cap-004.md"
@@ -55,6 +56,7 @@ class ProjectionWiringTest(unittest.TestCase):
                 runner=stub_runner,
                 preflight_fn=lambda *a, **k: (True, []),
                 workspace_factory=cases.scratch_workspace,
+                base_env=dummy_base_env(),
             )
 
         self.assertEqual(result["trials_executed"], 1)

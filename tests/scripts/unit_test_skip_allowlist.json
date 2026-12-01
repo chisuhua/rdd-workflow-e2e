@@ -1,0 +1,29 @@
+{
+  "note": "可跳过用例的**显式登记**（ADR-0003 决策 8 的 skip 基线）。gate 只在**当前环境**下允许已登记且条件成立的用例跳过；未登记、或条件不成立却跳过 ⇒ 判红。新增可跳过用例必须先在此登记（写明条件与理由）。",
+  "when_conditions": {
+    "root": "当前进程以 root 运行（root 无视权限位 ⇒ 三态真值会翻转）",
+    "probe_integration_unavailable": "独立 uid 探针的前置不满足（缺 passwordless sudo / setpriv / /usr/bin/python3 任一项）—— 与 harness/tests/test_probe.py 的集成层前置**同一判定**"
+  },
+  "entries": [
+    {
+      "test": "harness.tests.test_probe.ProbeUnitTest.test_three_states_match_truth",
+      "when": "root",
+      "reason": "root 对 chmod 000 无效 ⇒ 三态真值会翻转（记为 skipped，不计 pass）"
+    },
+    {
+      "test": "harness.tests.test_probe.ProbeUnitTest.test_writable_uses_real_create_delete",
+      "when": "root",
+      "reason": "root 无视权限位（记为 skipped，不计 pass）"
+    },
+    {
+      "test": "harness.tests.test_probe.ProbeIdentityIntegrationTest.test_self_reported_euid_differs_from_runner",
+      "when": "probe_integration_unavailable",
+      "reason": "需 sudo + setpriv + 系统 python3；缺任一项 ⇒ 集成层 skipped（不计 pass）"
+    },
+    {
+      "test": "harness.tests.test_probe.ProbeIdentityIntegrationTest.test_arms_unreadable_by_independent_uid",
+      "when": "probe_integration_unavailable",
+      "reason": "同上（独立 uid 下的不可读断言）"
+    }
+  ]
+}
