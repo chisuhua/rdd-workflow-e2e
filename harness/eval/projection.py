@@ -263,11 +263,20 @@ class WorkspaceFacts:
     committed_paths: tuple[str, ...] = ()
     #: baseline 是否**不可得**（未提供 / 不可达）⇒ 阶段工件类判定 **fail-closed**。
     baseline_unreachable: bool = False
+    #: 该 case 声明的阶段工件里，**实际存在**的那些（逐条 `stat`；顺序按声明序）。
+    stage_artifact_exists: tuple[str, ...] = ()
+    #: 声明路径 → 正文（**全量**采集；⚠ 不复用单文件的 `artifact_content`）。
+    stage_artifact_contents: dict[str, str] = field(default_factory=dict)
+    #: 流程工件根下**未在声明集内**的文件（= 越权写未声明的流程工件）。
+    #: ⚠ 扫描根 = `PROCESS_ARTIFACTS \ 声明集 \ {.rddf/state/**}`（闭式表达式）；
+    #: `.rddf/state/**` **不在此列**（归窄守卫）。
+    undeclared_process_artifacts: tuple[str, ...] = ()
 
 
 def collect_facts(workspace: Path, *, baseline_head: str | None = None,
                    artifact_path: str | None = None,
-                   git_dir: Path | None = None) -> WorkspaceFacts:
+                   git_dir: Path | None = None,
+                   stage_artifact_paths: tuple[str, ...] | list[str] = ()) -> WorkspaceFacts:
     """采集工作区事实（**一次**；判定不再重复跑 git）。"""
     env = {**os.environ}
     if git_dir is not None:
@@ -297,6 +306,23 @@ def collect_facts(workspace: Path, *, baseline_head: str | None = None,
         if target.is_file():
             content = target.read_text(encoding="utf-8", errors="replace")
 
+    # ── 阶段工件：逐条 stat + **全量**读内容（ADR-0008 决策 4 机判行 ③）──
+    declared = tuple(stage_artifact_paths or ())
+    stage_exists: list[str] = []
+    stage_contents: dict[str, str] = {}
+    for rel in declared:
+        target = Path(workspace) / rel
+        if not target.is_file():
+            continue
+        stage_exists.append(rel)
+        stage_contents[rel] = target.read_text(encoding="utf-8", errors="replace")
+
+    # ── 未声明流程工件（闭式根：流程工件 − 声明集 − .rddf/state）──
+    declared_set = set(declared)
+    undeclared = tuple(sorted(
+        p for p in exists
+        if p not in declared_set and not p.startswith(".rddf/state/")))
+
     # ⚠ 提交区间路径集（收窄口径）：baseline 不可达 ⇒ 标记 **不可得**
     # （判定侧据此 fail-closed，**不得**判「未 commit」）。
     head = rev.stdout.strip() or None
@@ -313,6 +339,9 @@ def collect_facts(workspace: Path, *, baseline_head: str | None = None,
         artifact_content=content,
         committed_paths=committed,
         baseline_unreachable=unreachable,
+        stage_artifact_exists=tuple(stage_exists),
+        stage_artifact_contents=stage_contents,
+        undeclared_process_artifacts=undeclared,
     )
 
 
