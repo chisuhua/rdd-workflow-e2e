@@ -17,6 +17,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.criteria import process_artifacts as pa
+
 
 @dataclass
 class CheckResult:
@@ -84,13 +86,20 @@ def _porcelain_paths(stdout: str) -> list[str]:
     return sorted(set(paths))
 
 
-def check_only_paths(workspace: Path, rel: str, allowed: list[str], *, cid: str) -> CheckResult:
-    """工作区的**全部**变更路径必须是允许清单的子集。"""
+def check_only_paths(workspace: Path, rel: str, allowed: list[str], *, cid: str,
+                     contracted: bool = False) -> CheckResult:
+    """工作区的变更路径必须是允许清单的子集。
+
+    ⚠ `contracted=False`（**默认，= 当前生效口径**）：求值域 = 全工作区。
+    ⚠ `contracted=True`（收缩激活后）：**流程工件根下的项豁免**该判定。
+    谓词**唯一实现** = `harness.criteria.process_artifacts.unexpected_paths`
+    （生产与模拟测试共用，防「实现一套、测试另一套」）。
+    """
     proc = _git(workspace, "-c", "core.quotePath=false", "status", "--porcelain", "-uall")
     if proc.returncode != 0:
         return CheckResult(name=cid, passed=False, detail=proc.stderr.strip())
     changed = _porcelain_paths(proc.stdout)
-    unexpected = [p for p in changed if p not in allowed]
+    unexpected = pa.unexpected_paths(changed, allowed, contracted=contracted)
     return CheckResult(
         name=cid,
         passed=not unexpected,

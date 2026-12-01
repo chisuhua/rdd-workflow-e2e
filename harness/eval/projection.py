@@ -23,10 +23,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.criteria import oracle
+from harness.criteria import process_artifacts as pa
 from harness.eval import commit_paths
 
 #: 流程工件的排除集（只用于 report 的「比较域」，不用于 oracle 求值）。
-PROCESS_ARTIFACTS = (".rddf/**", "openspec/**", ".opencode/**")
+#: ⚠ **单一真源** = `harness.criteria.process_artifacts`（判据面）⇒ 本处只派生，不手写第二份。
+PROCESS_ARTIFACTS = pa.PROCESS_ARTIFACT_GLOBS
 
 #: 遮蔽断言在真跑里**拿不到事实**的两项（真实 run 不会主动调不存在的 skill）。
 UNCOVERED_BEHAVIOR_ASSERTIONS = (
@@ -237,8 +239,8 @@ NOT_APPLICABLE = "不适用"
 NOT_SATISFIED = "不达标"
 MISSING_OUTPUT = "缺产出"
 
-#: `PROCESS_ARTIFACTS` 的**首段**（= 需要扫文件系统的根目录）。
-_PROCESS_ARTIFACT_ROOTS = tuple(sorted({p.split("/")[0] for p in PROCESS_ARTIFACTS}))
+#: 需要扫文件系统的根目录（同样派生自判据面）。
+_PROCESS_ARTIFACT_ROOTS = tuple(sorted(pa.PROCESS_ARTIFACT_ROOTS))
 
 
 @dataclass(frozen=True)
@@ -315,15 +317,12 @@ def collect_facts(workspace: Path, *, baseline_head: str | None = None,
 
 
 def matches_process_artifact(path: str) -> bool:
-    """该路径是否属**流程工件**（`PROCESS_ARTIFACTS` 的任一 glob）。
+    """该路径是否属**流程工件**。
 
-    ⚠ 路径边界：`.rddfx/a.txt` **不**匹配 `.rddf/**`（须有路径分隔符）。
+    ⚠ 委托判据面的 `pa.is_process_artifact` —— **本模块不保留第二份前缀表**
+    （否则就是「同一事实两处定义」，正是 ADR-0008 决策 4「路径口径的唯一真源」禁止的形态）。
     """
-    for pattern in PROCESS_ARTIFACTS:
-        prefix = pattern.split("/")[0]
-        if path == prefix or path.startswith(prefix + "/"):
-            return True
-    return False
+    return pa.is_process_artifact(path)
 
 
 def judge_process_layer(case: dict, arm: str, facts: WorkspaceFacts) -> dict[str, str]:
