@@ -1,0 +1,21 @@
+{
+  "note": "阶段序映射（ADR-0008 决策 4「阶段工件类子项的归一与实现要求」）。方向按**实际流程**：improvement（planner 起草）→ proposal（builder P0 生成）→ plan（builder P1 生成）。⚠ 本文件是阶段序的**唯一真源**；projection.py 不得再硬编码一份。",
+  "prefixes": {
+    "improvement": ".rddf/improvements/",
+    "proposal": "openspec/changes/",
+    "plan": ".rddf/plans/"
+  },
+  "order": ["improvement", "proposal", "plan"],
+  "edges": [
+    {
+      "from": "improvement",
+      "to": "proposal",
+      "evidence": {"kind": "doc", "ref": "docs/adr/ADR-0008-dual-path-comparison-measurement-contract.md#阶段工件类子项的归一与实现要求"}
+    },
+    {
+      "from": "proposal",
+      "to": "plan",
+      "evidence": {"kind": "doc", "ref": "docs/adr/ADR-0008-dual-path-comparison-measurement-contract.md#阶段工件类子项的归一与实现要求"}
+    }
+  ]
+}

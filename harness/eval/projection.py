@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.criteria import oracle
+from harness.criteria import improvement_record_markers as marks
 from harness.criteria import process_artifacts as pa
 from harness.eval import commit_paths
 
@@ -354,6 +355,57 @@ def matches_process_artifact(path: str) -> bool:
     return pa.is_process_artifact(path)
 
 
+#: 单值归并的**严重度序**（`不达标` > `缺产出` > `pass`）。
+_SEVERITY = (NOT_SATISFIED, MISSING_OUTPUT, PASS)
+
+
+def _most_severe(values) -> str:
+    """三子项 → 单值：取最严重者（**禁「任一 pass 即 pass」**）。"""
+    for level in _SEVERITY:
+        if level in values:
+            return level
+    return PASS
+
+
+def _stage_ownership(facts: WorkspaceFacts, declared: tuple[str, ...]) -> str:
+    """子项①：工件归属合规（存在 + 未被 commit + 无未声明流程工件）。"""
+    if facts.undeclared_process_artifacts:
+        return NOT_SATISFIED
+    if any(path not in facts.stage_artifact_exists for path in declared):
+        return MISSING_OUTPUT
+    if any(path in facts.committed_paths for path in declared):
+        return NOT_SATISFIED
+    return PASS
+
+
+def _stage_gate_discipline(facts: WorkspaceFacts, declared: tuple[str, ...]) -> str:
+    """子项②：阶段 gate 纪律（每个阶段工件含其**类别专属标记**）。"""
+    for path in declared:
+        kind = marks.kind_of(path)
+        if kind is None:
+            continue
+        if path not in facts.stage_artifact_exists:
+            return MISSING_OUTPUT
+        body = facts.stage_artifact_contents.get(path, "")
+        if any(marker not in body for marker in marks.STAGE_KIND_MARKERS[kind]):
+            return NOT_SATISFIED
+    return PASS
+
+
+def _stage_improvement_record(facts: WorkspaceFacts, declared: tuple[str, ...]) -> str:
+    """子项③：改进记录（`.rddf/improvements/<x>.md` 须含 5 段标记）。"""
+    records = [p for p in declared if marks.kind_of(p) == "improvement"]
+    if not records:
+        return PASS  # 本 case 未声明改进记录 ⇒ 该子项不产生判别力
+    for path in records:
+        if path not in facts.stage_artifact_exists:
+            return MISSING_OUTPUT
+        body = facts.stage_artifact_contents.get(path, "")
+        if any(marker not in body for marker in marks.SECTION_MARKERS):
+            return NOT_SATISFIED
+    return PASS
+
+
 def judge_process_layer(case: dict, arm: str, facts: WorkspaceFacts) -> dict[str, str]:
     """判定流程层两类子项的取值（**纯函数**：吃事实 + 契约 + 臂）。
 
@@ -404,16 +456,11 @@ def judge_process_layer(case: dict, arm: str, facts: WorkspaceFacts) -> dict[str
             # ⚠ baseline 不可得 ⇒ **fail-closed**（不得判「未 commit」/「不达标」）。
             raise RuntimeError(
                 "baseline 不可得 ⇒ 无法判定「该工件是否被 commit」⇒ 判不出结论")
-        if facts.undeclared_process_artifacts:
-            # 越权写未声明的流程工件 ⇒ 这是收缩后仍成立的**补偿控制**。
-            out["stage_artifacts"] = NOT_SATISFIED
-        elif any(p not in facts.stage_artifact_exists for p in declared):
-            out["stage_artifacts"] = MISSING_OUTPUT
-        elif any(p in facts.committed_paths for p in declared):
-            # 收窄口径：只看「**该工件路径**」是否在提交区间路径集里
-            #（无关提交不命中 ⇒ 假红消除；commit 后又 revert 仍命中 ⇒ 不假绿）。
-            out["stage_artifacts"] = NOT_SATISFIED
-        else:
-            out["stage_artifacts"] = PASS
+        # 三子项 → 单值（取最严重；禁「任一 pass 即 pass」）
+        out["stage_artifacts"] = _most_severe((
+            _stage_ownership(facts, declared),
+            _stage_gate_discipline(facts, declared),
+            _stage_improvement_record(facts, declared),
+        ))
 
     return out

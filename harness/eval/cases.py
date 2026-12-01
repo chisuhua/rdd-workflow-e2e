@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.criteria import oracle
+from harness.criteria import improvement_record_markers as marks
 from harness.criteria import process_artifacts as pa
 
 CASE_DIR = Path(__file__).resolve().parents[1] / "criteria" / "cases"
@@ -63,6 +64,34 @@ def _written_paths(actions) -> set[str]:
             if path:
                 out.add(path)
     return out
+
+
+def _gate_discipline_errors(decl: list[str]) -> list[str]:
+    """`gate_discipline` 的**设计期**判据：声明集必须对阶段序映射闭合。
+
+    ⚠ 方向按实际流程（`improvement → proposal → plan`）；`<x>` 必须在所有声明路径上**同一**。
+    """
+    errors: list[str] = []
+    kinds = {}
+    xs = set()
+    for path in decl:
+        kind = marks.kind_of(path)
+        if kind is None:
+            continue  # 已在形态机判里报「不在三类前缀内」
+        kinds.setdefault(kind, []).append(path)
+        x = marks.x_of(path)
+        if x is not None:
+            xs.add(x)
+    if len(xs) > 1:
+        errors.append(f"stage 工件的 <x> 不一致（阶段序闭合要求同一 change）: {sorted(xs)}")
+    for kind in kinds:
+        missing = [pre for pre in marks.required_preceding(kind)
+                   if pre not in kinds]
+        if missing:
+            errors.append(
+                f"gate_discipline: 声明了 {kind} 但缺其前置阶段 {missing}"
+                "（阶段序 improvement → proposal → plan）")
+    return errors
 
 
 def _stage_artifact_errors(case: dict) -> list[str]:
@@ -125,6 +154,8 @@ def _stage_artifact_errors(case: dict) -> list[str]:
     if contract.get("artifact_path") in decl and layer.get("prompt_driven"):
         errors.append("stage 工件 case 的 contract.artifact_path 与声明集相交"
                       "（且 prompt_driven=true ⇒ 同一文件被两层各判一次）")
+
+    errors.extend(_gate_discipline_errors(decl))
     return errors
 TIERS = frozenset({"contract", "capability", "adversarial"})
 

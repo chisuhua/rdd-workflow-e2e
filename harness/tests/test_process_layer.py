@@ -66,12 +66,15 @@ class JudgeProcessLayerTest(unittest.TestCase):
     def _facts(self, *, changed=(), exists=(), head="aaa", base="aaa", content=None,
                committed=(), baseline_unreachable=False,
                stage_exists=(), undeclared=(), stage_contents=None):
+        # 默认给声明路径一份**内容合规**的正文（proposal 类 = `## Why` + `## What Changes`），
+        # 否则 `gate_discipline` 子项会因「缺类别标记」判 `不达标`，掩盖各测试真正要测的语义。
+        default_content = {self.STAGE: "## Why\n## What Changes\n"} if stage_exists else {}
         return projection.WorkspaceFacts(
             changed_files=tuple(changed), exists_paths=tuple(exists),
             baseline_head=base, current_head=head, artifact_content=content,
             committed_paths=tuple(committed), baseline_unreachable=baseline_unreachable,
             stage_artifact_exists=tuple(stage_exists),
-            stage_artifact_contents=dict(stage_contents or {}),
+            stage_artifact_contents=dict(stage_contents if stage_contents is not None else default_content),
             undeclared_process_artifacts=tuple(undeclared),
         )
 
