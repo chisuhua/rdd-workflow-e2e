@@ -5,7 +5,7 @@
 | Status | Proposed |
 | Date | 2026-11-19 |
 | Author | architect |
-| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合）；**本次 scope 修订**：`.rddf/reviews/adr-manifest-scope-amendment-review.md`；**本次落地状态回填**：`.rddf/reviews/adr-landing-status-backfill-review.md`（oracle 2 轮 + critic 2 轮，末轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`），SHOULD_FIX / NIT 已收口）；**本次引用性同步**：`.rddf/reviews/adr-0001-datasets-and-single-writer-review.md`（`datasets/` 入 ADR-0001 决策 2 ⇒ 本决策 4 的三处字面副本改纯引用；oracle 2 轮 + critic 1 轮） |
+| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合）；**本次 scope 修订**：`.rddf/reviews/adr-manifest-scope-amendment-review.md`；**本次落地状态回填**：`.rddf/reviews/adr-landing-status-backfill-review.md`（oracle 2 轮 + critic 2 轮，末轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`），SHOULD_FIX / NIT 已收口）；**本次引用性同步**：`.rddf/reviews/adr-0001-datasets-and-single-writer-review.md`（`datasets/` 入 ADR-0001 决策 2 ⇒ 本决策 4 的三处字面副本改纯引用；oracle 2 轮 + critic 1 轮）；**本次措辞修正**：`.rddf/reviews/adr-0004-decision1-wording-fix-review.md`（oracle 1 轮 **APPROVE**，无 BLOCKER；3 项必改已处置） |
 | 外部依据 | `docs/research/02-self-improvement-and-agent-evolution.md`（RSI 失败模式）、`docs/research/03-safety-permission-and-eval-integrity.md`（沙箱与隔离契约） |
 | Parent | ADR-0001 |
 | 关联 change | `backlog: harness-p2`（RSI 提案面）；`harness-isolation-samesource`（**已归档** `openspec/changes/archive/2026-11-28-harness-isolation-samesource/`，实现 commit `7307a12`：manifest **四 scope** 的落地 + 清单增补 + 探针改派生） |
@@ -13,7 +13,7 @@
 | AC 映射 | `harness-isolation-samesource` 的 **AC-1..AC-19**（逐条判定见 `.rddf/reviews/harness-isolation-samesource-verify.md`；**AC 编号以该报告为准**）。**已覆盖**（Verification 条目逐条归位）：第 2 条（每条条目带合法 scope —— AC-1 白名单恰四值 / AC-2 头部注释集合一致；`runtime:` 不进 hard-deny —— AC-7 `audit()` 对 `runtime:` 只登记不核对）—— 全部覆盖；第 3 条的**人审部分**（`repo:` / `repo-writeonly:` 归类可对账 —— AC-8，28 行逐条对账见 `.rddf/reviews/harness-isolation-samesource-manifest-coverage-review.md`）；另本决策 4 的清单增补三项（`runtime:` 条目登记 / 非判据文件归 `repo-writeonly:` / 「清单与探针自身的测试」入清单）+ 清单增补与代码同批提交（AC-3 / AC-4 / AC-5 / AC-16）。**未覆盖（逐条）**：第 1 条的「空改动 patch ⇒ deny」测试 —— **`repo:` / `repo-writeonly:` / `external:` 三族目前都还没有**（本仓 `harness/` 内无 deny 实现；其中 `external:` 一族另落在**工具层**，本决策 2，opencode 仓 ⇒ **验收项落在本 ADR、执行落在跨仓**；`repo:` / `repo-writeonly:` 两族登记在 `.rddf/improvements/harness-p2.md` 的 Acceptance，phase-3 挂起期间开放）。
 **不做（按本 ADR 自身口径）**：第 3 条的**机判部分**（「构造『判据资产被标成 `repo-writeonly:`』与「非判据文件被标成 `repo:`」两种样例 ⇒ 均判红」的**通用判定**）—— 人审部分**已覆盖**（AC-8，28 行留痕见上述覆盖对账报告）；机判则**不应实现**（本 ADR 的 Verification 第 3 条明文「机判会另建一份判据资产清单 = 第二处真源」）⇒ 属**不做**、不是欠账。当前仓内只有「glob 匹配 0 ⇒ 判红」的布局核对 + `harness/tests/test_safety_core_manifest.py` 的 3 条硬编码 scope 断言，**没有**分类错误**样例**的通用判定。
 **未涉及**：第 4–10 条（RSI 写集拒绝留痕 / patch 触碰安全核 ⇒ 合并终止 / A/B + 回滚 + revert 演练 / 提案者≠审批者 / 连续 3 轮无提升即停 / prompt 类提案的等效权限变更判定 / 删除 P2 恢复条件任一项 ⇒ 拒绝启动）—— 均属 **P2 提案面 / 合并门 / 工具层**，见 `.rddf/improvements/harness-p2.md`；⚠ 本 change 不触及 |
-| 本次修订 | **2026-11-28**：决策 4 增补**四 scope**（`repo:` / `repo-writeonly:` / `external:` / `runtime:`），`runtime:` **不进** hard-deny 语义（`arms/` 由「清单例外」收敛为 scope 成员）；映射规则与路径解析见 ADR-0006 §1.4；覆盖列表增补「清单与探针自身的测试」。**两档强度、触发线清单、安全核判定机制不变；Status 不变**。**2026-11-27**：白名单**澄清**一项（rdd skill 文档**表述**纳入，**不新增其他可提案面**）+ 确立**边界单一真源**（「生成面」= 决策 3 白名单穷举；「落地面」= 决策 2 的「经人审 + 安全核扫描」；**实现类路径禁入**）+ 安全核**新增三条 glob**（`rdd-workflow/skills/{rdd-planner,rdd-builder,rdd-quick}/**`、`rdd-workflow/**/_lib/**`、`harness/path-config.yaml`）。**既有语义「生成允许 / 落地强制人审」未变**；P2 恢复条件、合并 gate、安全核的判定机制均不变（指向 ADR-0007 / ADR-0008） |
+| 本次修订 | **2026-11-28**：决策 4 增补**四 scope**（`repo:` / `repo-writeonly:` / `external:` / `runtime:`），`runtime:` **不进** hard-deny 语义（`arms/` 由「清单例外」收敛为 scope 成员）；映射规则与路径解析见 ADR-0006 §1.4；覆盖列表增补「清单与探针自身的测试」。**两档强度、触发线清单、安全核判定机制不变；Status 不变**。**2026-11-27**：白名单**澄清**一项（rdd skill 文档**表述**纳入，**不新增其他可提案面**）+ 确立**边界单一真源**（「生成面」= 决策 3 白名单穷举；「落地面」= 决策 2 的「经人审 + 安全核扫描」；**实现类路径禁入**）+ 安全核**新增三条 glob**（`rdd-workflow/skills/{rdd-planner,rdd-builder,rdd-quick}/**`、`rdd-workflow/**/_lib/**`、`harness/path-config.yaml`）。**既有语义「生成允许 / 落地强制人审」未变**；P2 恢复条件、合并 gate、安全核的判定机制均不变（指向 ADR-0007 / ADR-0008）。**2026-12-01**：决策 1 **措辞修正** —— 原「RSI 只产出候选，**不直接落盘**：`proposals/<id>.patch`…」自相矛盾（写 `proposals/` 本身即落盘）⇒ 改为「不直接落到**产品仓 / 被改对象**；唯一落盘点 = `proposals/`（候选；落地规则见决策 2）」；同时补回「**候选**」定性（承接 `ADR-0001` 决策 2 对 `proposals/` 的定性）并把落地规则写成**指针**（**不复制**决策 2 的规则 —— 单一真源纪律）。**决策 2/3/4 的约束、四 scope、清单、Status、Verification 均未动**。⚠ `known-gaps` 第 14 条的**登记册状态待同步**（本轮 architect 写集不含 `docs/known-gaps-and-ownership.md`；且该条复现命令的行号需随之改为 `:28`） |
 
 ## 背景与问题
 
@@ -25,7 +25,7 @@
 
 ## 决策
 
-1. **RSI 只产出候选，不直接落盘**：`proposals/<id>.patch` + `<id>.md`（改什么、为什么、预期指标、回滚命令）。
+1. **RSI 不直接落到产品仓 / 被改对象**：其**唯一落盘点 = `proposals/`**（**候选**；落地规则见**决策 2**）—— `proposals/<id>.patch` + `<id>.md`（改什么、为什么、预期指标、回滚命令）。*（2026-12-01 措辞修正，语义不变）*
 2. **enforcement 在工具权限层**：RSI 进程的运行写集被限制为 `proposals/`；安全核扫描失败即拒绝合并并留痕，不依赖提案者自觉。
    - **白名单 ≠ 可写**：白名单只定义「允许生成哪类提案」；任何安全核路径的落地只能以 proposal 形式经人审合并。
 3. **白名单（可自动提案，仍需人审合并）**：
