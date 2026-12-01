@@ -1,0 +1,9 @@
+schema: spec-driven
+created: 2026-12-01
+goal: P1 再审计触发的机械化 —— `--base` 自算提交区间（merge-base only + fail-closed）+ 触发清单增三项（13 条 AC）
+affected_areas:
+  - harness/eval
+  - harness/tests
+  - docs/known-gaps-and-ownership.md
+  - docs/adr/ADR-0008-dual-path-comparison-measurement-contract.md
+skip_specs: true

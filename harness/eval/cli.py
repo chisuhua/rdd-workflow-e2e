@@ -467,13 +467,40 @@ def _cmd_isolation_feasibility(args: argparse.Namespace) -> int:
 def _cmd_p1_trigger(args: argparse.Namespace) -> int:
     """P1 再审计的**触发判定**（ADR-0008 决策 4「P1 再审计的触发与范围」）。
 
-    ⚠ 触发清单 = ① `harness/criteria/**`（判据实现 + case JSON 的 `oracle` 块）
-    ③ **评测侧路径解析实现**（它喂 `changed_files`）。
-    ⚠ 这只是**判定**：命中 ⇒ 该 change **必须**带 P1 记录（变红重跑 + 100% 再审计
-    + 审计记录更新 + `judge_defect_rate` 分母重算）。
+    ⚠ **触发清单** = ① `harness/criteria/**`（判据实现 + case JSON 的 `oracle` 块）
+    ③ 评测侧路径解析实现（它喂 `changed_files`）④ `harness/eval/cases.py`
+    ⑤ 宿主写面清单 ⑥ `harness/eval/criteria_hash.py`。
+
+    ⚠ **两种模式**：
+    - **义务入口**（默认 / `--base`）：`<base>` **自算** = `merge-base origin/master HEAD`
+      ⇒ 提交区间路径集 = 提交历史 ∪ 净差分 ⇒ 命中即该 change **必须**带 P1 记录
+      （变红重跑 + 100% 再审计 + 审计记录更新 + `judge_defect_rate` 分母重算）。
+    - **调试入口**（`--paths`）：人喂路径集 ⇒ **只作调试/复算**，**不作义务判定**
+      （ADR 元数据行一般原则①：实施者不得自行决定区间）。
+
+    ⚠ `<base>` 不可解析 ⇒ **fail-closed**（退出码 2）⇒ 绝不输出 `NOT TRIGGERED`
+    （触发判定**不可得** ≠ 不需要 P1）。
     """
-    paths = [p.strip() for p in args.paths.split(",") if p.strip()]
+    if args.base and args.paths:
+        print("✗ --base 与 --paths 互斥：--paths 只作调试入口，不作义务判定入口",
+              file=sys.stderr)
+        return 2
+    workspace = Path(args.workspace) if args.workspace else REPO_ROOT
+    if args.paths:
+        mode = "paths"
+        base = ""
+        paths = [p.strip() for p in args.paths.split(",") if p.strip()]
+        print("⚠ 调试入口：--paths 的路径集**不作义务判定**"
+              "（义务入口 = 无参 / --base ⇒ 自算 merge-base origin/master HEAD）")
+    else:
+        mode = "base"
+        base = commit_paths_mod.resolve_p1_base(workspace)
+        paths = list(commit_paths_mod.commit_interval_paths(workspace, base=base, head="HEAD"))
     hits = commit_paths_mod.p1_trigger_hits(paths)
+    print(f"mode: {mode}")
+    if mode == "base":
+        print(f"base: {base}")
+        print(f"interval_paths: {len(paths)}")
     for p in hits:
         print(f"  hit: {p}")
     print("TRIGGERED" if hits else "NOT TRIGGERED")
@@ -581,7 +608,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_cmd_audit)
 
     p = sub.add_parser("p1-trigger", help="P1 再审计触发判定（ADR-0008 决策 4；可机判）")
-    p.add_argument("--paths", required=True, help="变更路径集（逗号分隔）")
+    p.add_argument("--base", action="store_true",
+                   help="义务入口：自算 `<base>` = merge-base origin/master HEAD（默认模式）")
+    p.add_argument("--paths", default="",
+                   help="⚠ 调试入口：逗号分隔路径集（**不作义务判定**）")
+    p.add_argument("--workspace", default="",
+                   help="仓库根（注入；默认本仓 checkout）")
     p.set_defaults(func=_cmd_p1_trigger)
     return parser
 
