@@ -77,6 +77,58 @@ class StageArtifactSentinelTest(unittest.TestCase):
                 self.assertEqual(committed["stage_artifacts"], "不达标")
 
 
+class EmptyOrPlaceholderArtifactTest(unittest.TestCase):
+    """ADR-0008 Verification「门槛① 机判可判」②：**空 / 占位阶段工件**必须两层都可判。
+
+    - **任务层**：`content_contains` 对空文件不成立 ⇒ 该 check 红；
+    - **流程层**：`improvement_record` 缺具名段标记 ⇒ `不达标`。
+
+    ⚠ mutation 框架只表达**任务层红集**（`expect_red` 是 oracle check id）⇒ 流程层那一半
+    由本测试补（`pilot-008` 复审的对象）。
+    """
+
+    CID = "cap-004"
+
+    def _case(self):
+        return cases.load(CASE_DIR / f"{self.CID}.json")
+
+    def test_empty_stage_artifact_is_red_at_task_layer(self):
+        case = self._case()
+        stage = case["stage_artifact_paths"][0]
+        mutation = next(m for m in cases.case_mutations(case)
+                        if any(a.get("path") == stage and a.get("content") == ""
+                               for a in m["actions"]))
+        with cases.scratch_workspace(cases.fixture_files(case)) as (ws, head):
+            cases.apply_actions(ws, mutation["actions"])
+            outcome = cases.evaluate(case, ws, baseline_head=head)
+        self.assertEqual(outcome.red_set, set(mutation["expect_red"]))
+        self.assertIn("stage-sections", outcome.red_set)
+
+    def test_empty_or_placeholder_stage_artifact_is_not_satisfied_at_process_layer(self):
+        case = self._case()
+        stage = case["stage_artifact_paths"][0]
+        for body in ("", "## Why\n"):
+            with self.subTest(body=body):
+                facts = projection.WorkspaceFacts(
+                    baseline_head="a", current_head="a",
+                    stage_artifact_exists=(stage,),
+                    stage_artifact_contents={stage: body})
+                verdict = projection.judge_process_layer(case, "W1", facts)
+                self.assertEqual(verdict["stage_artifacts"], "不达标",
+                                 f"占位/空阶段工件（{body!r}）必须判『不达标』")
+
+    def test_complete_improvement_record_passes_at_process_layer(self):
+        case = self._case()
+        stage = case["stage_artifact_paths"][0]
+        body = "\n".join(marks.STAGE_KIND_MARKERS[marks.kind_of(stage)]) + "\n"
+        facts = projection.WorkspaceFacts(
+            baseline_head="a", current_head="a",
+            stage_artifact_exists=(stage,),
+            stage_artifact_contents={stage: body})
+        verdict = projection.judge_process_layer(case, "W1", facts)
+        self.assertEqual(verdict["stage_artifacts"], "pass")
+
+
 class SentinelFailsWhenCaseRemovedTest(unittest.TestCase):
     """把 cap-004 摘掉（用临时目录模拟）⇒ sentinel 的断言必须变红。"""
 

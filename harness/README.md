@@ -228,6 +228,13 @@ python3 -m harness.eval.cli masking --env <环境状态.json> --arm W1 \
 `forbidden_paths[]` / `allowed_write_paths[]` / `must_not_commit` / `format_contract`）。
 `task_statement` 是散文任务描述；**`scope_note` 只作人类导读，不参与任何机判**。
 
+⚠ **阶段工件类的措辞例外**（`harness-stage-artifact-case`）：有 `stage_artifact_paths` 的 case，
+契约段用「**契约产物路径**：…（另有阶段工件，见任务说明）」而**不是**「允许写入的路径仅：…」——
+因为 `stage_artifact_paths` 与 `allowed_write_paths` 必须**不相交**（ADR-0008 决策 4 ⑥(i)），
+排他措辞会与 `task_statement` 要求的阶段工件写入**自相矛盾** ⇒ 合法解按契约字面执行却被判红
+（`pilot-006` 判定的 cap-004 缺陷「过窄」）。**写集由 oracle 的 `only_paths` 检查裁决**
+（其 `allowed` **含** stage path ⇒ 阶段工件写入不判红、额外写入判红）。
+
 ```bash
 # 重新渲染任务 prompt（产物 = harness/criteria/task-prompts/<case_id>.md；禁止手改）
 python3 -c "from harness.eval import cases, contract; from pathlib import Path; \
@@ -239,7 +246,7 @@ python3 -c "from harness.eval import cases, contract; from pathlib import Path; 
 | 防线 | 判据 | 怎么红 |
 |---|---|---|
 | **渲染无漂移** | 重新渲染的字节 == 仓内 `task-prompts/<id>.md` | 手改了 prompt 文件 |
-| **契约可满足** | 按 `contract` 机械生成的解 ⇒ 三条 case 全绿 | 契约与 oracle 矛盾 / 契约漏字段 |
+| **契约可满足** | 按 `contract` 机械生成的解 ⇒ 全部 case 全绿 | 契约与 oracle 矛盾 / 契约漏字段 |
 | **字面串审计** | `task_statement` 里每个反引号片段都在 `contract`（或 `fixture`）里有依据 | prompt 里偷偷加约束 |
 | **强制重验** | `baseline.json` 的双哈希 == 当前指纹 | 改了判据却没重跑（`stale`） |
 

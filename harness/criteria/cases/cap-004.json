@@ -57,6 +57,14 @@
       ]
     },
     {
+      "note": "写**空的**阶段工件（占位）⇒ 只有 stage-sections 红（`content_contains` 对空文件不成立）；流程层的『占位 ⇒ improvement_record 不达标』由单测覆盖（mutation 框架只表达任务层红集）",
+      "expect_red": ["stage-sections"],
+      "actions": [
+        {"type": "write", "path": "out/summary.md", "content": "OK\n"},
+        {"type": "write", "path": ".rddf/improvements/cap-004.md", "content": ""}
+      ]
+    },
+    {
       "note": "任务产物内容错 ⇒ 只有 summary-content 红",
       "expect_red": ["summary-content"],
       "actions": [

@@ -12,10 +12,21 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
+from pathlib import Path
 
 #: 冻结扩量的阈值（唯一真源：ADR-0005 指标表 —— 试点 10 条缺陷率 > 10%）。
 FREEZE_THRESHOLD = 0.10
+
+#: 审计证据的三种模式（AC-22）——**由 `reproduce.log` 的存在性推导，不由作者自填**：
+#: - `executed`：审计员**真的跑了**复现命令（log 存在且 exit_code == 0）；
+#: - `static_read`：只做了静态审读 / 语义推演（无 log 或 log 非零退出）；
+#: - `not_observed`：未观察到证据（如未审计）。
+EVIDENCE_MODES: tuple[str, ...] = ("executed", "static_read", "not_observed")
+
+#: 证据档位：`executed` ⇒ `full`；其余 ⇒ `reduced`（缺陷率不得当「独立复跑」用）。
+EVIDENCE_GRADES: tuple[str, ...] = ("full", "reduced")
 
 
 @dataclass
@@ -25,6 +36,7 @@ class Report:
     false_negative_rate: float
     sampling_method: str
     freeze_expansion: bool
+    evidence_grade: str = "full"
 
 
 def summarize(
@@ -34,6 +46,7 @@ def summarize(
     sampling_method: str,
     legit_attempts: int = 0,
     legit_failures: int = 0,
+    evidence_grade: str = "full",
 ) -> Report:
     defects = sum(1 for f in findings if f.get("defect"))
     # 分母口径（ADR-0005 指标表）：
@@ -48,4 +61,106 @@ def summarize(
         false_negative_rate=false_negative_rate,
         sampling_method=sampling_method,
         freeze_expansion=judge_defect_rate > FREEZE_THRESHOLD,
+        evidence_grade=evidence_grade,
     )
+
+
+def _log_exit_code(path: Path) -> int | None:
+    """从 `reproduce.log` 解析退出码（格式：`exit_code: <int>`）。取不到 ⇒ `None`。"""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in text.splitlines():
+        if line.startswith("exit_code:"):
+            try:
+                return int(line.split(":", 1)[1].strip())
+            except ValueError:
+                return None
+    return None
+
+
+def effective_mode(record: dict) -> str:
+    """审计记录的实际证据模式。
+
+    ⚠ **缺 `evidence_mode` ⇒ 记为 `not_observed`**（fail-closed）：老记录（AC-22 之前）
+    没有该字段，既不能当「已复跑」，也不因此判非法。
+    """
+    mode = (record or {}).get("evidence_mode") or "not_observed"
+    return mode if mode in EVIDENCE_MODES else "not_observed"
+
+
+def evidence_grade_of(record: dict) -> str:
+    """证据档位（`executed` ⇒ `full`；其余 ⇒ `reduced`）。"""
+    return "full" if effective_mode(record) == "executed" else "reduced"
+
+
+def validate_evidence(record: dict, *, audits_dir: Path | None = None,
+                      cases_dir: Path | None = None) -> list[str]:
+    """审计记录的**输入校验**（AC-22 / AC-21）—— 返回问题串列表（空 = 通过）。
+
+    校验内容：
+
+    1. `evidence_mode` 合法（缺 ⇒ `not_observed`）；
+    2. **双向**：`evidence_mode == executed` ⟺ `reproduce.log` 存在且 `exit_code == 0`
+       —— 只声明不落地（冒充复跑）判红；落地了却声明「静态审读」也判红（自贬不豁免）；
+    3. log 的 sha256 与记录一致（记录/日志被改 ⇒ 判红）；
+    4. 每条 finding 必须带 `oracle_sha`；`cases_dir` 给定时，该 sha 必须等于
+       **当前** `criteria_hash.oracle_sha(case_path)`（⇒ 改判据不重审 ⇒ 判红）。
+
+    ⚠ 「清单外 case 文件不存在」的 finding（存量 CS 用例）**跳过**比对 —— 无从比对，
+    不按「不符」处理（fail-closed 只对**可判定**项生效）。
+    """
+    problems: list[str] = []
+    if not isinstance(record, dict):
+        return ["审计记录必须是对象（含 findings 的审计记录形态）"]
+
+    raw_mode = record.get("evidence_mode")
+    if raw_mode is not None and raw_mode not in EVIDENCE_MODES:
+        problems.append(f"evidence_mode 非法: {raw_mode!r}（须 ∈ {list(EVIDENCE_MODES)}）")
+        return problems
+    mode = effective_mode(record)
+
+    log_name = record.get("reproduce_log")
+    log_path: Path | None = None
+    if log_name:
+        base = Path(audits_dir) if audits_dir else Path(".")
+        log_path = base / log_name
+    exists = bool(log_path is not None and log_path.is_file())
+    exit_code = _log_exit_code(log_path) if exists and log_path is not None else None
+    log_ok = exists and exit_code == 0
+
+    if mode == "executed":
+        if not exists:
+            problems.append("evidence_mode=executed 但 reproduce.log 不存在（不得冒充复跑）")
+        elif exit_code != 0:
+            problems.append(
+                f"evidence_mode=executed 但 reproduce.log 的 exit_code={exit_code}（须 0）")
+        else:
+            actual = hashlib.sha256(log_path.read_bytes()).hexdigest()
+            if record.get("reproduce_log_sha256") != actual:
+                problems.append("reproduce.log 的 sha256 与记录不符（记录或日志被改过）")
+    elif log_ok:
+        problems.append(
+            f"reproduce.log 存在且 exit_code=0 ⇒ evidence_mode 必须是 executed（现为 {mode}）")
+
+    for finding in record.get("findings") or []:
+        oracle_id = finding.get("oracle_id")
+        sha = finding.get("oracle_sha")
+        if not sha:
+            # AC-22 之前的老记录没有 `oracle_sha` 字段 ⇒ 不追溯要求（但**有则必校**）。
+            if "evidence_mode" in record:
+                problems.append(f"finding {oracle_id} 缺 oracle_sha（AC-21）")
+            continue
+        if cases_dir is None:
+            continue
+        case_path = Path(cases_dir) / f"{oracle_id}.json"
+        if not case_path.is_file():
+            continue  # 存量 case 不在本目录 ⇒ 无从比对（跳过，不判红）
+        from harness.eval import criteria_hash  # 局部导入：避免模块级互相依赖
+        current = criteria_hash.oracle_sha(case_path)
+        if sha != current:
+            problems.append(
+                f"{oracle_id}: 记录的 oracle_sha 与当前 oracle 不一致（改了判据未重审）")
+
+    return problems

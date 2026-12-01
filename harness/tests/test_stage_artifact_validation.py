@@ -178,6 +178,37 @@ class AllowedTokensTest(unittest.TestCase):
         case = base_case()
         self.assertIn(STAGE, contract.allowed_tokens(case))
 
+    def test_stage_case_prompt_has_no_exclusive_write_set_wording(self):
+        """⚠ **回归护栏**（pilot-006 判定的 cap-004 缺陷「过窄」）。
+
+        `stage_artifact_paths` 与 `contract.allowed_write_paths` **必须不相交**
+        （ADR-0008 决策 4 ⑥(i)）⇒ 契约段若写「允许写入的路径仅 …」就是**排他**措辞，
+        会与 `task_statement` 要求的阶段工件写入**自相矛盾** ⇒ 合法解按契约字面执行
+        却被判红（假红），而违反该排他声明的写入又判绿（假绿）。
+        """
+        case = base_case()
+        contract_section = contract.render_prompt(case).split("## 契约", 1)[1]
+        self.assertNotIn("允许写入的路径仅", contract_section)
+        self.assertNotIn("仅：", contract_section)
+
+    def test_non_stage_case_prompt_keeps_exclusive_wording(self):
+        """非阶段工件类**不受影响**（既有 prompt 逐字节不变 ⇒ 既有审计结论仍成立）。"""
+        case = cases.load(Path(__file__).resolve().parents[1] / "criteria" / "cases"
+                          / "cap-001.json")
+        self.assertIn("允许写入的路径仅", contract.render_prompt(case))
+
+    def test_stage_case_prompt_does_not_derive_stage_path_into_contract_section(self):
+        """⚠ 契约段**不得**出现阶段工件路径（判据侧字段不进渲染）。
+
+        ⚠ 但**任务说明段**必须出现它（ADR-0008 决策 4：阶段工件 case 的
+        `task_statement` **必须显式指定路径**，否则 solver 无法知道写哪、也无法机判）。
+        """
+        case = base_case()
+        rendered = contract.render_prompt(case)
+        contract_section = rendered.split("## 契约", 1)[1]
+        self.assertNotIn(STAGE, contract_section)
+        self.assertIn(STAGE, rendered.split("## 契约", 1)[0])
+
 
 class TasksetKeysTest(unittest.TestCase):
     def test_stage_artifact_paths_is_versioned(self):

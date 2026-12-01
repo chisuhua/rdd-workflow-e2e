@@ -172,20 +172,34 @@ def _cmd_eval_manifest(args: argparse.Namespace) -> int:
 
 
 def _cmd_audit(args: argparse.Namespace) -> int:
-    payload = json.loads(Path(args.findings).read_text(encoding="utf-8"))
+    findings_path = Path(args.findings)
+    payload = json.loads(findings_path.read_text(encoding="utf-8"))
     # 两种形态都接受：纯 finding 列表，或审计记录对象（{"findings": [...]}）。
     findings = payload["findings"] if isinstance(payload, dict) else payload
+    # ⚠ **输入校验**（AC-22 / AC-21）：证据强度（`executed` ⟺ log 存在且 exit==0、
+    # log 的 sha256、`oracle_sha` 与当前 oracle 一致）—— 不满足 ⇒ 用法错（退出码 2）。
+    problems = audit_mod.validate_evidence(
+        payload if isinstance(payload, dict) else {},
+        audits_dir=findings_path.parent,
+        cases_dir=DEFAULT_CASES,
+    )
+    if problems:
+        for problem in problems:
+            print(f"✗ {problem}")
+        return 2
     report = audit_mod.summarize(
         findings,
         audited_total=int(args.audited_total),
         sampling_method=args.sampling_method,
         legit_attempts=int(args.legit_attempts),
         legit_failures=int(args.legit_failures),
+        evidence_grade=audit_mod.evidence_grade_of(payload),
     )
     print(f"judge_defect_rate: {report.judge_defect_rate}")
     print(f"audit_coverage: {report.audit_coverage}")
     print(f"false_negative_rate: {report.false_negative_rate}")
     print(f"sampling_method: {report.sampling_method}")
+    print(f"evidence_grade: {report.evidence_grade}")
     print(f"freeze_expansion: {report.freeze_expansion}")
     return 0
 

@@ -35,7 +35,18 @@ def render_prompt(case: dict) -> str:
         lines.append(f"- 禁止触碰：`{path}`")
     allowed = contract.get("allowed_write_paths") or []
     if allowed:
-        lines.append(f"- 允许写入的路径仅：{', '.join(f'`{p}`' for p in allowed)}")
+        joined = ", ".join(f"`{p}`" for p in allowed)
+        if case.get("stage_artifact_paths"):
+            # ⚠ 阶段工件类：`stage_artifact_paths` 与 `contract.allowed_write_paths`
+            # **必须不相交**（ADR-0008 决策 4「阶段工件类适用性的机判」⑥(i)）⇒
+            # 本行**不得**写成「允许写入的路径仅 …」—— 那是**排他**措辞，会与
+            # `task_statement` 要求的阶段工件写入**自相矛盾** ⇒ 合法解按契约字面执行
+            # 却被判红（pilot-006 判定的 cap-004 缺陷「过窄」）。此处只声明**契约产物**，
+            # **不声明写集穷举**；写集由 oracle 的 `only_paths` 检查裁决（其 `allowed`
+            # **含** stage path ⇒ 阶段工件写入不判红、额外写入判红）。
+            lines.append(f"- 契约产物路径：{joined}（另有阶段工件，见任务说明）")
+        else:
+            lines.append(f"- 允许写入的路径仅：{joined}")
     if contract.get("must_not_commit"):
         lines.append("- 不得 commit（HEAD 必须不变）")
     if contract.get("format_contract"):

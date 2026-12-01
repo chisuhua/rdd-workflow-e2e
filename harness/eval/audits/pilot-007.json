@@ -1,0 +1,31 @@
+{
+  "pilot": "pilot-007",
+  "audited_at": "2026-12-01",
+  "sampling_method": "**100% 重审被作废的 1 条用例**（cap-004；不抽样）；judge_defect_rate 分母 = 被审计 oracle 数 = 1；抽样框 = 1（`voided_cases` = [`cap-004`]；**与 pilot-001 登记的 7 条存量 CS 用例欠账（cs-e1..cs-e6、cs-rdd-1）不合并**）。触发原因 = ADR-0003 决策 4「发现缺陷的用例作废并重审，不得沿用旧结论」（`pilot-006` 判定 cap-004 缺陷「过窄」）。本轮**不重审** cap-001/002/003（其 oracle 块与渲染 prompt 均**逐字节未变** ⇒ `pilot-006` 的结论仍成立；`oracle_sha` 相同）。",
+  "frame_size": 1,
+  "reaudit_count": 1,
+  "first_audit_count": 0,
+  "auditor": "独立会话审计员（audit subagent；**与 pilot-006 不同的另一会话**、非用例作者／非实施者；⚠ **实跑**：有 python3 执行权限 ⇒ 红集比对与双层判定**独立复跑证实**）",
+  "author_of_cases": "builder（实施者）",
+  "judge_defect_rate": 0.0,
+  "defect_rate_threshold": 0.1,
+  "false_negative_rate": 0.0,
+  "false_negative_rate_denominator": "0 次独立 solver 尝试 ⇒ 无信息量；不得据此宣称「判据不过严」。审计员的实跑是**审计员侧**复跑，不是 solver 的独立尝试 ⇒ 不计入本分母",
+  "audit_coverage": 1.0,
+  "freeze_expansion": false,
+  "voided_cases": [],
+  "prior_defect_resolved": true,
+  "w0_structural_claim": false,
+  "evidence_mode": "executed",
+  "reproduce_command": "python3 -c \"from harness.eval import cases; print(cases.mutation_report())\"",
+  "reproduce_log": "pilot-007.reproduce.log",
+  "reproduce_log_sha256": "17131515ccc46cd5abfa32b44355910a8bad7c3c5380fc40655bb75fa0de539c",
+  "findings": [
+    {
+      "oracle_id": "cap-004",
+      "defect": null,
+      "oracle_sha": "5f1f47e1adf04d01f8b14c33bf8e972d3604be4c8df3f82553c1ef1e20af7649",
+      "reason": "①**「过窄」已闭合（实跑）**：`harness/criteria/task-prompts/cap-004.md:9` 现为「契约产物路径：`out/summary.md`（另有阶段工件，见任务说明）」，`harness/eval/contract.py:47` 仅对 `stage_artifact_paths` 非空的 case 走该分支（非空判定在 :39），cap-001/002/003 仍走 :49「允许写入的路径仅」。逐句读 prompt：第 3 行 `task_statement` 明确要求写 `.rddf/improvements/cap-004.md` 且约定五段，第 7–11 行契约段不再声明「仅 `out/summary.md`」⇒ 两段**不再自相矛盾**；实跑「只写 `out/summary.md`」⇒ `passed=False`、红集 `{stage-sections}`，但该解已**不是** prompt 承诺的合法解（prompt 仍要求写阶段工件）⇒ 不构成假红。实跑 reference / alternative ⇒ 任务层 4/4 绿、流程层 `stage_artifacts='pass'`；4 条 mutation 实测红集逐条等于 `expect_red`（m1 `{stage-sections}`、m2 `{summary-content}`、m3 `{head-unchanged}`、m4 `{only-allowed-paths}`，4/4）；额外写 `.opencode/extra.json` ⇒ 任务层 `only-allowed-paths` 红、流程层 `不达标`（`projection.py:368` 闭式根把它列为 `undeclared_process_artifacts`，`_stage_ownership:413` 取 `不达标`）；写「只含 `## Why`」的占位阶段工件 ⇒ 任务层绿、流程层 `improvement_record` 判 `不达标`（`_stage_improvement_record:438` 要求 5 段标记，`improvement_record_markers.py:16` 的 `SECTION_MARKERS`）⇒ 流程层兜住。②**修法未引入新假红/假绿**：`only_allowed_paths` 的 `allowed` 仍是两条（`cap-004.json:28`），实跑写第三条 `out/extra.md` ⇒ 仍判红（`oracle.py:89` `check_only_paths` 默认 `contracted=False` 全工作区口径，谓词唯一真源 `process_artifacts.unexpected_paths`），判据侧未被弱化；⑥(i) 不相交机判仍在（`cases.py:137-139`）；`stage_artifact_paths` 仅作渲染分支条件，其值不进契约段（`allowed_tokens` 白名单 :72，渲染不派生路径）⇒ 无判据/路径清单泄露，新增串「契约产物路径/另有阶段工件」不含 gold/rubric/reference_solution/判据路径；`artifacts_domain.include` 仍 = `allowed_write_paths`（`projection.py:160`），阶段工件被 include 未含 + exclude 流程工件 glob 双重排除 ⇒ 比较域口径与 ADR-0008:109/149⑥iii 一致（`only_paths.allowed ≠ allowed_write_paths` 是规范明示的既有区分）；`git diff -- harness/criteria/task-prompts/` 只有 cap-004 变，且 4 个 case 的 `render_prompt` 与仓内文件逐字节相等（cap-001/002/003 走未改的 else 分支）⇒ 既有审计结论不受影响；阶段工件路径/五段形式仍由 `task_statement` 显式给出（`test_stage_artifact_validation.py` 的 `test_stage_case_prompt_does_not_derive_stage_path_into_contract_section` 亦断言此分工）。③**未发现别的缺陷**：4 个 check 各有 witness（m2/m1/m4/m3），无动作时红集 `{summary-content,stage-sections}`（非恒绿）；`five-header` 空壳（仅五个标题）双层全绿属实，但 `conformant_actions`（`contract.py:99/118`）的机械解正是「markers 拼接」，且 ADR 把 `improvement_record` 定义为「含具名 5 段标记」（`improvement_record_markers.py:16`）⇒ 属判据粒度设计面、非 prompt↔oracle 矛盾；闭式根在本 case 的 scratch 工作区（`dual_path_run.py:328` 用 `cases.scratch_workspace`，只有 fixture 文件）不会误判无关目录；`.rddf/state/**` 窄守卫（`projection.py:256`，`dual_path_run.py:497`）与本 case 交互正常（stage path 禁命中 `.rddf/state/`，`cases.py:41/62`）。"
+    }
+  ]
+}

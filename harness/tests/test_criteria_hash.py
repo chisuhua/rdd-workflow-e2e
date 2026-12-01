@@ -85,3 +85,40 @@ class BaselineGateTest(unittest.TestCase):
         baseline = ROOT / "harness" / "criteria" / "baseline.json"
         self.assertTrue(baseline.is_file(), "缺 harness/criteria/baseline.json")
         self.assertEqual(criteria_hash.check_baseline(CASES, baseline), [])
+
+    def test_repo_baseline_rerun_is_recomputable_field_by_field(self):
+        """AC-21：基线的 `rerun` 记录必须能被**现场重算**逐字段复现。
+
+        ⇒ 「先改基线后补审计/重跑」会因计数或红集不符直接红。
+        """
+        baseline = ROOT / "harness" / "criteria" / "baseline.json"
+        doc = json.loads(baseline.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(doc["rerun"]), sorted(criteria_hash.RERUN_FIELDS))
+        snapshot = criteria_hash.rerun_snapshot(CASES)
+        for field in criteria_hash.RERUN_FIELDS:
+            self.assertEqual(doc["rerun"][field], snapshot[field], field)
+
+    def test_rerun_snapshot_has_exactly_the_contracted_fields(self):
+        snapshot = criteria_hash.rerun_snapshot(CASES)
+        self.assertEqual(sorted(snapshot), sorted(criteria_hash.RERUN_FIELDS))
+        # 计数随 case / mutation 扩展而增长 ⇒ 断言**下界**（精确值由 baseline 逐字段相等校验）
+        self.assertGreaterEqual(snapshot["mutations"], 12)
+        self.assertEqual(snapshot["red_match_rate"], 1.0)
+        self.assertEqual(snapshot["check_mutation_coverage"], 1.0)
+
+    def test_write_baseline_rejects_incomplete_rerun(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "baseline.json"
+            with self.assertRaises(ValueError):
+                criteria_hash.write_baseline(CASES, target, rerun={"mutations": 1})
+
+    def test_gate_detects_baseline_rerun_that_does_not_match_live_rerun(self):
+        """基线里的重跑记录被手改 ⇒ gate 判红（可复算等价物）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            baseline = Path(tmp) / "baseline.json"
+            criteria_hash.write_baseline(CASES, baseline)
+            data = json.loads(baseline.read_text(encoding="utf-8"))
+            data["rerun"]["red_match_rate"] = 0.5
+            baseline.write_text(json.dumps(data), encoding="utf-8")
+            problems = criteria_hash.check_baseline(CASES, baseline)
+            self.assertTrue(any("rerun.red_match_rate" in p for p in problems), problems)
