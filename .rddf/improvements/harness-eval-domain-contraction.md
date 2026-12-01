@@ -27,7 +27,7 @@ ADR-0008 决策 4 早已写明「任务层 oracle 的求值域收缩**当前不�
 **In Scope**：
 
 - **替代判据②的收窄**（`harness/eval/projection.py`）：阶段工件类的「该工件是否被 commit」判定，从 `current_head != baseline_head`（任何提交都命中 ⇒ 假红）改为「**该工件路径** ∈ **提交区间路径集**」；提交区间路径集 = `git log --name-only --format= <base>..HEAD` ∪ `git diff --name-only <base>..HEAD`（**保守并集** ⇒ 被 commit 后又 revert 回基线内容**仍判「不达标」**，不假绿）；**baseline 缺失 / 不可达 ⇒ fail-closed 抛错**（不得默认「未 commit」）。
-- **路径口径的共享测试向量**（`harness/tests/fixtures/` + 两侧各跑同一组断言）：判据侧 `harness/criteria/oracle.py::_porcelain_paths` 与评测侧 `harness/eval/projection.py::_parse_porcelain` 当前是**两份实现**（排序 / 去重 / 引号处理口径不同）⇒ 以**共享向量**锁口径一致；⚠ **两侧各自实现**（判据面**不得** import 评测面，评测面**也不** import 判据面）。
+- **路径口径的共享测试向量**（`harness/tests/fixtures/` + 两侧各跑同一组断言）：判据侧 `harness/criteria/oracle.py::_porcelain_paths` 与评测侧 `harness/eval/projection.py::_parse_porcelain` 当前是**两份实现**（排序 / 去重 / 引号处理口径不同）⇒ 以**共享向量**锁口径一致；⚠ **两侧各自实现**（**判据面 `harness/criteria/**` 不得 import 评测面**；评测面 → 判据面的单向 import **允许（既有事实，不构成新增授权）**）。
 - **P1 再审计**（**与本 change 同批**）：既有 case 的**变红演练重跑** + **100% 再审计**（frame = 本仓既有 3 条 cap 用例）+ 审计记录更新（新增一轮 pilot 记录）+ `judge_defect_rate` **分母重算**。**触发（可机判）**：本 change 的**提交区间路径集**命中 ① `harness/criteria/**`（含路径解析）② case JSON 的 `oracle` 块 ③ **评测侧路径解析实现**（`harness/eval/projection.py` 的路径解析部分 —— 它喂 `changed_files`，而「同分但行为不同」消费该字段）⇒ 本 change **必然触发** P1（改了 ① 与 ③）。
 - **求值域口径的行为派生（哨兵）**：当前生效的求值域口径**必须由行为派生**、**不得手填**：取某 case 的 **reference 解工作区**，**只多加**一条流程工件（`.rddf/**` 等）写入 ⇒ 任务层 oracle **仍判红** ⇒ 口径 = `全工作区`（未收缩）；**判绿 ⇒ 契约破坏**（fail）。⚠ 哨兵构造前置：红**只可归因于求值域越界**（用 reference 解 ⇒ 其余检查本就绿）；**不得**用「只有流程工件、其余产物全缺」的工作区（那样红因是「缺产出」⇒ 哨兵恒红 ⇒ 机制空转）。
 - **防误激活断言**：断言 `only_paths` 的求值域**仍覆盖全工作区**（流程工件写入 ⇒ 任务层 oracle 判红）—— 防止有人在本 change 里「顺手激活收缩」。
@@ -60,7 +60,7 @@ ADR-0008 决策 4 早已写明「任务层 oracle 的求值域收缩**当前不�
 ### 路径口径（共享向量）
 
 - [ ] **AC-7 两侧同输入同输出**：判据侧与评测侧对**同一组共享测试向量**（排序 / 去重 / rename / 引号 / 非 ASCII 路径）产出**同一**结果；向量落在 `harness/tests/fixtures/` 且两侧**各跑同一组断言**。
-- [ ] **AC-8 不跨层 import**：静态断言 `harness/criteria/**` **不** import `harness/eval/**`（且评测侧**也不** import 判据面）⇒ 判据面保持独立（ADR-0004 决策 4）。
+- [ ] **AC-8 不跨层 import**：静态断言 `harness/criteria/**` **不** import `harness/eval/**` ⇒ 判据面保持独立（ADR-0004 决策 4；⚠ 评测面 → 判据面的单向 import **允许且既有**，见 ADR-0008 决策 4「路径口径的唯一真源」2026-12-01 更正）。
 
 ### P1 再审计（同一 change 内）
 
@@ -83,7 +83,7 @@ ADR-0008 决策 4 早已写明「任务层 oracle 的求值域收缩**当前不�
 | 门槛① | **保留**为收缩**激活**的前置（不改挂、不删减） | ADR-0008 决策 4 门槛行（oracle 第 1 轮 BLOCKER-1 闭合后） |
 | 激活 vs 实现 | **分离**：B2 只实现前置件，**不激活**；激活另行决策 | ADR-0008 决策 4 |
 | 收窄口径 | 提交区间路径集 = **提交历史 ∪ 净差分**（保守并集）；baseline 缺失 ⇒ fail-closed | ADR-0008 决策 4「替代判据②的收窄口径」 |
-| 路径口径 | 唯一真源 = ADR 条文 + **共享测试向量**；两侧各自实现、**不跨层 import** | ADR-0008 决策 4「路径口径的唯一真源」 |
+| 路径口径 | 唯一真源 = ADR 条文 + **共享测试向量**；两侧各自实现，**判据面不得 import 评测面**（评测面 → 判据面单向允许，既有） | ADR-0008 决策 4「路径口径的唯一真源」（2026-12-01 更正） |
 | P1 触发 | **diff 路径过滤**（历史 ∪ 净差分）；清单含判据实现 / case `oracle` 块 / **评测侧路径解析** | ADR-0008 决策 4「P1 再审计的触发与范围」 |
 | 口径声明 | **行为派生**（哨兵），**不手填**、**不扩 schema** | ADR-0008 决策 4「求值域口径的判定方式」 |
 | env 明文 key | known-gaps #17 既有风险；本 change 不涉及 | 记录，不阻塞 |
