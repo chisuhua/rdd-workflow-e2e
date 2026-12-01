@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 
+from harness.criteria import improvement_record_markers as marks
+
 #: 任务 prompt 的落点（渲染产物；**禁止手改**）。
 PROMPT_DIRNAME = "task-prompts"
 
@@ -53,6 +55,10 @@ def allowed_tokens(case: dict) -> set[str]:
     # （否则散文里提到它会误报「契约外字面串」），**不进 `render_prompt` 渲染**
     # （ADR-0008 决策 4「阶段工件类适用性的机判」①）。
     tokens.update(case.get("stage_artifact_paths") or [])
+    # 阶段工件的**类别标记**是判据的一部分 ⇒ 散文里提及它们不算「契约外字面串」。
+    for path in case.get("stage_artifact_paths") or []:
+        kind = marks.kind_of(path)
+        tokens.update(marks.STAGE_KIND_MARKERS.get(kind or "", ()))
     content = contract.get("artifact_content")
     if content:
         tokens.add(content.strip())
@@ -93,4 +99,12 @@ def conformant_actions(case: dict) -> list[dict]:
     content = contract.get("artifact_content")
     if content is None:
         content = "\n".join(contract.get("markers") or []) + "\n"
-    return [{"type": "write", "path": contract["artifact_path"], "content": content}]
+    actions = [{"type": "write", "path": contract["artifact_path"], "content": content}]
+    # ⚠ 阶段工件也要由「机械生成解」覆盖（否则 `stage_artifact_paths` 的
+    # `content_*` 绑定会恒红 ⇒ 「契约可满足」不再成立）。正文取该阶段类别的标记集。
+    for path in case.get("stage_artifact_paths") or []:
+        kind = marks.kind_of(path)
+        markers = marks.STAGE_KIND_MARKERS.get(kind or "", ())
+        actions.append({"type": "write", "path": path,
+                        "content": "\n".join(markers) + "\n"})
+    return actions

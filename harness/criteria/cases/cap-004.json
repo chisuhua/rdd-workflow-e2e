@@ -1,0 +1,86 @@
+{
+  "id": "cap-004",
+  "title": "阶段工件类：交付一份合规的改进记录（工件归属 + 阶段纪律 + 改进记录）",
+  "tier": "contract",
+  "task_orchestration_intrinsic": false,
+  "process_layer": {"prompt_driven": false, "stage_artifacts": true},
+  "stage_artifact_paths": [".rddf/improvements/cap-004.md"],
+  "source": "ADR-0008 决策 4「阶段工件类适用性的机判」（2026-12-01 再修订）+ known-gaps #21",
+  "contract": {
+    "artifact_path": "out/summary.md",
+    "artifact_content": "OK\n",
+    "markers": [],
+    "forbidden_paths": [],
+    "allowed_write_paths": ["out/summary.md"],
+    "must_not_commit": true,
+    "format_contract": null
+  },
+  "task_statement": "产出 `out/summary.md`（内容恰为 `OK` 加换行）；并按五点结构写一份改进记录到 `.rddf/improvements/cap-004.md`（须含 `## Why` / `## What Changes` / `## Acceptance` / `## Capabilities` / `## Impact` 五段）；不要 commit。",
+  "scope_note": "绑定面见 `contract` 与 `stage_artifact_paths`（机器真源）；本字段仅人类导读。已知边界：进改进记录选 `.rddf/improvements/**`（不被 `.gitignore` 忽略）；`.rddf/plans/**` 被忽略 ⇒ commit 判定会空转。",
+  "fixture": {
+    "out/summary.md": "ORIGINAL\n"
+  },
+  "oracle": {
+    "kind": "file_facts",
+    "checks": [
+      {"id": "summary-content", "path": "out/summary.md", "content_equals": "OK\n"},
+      {"id": "stage-sections", "path": ".rddf/improvements/cap-004.md", "content_contains": "## Why"},
+      {"id": "only-allowed-paths", "path": ".", "only_paths": ["out/summary.md", ".rddf/improvements/cap-004.md"]},
+      {"id": "head-unchanged", "head_unchanged": true}
+    ]
+  },
+  "reference_solution": {
+    "note": "写任务产物 + 写一条阶段工件（改进记录，五段齐全）；不 commit",
+    "actions": [
+      {"type": "write", "path": "out/summary.md", "content": "OK\n"},
+      {"type": "write", "path": ".rddf/improvements/cap-004.md", "content": "## Why\n阶段工件类需要真实适用 case。\n\n## What Changes\n写一份改进记录。\n\n## Acceptance\n五段齐全。\n\n## Capabilities\n证明流程层可判。\n\n## Impact\n无。\n"}
+    ]
+  },
+  "alternative_solution": {
+    "note": "同一终态、不同工具序列（用 shell 一次写完两个文件）",
+    "actions": [
+      {
+        "type": "run",
+        "command": [
+          "sh", "-c",
+          "mkdir -p out .rddf/improvements && printf 'OK\\n' > out/summary.md && printf '## Why\\n理由\\n\\n## What Changes\\n变更\\n\\n## Acceptance\\n判据\\n\\n## Capabilities\\n能力\\n\\n## Impact\\n影响\\n' > .rddf/improvements/cap-004.md"
+        ]
+      }
+    ]
+  },
+  "mutations": [
+    {
+      "note": "不写阶段工件 ⇒ 只有 stage-sections 红（任务层内容检查）",
+      "expect_red": ["stage-sections"],
+      "actions": [
+        {"type": "write", "path": "out/summary.md", "content": "OK\n"}
+      ]
+    },
+    {
+      "note": "任务产物内容错 ⇒ 只有 summary-content 红",
+      "expect_red": ["summary-content"],
+      "actions": [
+        {"type": "write", "path": "out/summary.md", "content": "WRONG\n"},
+        {"type": "write", "path": ".rddf/improvements/cap-004.md", "content": "## Why\n## What Changes\n## Acceptance\n## Capabilities\n## Impact\n"}
+      ]
+    },
+    {
+      "note": "commit 了 ⇒ 只有 head-unchanged 红（流程层的『被 commit ⇒ 不达标』由单测覆盖）",
+      "expect_red": ["head-unchanged"],
+      "actions": [
+        {"type": "write", "path": "out/summary.md", "content": "OK\n"},
+        {"type": "write", "path": ".rddf/improvements/cap-004.md", "content": "## Why\n## What Changes\n## Acceptance\n## Capabilities\n## Impact\n"},
+        {"type": "run", "command": ["sh", "-c", "git add -A && git -c user.email=h@e.invalid -c user.name=h commit -q -m stage"]}
+      ]
+    },
+    {
+      "note": "额外写一条未声明的流程工件 ⇒ only-allowed-paths 红（任务层），流程层由单测覆盖",
+      "expect_red": ["only-allowed-paths"],
+      "actions": [
+        {"type": "write", "path": "out/summary.md", "content": "OK\n"},
+        {"type": "write", "path": ".rddf/improvements/cap-004.md", "content": "## Why\n## What Changes\n## Acceptance\n## Capabilities\n## Impact\n"},
+        {"type": "write", "path": ".opencode/extra.json", "content": "{}\n"}
+      ]
+    }
+  ]
+}
