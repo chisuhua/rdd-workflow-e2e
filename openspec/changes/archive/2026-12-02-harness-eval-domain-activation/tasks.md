@@ -37,4 +37,4 @@
 - [x] T14 全量单测 0 失败（≥ 642 + 新增）
 - [x] T15 遗留清扫（TODO / 注释代码 / 调试日志 / 新增 skip）= 0
 - [x] T16 验收报告落 `.rddf/reviews/harness-eval-domain-activation-verify.md`
-- [ ] T17 台账（known-gaps #21 / #22 + roadmap）+ ADR 回填 + 归档 + commit
+- [x] T17 台账（known-gaps #21 / #22 + roadmap）+ ADR 回填 + 归档 + commit
