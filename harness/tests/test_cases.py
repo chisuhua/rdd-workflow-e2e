@@ -78,13 +78,22 @@ class CasesTest(unittest.TestCase):
             self.assertTrue(outcome.passed, f"{case_id}: {outcome.detail}")
 
     def test_every_mutation_turns_oracle_red(self):
+        """⚠ `expect_red` **非空**的 mutation 必须变红；**空列表**的是**正向对照**
+        （期望任务层**不**变红 —— 用于「收缩后流程工件写入仍绿」的豁免断言，
+        ADR-0008 决策 4 · 2026-12-02 激活修订）。"""
         for case_id in cases.case_ids(CASES_DIR):
             case = cases.load(CASES_DIR / f"{case_id}.json")
             for index, mutation in enumerate(cases.case_mutations(case), start=1):
                 with cases.scratch_workspace(cases.fixture_files(case)) as (workspace, head):
                     cases.apply_actions(workspace, mutation["actions"])
                     outcome = cases.evaluate(case, workspace, baseline_head=head)
-                self.assertFalse(outcome.passed, f"{case_id} 的第 {index} 条变异没有变红")
+                expect = mutation.get("expect_red") or []
+                if expect:
+                    self.assertFalse(outcome.passed, f"{case_id} 的第 {index} 条变异没有变红")
+                else:
+                    self.assertTrue(outcome.passed,
+                                    f"{case_id} 的第 {index} 条变异是**正向对照**却变红了"
+                                    f"（red_set={outcome.red_set}）")
 
     def test_oracle_is_not_vacuous_without_any_action(self):
         for case_id in cases.case_ids(CASES_DIR):

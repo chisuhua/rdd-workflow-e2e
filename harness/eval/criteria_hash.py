@@ -29,6 +29,17 @@ TASKSET_KEYS: tuple[str, ...] = ("id", "fixture", "contract", "task_statement", 
 #: 有了它，「先改基线后补审计/重跑」会因计数或红集不符直接红。
 RERUN_FIELDS: tuple[str, ...] = ("mutations", "red_match_rate", "check_mutation_coverage")
 
+#: 基线 `eval_domain` 段的**必填字段集**（激活的人审闸门；ADR-0008 决策 4「激活的跨边界不可比」）。
+#: ⚠ `mode` = 求值域口径（`full` = 未收缩 / `contracted` = 已按 (case, 臂) 作用域收缩）。
+EVAL_DOMAIN_FIELDS: tuple[str, ...] = ("mode", "review_ref", "activated_at")
+
+#: `eval_domain.mode` 的合法取值。
+EVAL_DOMAIN_MODES: tuple[str, ...] = ("full", "contracted")
+
+#: `eval_domain` 的**缺省值**（未激活时；`write_baseline` 必写 ⇒ 否则下一次写基线
+#: 产出的文件过不了自己的校验）。
+EVAL_DOMAIN_DEFAULT: dict = {"mode": "full", "review_ref": None, "activated_at": None}
+
 
 def _hash(pairs: list[tuple[str, str]]) -> str:
     digest = hashlib.sha256()
@@ -75,23 +86,34 @@ def rerun_snapshot(cases_dir=None) -> dict:
     return {field: report[field] for field in RERUN_FIELDS}
 
 
-def write_baseline(cases_dir, path, *, rerun: dict | None = None) -> Path:
-    """写基线（双哈希 + 重跑记录）；**临时文件 + 原子替换**，并发安全。
+def write_baseline(cases_dir, path, *, rerun: dict | None = None,
+                  eval_domain: dict | None = None) -> Path:
+    """写基线（双哈希 + 重跑记录 + 激活口径）；**临时文件 + 原子替换**，并发安全。
 
     ⚠ `rerun` 缺省 = **现场重算**的 `rerun_snapshot()`（AC-21）⇒ 基线里的重跑记录
     永远与当前判据自洽；显式传入时必须含全部 `RERUN_FIELDS`（否则 `ValueError`）。
+    ⚠ `eval_domain` **必写**（缺省 = `EVAL_DOMAIN_DEFAULT`）—— 否则下一次写基线
+    产出的文件**过不了自己的校验**（`check_baseline` 要求三字段齐备）。
     """
     snapshot = rerun_snapshot(cases_dir) if rerun is None else dict(rerun)
     record = snapshot
     missing = [field for field in RERUN_FIELDS if field not in record]
     if missing:
         raise ValueError(f"rerun 记录缺字段: {missing}（须含 {list(RERUN_FIELDS)}）")
+    domain = dict(EVAL_DOMAIN_DEFAULT) if eval_domain is None else dict(eval_domain)
+    missing = [field for field in EVAL_DOMAIN_FIELDS if field not in domain]
+    if missing:
+        raise ValueError(f"eval_domain 缺字段: {missing}（须含 {list(EVAL_DOMAIN_FIELDS)}）")
+    if domain["mode"] not in EVAL_DOMAIN_MODES:
+        raise ValueError(f"eval_domain.mode 非法: {domain['mode']!r}"
+                         f"（须 ∈ {list(EVAL_DOMAIN_MODES)}）")
     out = Path(path)
     doc = {
         "criteria_version": criteria_version(cases_dir),
         "taskset_version": taskset_version(cases_dir),
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "rerun": {field: record[field] for field in RERUN_FIELDS},
+        "eval_domain": {field: domain[field] for field in EVAL_DOMAIN_FIELDS},
     }
     tmp = out.with_name(out.name + ".tmp")
     tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -124,4 +146,39 @@ def check_baseline(cases_dir, path) -> list[str]:
                 problems.append(
                     f"stale: rerun.{field} = {rerun[field]!r} 但现场重算 = {snapshot[field]!r}"
                     "（基线未随重跑更新）")
+    # ⚠ **激活口径的人审闸门**（ADR-0008 决策 4「激活的跨边界不可比」锁②）：
+    # 只校验**可机读、无需重跑**的部分 —— ⚠ **不**跑 case 套件、**不** import 评测面
+    # ⇒ 谓词等价由哨兵锁定，两者的一致性由 `test_activation_review.py` 交叉断言。
+    domain = doc.get("eval_domain")
+    if not isinstance(domain, dict):
+        problems.append("缺 eval_domain 段（激活口径的人审闸门）")
+    else:
+        missing = [field for field in EVAL_DOMAIN_FIELDS if field not in domain]
+        if missing:
+            problems.append(f"eval_domain 缺字段: {missing}（须含 {list(EVAL_DOMAIN_FIELDS)}）")
+        elif domain["mode"] not in EVAL_DOMAIN_MODES:
+            problems.append(f"eval_domain.mode 非法: {domain['mode']!r}"
+                            f"（须 ∈ {list(EVAL_DOMAIN_MODES)}）")
+        elif domain["mode"] == "contracted":
+            ref = domain["review_ref"]
+            if not ref:
+                problems.append("eval_domain.review_ref 为空（激活缺人审记录 ⇒ 视为未激活）")
+            elif not _review_ref_exists(ref, cases_dir):
+                problems.append(f"eval_domain.review_ref 指向的文件不存在: {ref!r}"
+                                "（激活缺人审记录 ⇒ 视为未激活）")
+            if not domain["activated_at"]:
+                problems.append("eval_domain.activated_at 为空（激活缺时间戳）")
     return problems
+
+
+def _review_ref_exists(ref: str, cases_dir: Path) -> bool:
+    """人审记录指针是否存在。
+
+    ⚠ `review_ref` 是**仓根相对**路径 ⇒ 以 `cases_dir` 推出的仓根解析
+    （⇒ 与 CWD 无关）；绝对路径按原样判定。
+    """
+    path = Path(ref)
+    if path.is_absolute():
+        return path.is_file()
+    root = Path(cases_dir).resolve().parents[2]   # <root>/harness/criteria/cases ⇒ <root>
+    return (root / path).is_file()

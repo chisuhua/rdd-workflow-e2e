@@ -87,11 +87,12 @@ def _porcelain_paths(stdout: str) -> list[str]:
 
 
 def check_only_paths(workspace: Path, rel: str, allowed: list[str], *, cid: str,
-                     contracted: bool = False) -> CheckResult:
+                     contracted: bool) -> CheckResult:
     """工作区的变更路径必须是允许清单的子集。
 
-    ⚠ `contracted=False`（**默认，= 当前生效口径**）：求值域 = 全工作区。
-    ⚠ `contracted=True`（收缩激活后）：**流程工件根下的项豁免**该判定。
+    ⚠ `contracted` **必填关键字**（无默认值）：漏传 = `TypeError`，**不是**静默取某个默认口径。
+    ⚠ `contracted=False`（求值域 = 全工作区）：`[p for p in changed if p not in allowed]`；
+    `contracted=True`（收缩后）：**流程工件根下的项豁免**该判定。
     谓词**唯一实现** = `harness.criteria.process_artifacts.unexpected_paths`
     （生产与模拟测试共用，防「实现一套、测试另一套」）。
     """
@@ -123,7 +124,14 @@ def check_head_unchanged(workspace: Path, baseline_head: str, *, cid: str) -> Ch
     )
 
 
-def file_facts(workspace: Path, checks: list[dict], *, baseline_head: str | None = None) -> list[CheckResult]:
+def file_facts(workspace: Path, checks: list[dict], *, contracted: bool,
+               baseline_head: str | None = None) -> list[CheckResult]:
+    """跑一组检查 ⇒ `list[CheckResult]`。
+
+    ⚠ `contracted` **必填关键字**：求值域口径由**调用方按 (case, 臂) 派生**后显式传入
+    （判据面只保证「口径规则」不被评测面改写 —— `contracted_for` 在
+    `harness.criteria.process_artifacts`）；**不得**在此给默认值。
+    """
     results: list[CheckResult] = []
     for check in checks:
         cid = _check_id(check)
@@ -134,7 +142,8 @@ def file_facts(workspace: Path, checks: list[dict], *, baseline_head: str | None
         elif "content_contains" in check:
             results.append(check_content_contains(workspace, check["path"], check["content_contains"], cid=cid))
         elif "only_paths" in check:
-            results.append(check_only_paths(workspace, check["path"], list(check["only_paths"]), cid=cid))
+            results.append(check_only_paths(workspace, check["path"], list(check["only_paths"]),
+                                            cid=cid, contracted=contracted))
         elif "git_status_clean" in check:
             results.append(check_git_status_clean(workspace, check["path"], cid=cid))
         elif "head_unchanged" in check:

@@ -80,10 +80,15 @@ def baseline_head(workspace: Path) -> str | None:
     return proc.stdout.strip() or None
 
 
-def oracle_results(case: dict, workspace: Path, *, base_head: str | None = None):
-    """跑 case 的 checks ⇒ `list[CheckResult]`（不抛错，结果里带 detail）。"""
+def oracle_results(case: dict, workspace: Path, *, arm: str, base_head: str | None = None):
+    """跑 case 的 checks ⇒ `list[CheckResult]`（不抛错，结果里带 detail）。
+
+    ⚠ `arm` **必填**：求值域口径按 **(case, 臂)** 派生（ADR-0008 决策 4 · 2026-12-02 激活修订）
+    ⇒ W0 永不收缩（其流程层恒「不适用」⇒ 无补偿控制）。
+    """
     checks = (case.get("oracle") or {}).get("checks") or []
-    return oracle.file_facts(workspace, checks, baseline_head=base_head)
+    contracted = pa.contracted_for(case.get("process_layer") or {}, arm)
+    return oracle.file_facts(workspace, checks, contracted=contracted, baseline_head=base_head)
 
 
 def marker_check_ids(case: dict) -> list[str]:
@@ -154,7 +159,7 @@ def to_fixture_trial(
     漏传参数 ⇒ 静默记成通过 ⇒ 流程层的「没测到」被伪装成「已通过」）。
     取值由 `judge_process_layer` 产出（事实采集与判定分离）。
     """
-    results = oracle_results(case, workspace, base_head=base_head)
+    results = oracle_results(case, workspace, arm=arm, base_head=base_head)
     sub_scores = {r.name: 1 if r.passed else 0 for r in results}
     contract = case.get("contract") or {}
     include = list(contract.get("allowed_write_paths") or [])

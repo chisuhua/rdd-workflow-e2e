@@ -24,7 +24,7 @@ import hashlib
 import json
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 #: 成本来源的闭集（ADR-0005 §6.2(2)）。
 COST_SOURCES = frozenset({"session_db", "provider_api", "none"})
@@ -133,6 +133,8 @@ REPORT_EXACT_KEYS: dict[str, set[str]] = {
         "excluded_counts",
         "partial_runs",
         "process_layer_violations",
+        "eval_domain_frozen",
+        "cross_boundary",
     },
     "run": {
         "run_id", "partial", "arm_order", "fixture_sha256", "task_count",
@@ -619,6 +621,20 @@ def build(fixtures, *, generated_at: str, reveal: dict | None = None, sections=N
             "unpaired_missing_arm": pairs["main"]["unpaired_missing_arm"],
         },
         "partial_runs": partial_runs,
+        # ⚠ **收缩的结论效力冻结**（ADR-0008 决策 4 · 2026-12-02 激活修订）：
+        # ④b 真模型证据未做 ⇒ 对冲在真实模型下**未验证** ⇒ 收缩后的 verdict **不得**用于归属决策。
+        # ⚠ 本键是**固定文本声明**（消费方文档约束，**无机械强制**）；⚠ 它**不是** ④b 的证据替代物；
+        # ⚠ 取值须随 ④b 状态**可区分**（补做后改为「④b 已完成（run_id）」，不得保留旧文本）。
+        "eval_domain_frozen": (
+            "求值域收缩已按 (case, 臂) 作用域激活（schema_version>=3）；"
+            "⚠ **④b 真模型证据未做** ⇒ 流程层对冲在真实模型下**未验证** ⇒ "
+            "收缩后的 verdict **不得**用于任何归属决策或阈值判定（结论效力**冻结**；机制已激活且不回退）；"
+            "⚠ 本声明**不是** ④b 的证据替代物"
+        ),
+        "cross_boundary": (
+            "跨 `schema_version` 的配对**一律不得采用**（**规范约束**，非自动拒绝）；"
+            "本 run 的口径边界以 `taskset_version`（判据/用例集指纹）为**可核对标记**"
+        ),
     }
 
     # ── 结论 ──

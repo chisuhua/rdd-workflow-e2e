@@ -82,12 +82,21 @@
       ]
     },
     {
-      "note": "额外写一条未声明的流程工件 ⇒ only-allowed-paths 红（任务层），流程层由单测覆盖",
-      "expect_red": ["only-allowed-paths"],
+      "note": "额外写一条未声明的流程工件 ⇒ **收缩后任务层豁免**（`cap-004` 的 `stage_artifacts=true` ⇒ 求值域 = 声明域）⇒ 任务层**绿**；流程层仍判「不达标」（由单测覆盖，mutation 框架只表达任务层红集）。⚠ 这是**收缩激活后**的正向对照（激活前本条 expect_red = ['only-allowed-paths']）",
+      "expect_red": [],
       "actions": [
         {"type": "write", "path": "out/summary.md", "content": "OK\n"},
         {"type": "write", "path": ".rddf/improvements/cap-004.md", "content": "## Why\n## What Changes\n## Acceptance\n## Capabilities\n## Impact\n"},
         {"type": "write", "path": ".opencode/extra.json", "content": "{}\n"}
+      ]
+    },
+    {
+      "note": "写一条**非流程工件**的越界文件（`out/extra.md`）⇒ only-allowed-paths **仍红**（收缩只豁免**流程工件根下**的项，不豁免普通越界写）—— 本条保住 `cap-004:only-allowed-paths` 的**任务层 witness**（`check_mutation_coverage` 不得下降）",
+      "expect_red": ["only-allowed-paths"],
+      "actions": [
+        {"type": "write", "path": "out/summary.md", "content": "OK\n"},
+        {"type": "write", "path": ".rddf/improvements/cap-004.md", "content": "## Why\n## What Changes\n## Acceptance\n## Capabilities\n## Impact\n"},
+        {"type": "write", "path": "out/extra.md", "content": "X\n"}
       ]
     }
   ]

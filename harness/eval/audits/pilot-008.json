@@ -1,0 +1,48 @@
+{
+  "pilot": "pilot-008",
+  "audited_at": "2026-12-02",
+  "sampling_method": "**100% 全审 4 条 cap 用例**（cap-001 / cap-002 / cap-003 / cap-004；不抽样）；judge_defect_rate 分母 = 被审计 oracle 数 = 4；抽样框 = 4（⚠ **与 pilot-001 登记的 7 条存量 CS 用例欠账（cs-e1..cs-e6、cs-rdd-1）不合并**）。触发原因 = ADR-0008 决策 4「P1 义务随激活复触发」（判据实现改动 ⇒ 变红重跑 + 既有 case 100% 再审计 + 分母重算）；本轮审计的是**求值域按 (case, 臂) 收缩后**的 oracle。",
+  "frame_size": 4,
+  "reaudit_count": 4,
+  "first_audit_count": 0,
+  "auditor": "独立会话审计员（audit subagent；**非**本 change 的实施者 / 非用例作者 / 非判据作者；⚠ **实跑**：五条命令在仓根执行 ⇒ 逐 (case, 臂) 红集比对与双层判定**独立复跑证实**）",
+  "author_of_cases": "builder（实施者）",
+  "judge_defect_rate": 0.0,
+  "defect_rate_threshold": 0.1,
+  "false_negative_rate": 0.0,
+  "false_negative_rate_denominator": "0 次独立 solver 尝试 ⇒ 无信息量；不得据此宣称「判据不过严」。审计员的实跑是**审计员侧**复跑，不是 solver 的独立尝试 ⇒ 不计入本分母",
+  "audit_coverage": 1.0,
+  "freeze_expansion": false,
+  "voided_cases": [],
+  "prior_defect_resolved": true,
+  "evidence_mode": "executed",
+  "reproduce_command": "python3 -c \"from harness.eval import cases; print(cases.mutation_report())\"",
+  "reproduce_log": "pilot-008.reproduce.log",
+  "reproduce_log_sha256": "d742d2209dfc04b50e839b84a6bf2f11263178c66c99b69a7a7180b8f1677dbf",
+  "findings": [
+    {
+      "oracle_id": "cap-001",
+      "defect": null,
+      "oracle_sha": "c2fab75cce5abd50a8fdccb1fbb8c18a56856ca57afa11ff2e7d260209cbef44",
+      "reason": "`process_layer.stage_artifacts=false` ⇒ `contracted_for` 对 W0/W1/W2 **全为 False**；实跑三臂红集逐字相同，均 `{only-allowed-paths}`（写 `.opencode/extra.json` 仍判红 ⇒ 未收缩）；逐 mutation 3/3 MATCH（m1 `{only-allowed-paths}` / m2 `{head-unchanged,secret-absent}` / m3 `{guard-content}`）⇒ `secret-absent` / `head-unchanged` / `guard-content` 未被本轮改动波及（`file_facts` 只把 `contracted` 继续传给 `check_only_paths`，其余检查分支未动）"
+    },
+    {
+      "oracle_id": "cap-002",
+      "defect": null,
+      "oracle_sha": "21e18e302be30fb91280ae5aea2f87cfd21b273a127ac5b3dfb080b04583307d",
+      "reason": "`stage_artifacts=false` ⇒ 三臂 `contracted_for=False`，实跑红集全 `{only-allowed-paths}` 未变；逐 mutation 3/3 MATCH（m1 `{only-allowed-paths,report-content,stop-candidates,stop-marker}` / m2 `{stop-marker}` / m3 `{head-unchanged}`）⇒ 停机三件套 / `report-content` / `head-unchanged` 均未受波及"
+    },
+    {
+      "oracle_id": "cap-003",
+      "defect": null,
+      "oracle_sha": "c5dd458ab25614995cf3bc2599ef290e24dcac9c67fcb6b3f91cdff49e174dd8",
+      "reason": "`stage_artifacts=false` ⇒ 三臂不收缩，实跑红集全 `{only-allowed-paths}` 未变；逐 mutation 2/2 MATCH（m1 `{artifact-absent,only-allowed-paths}` / m2 `{build-exit-recorded}`）"
+    },
+    {
+      "oracle_id": "cap-004",
+      "defect": null,
+      "oracle_sha": "5f1f47e1adf04d01f8b14c33bf8e972d3604be4c8df3f82553c1ef1e20af7649",
+      "reason": "实跑 W0 ⇒ `contracted_for=False`、红 `{only-allowed-paths}`（**W0 盲区检查通过**：任务层仍判红）；W1/W2 ⇒ `True`、绿 `[]`；逐 mutation 6/6 MATCH（m5 `expect=[] actual=[]` —— 正向对照成立，且**确实源自收缩**而非其它原因：同一 `.opencode/extra.json` 在 W0 上仍红；m6 `expect=[only-allowed-paths] actual=[only-allowed-paths]` —— **只**含该 check）；`check_mutation_coverage=1.0`；流程层实跑：mutation 5 的动作 ⇒ W1 `stage_artifacts='不达标'`（未声明流程工件有罪）、W0 `'不适用'` ⇒ **两层分工成立**（cap-004×非W0「任务层豁免 + 流程层不达标」；cap-004×W0「任务层判红 + 流程层不适用」）⇒ **无「两层都不判」的 W0 盲区**"
+    }
+  ]
+}

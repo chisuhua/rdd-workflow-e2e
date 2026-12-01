@@ -1,0 +1,9 @@
+schema: spec-driven
+created: 2026-12-02
+goal: 求值域收缩的激活实现 —— 按 (case, 臂) 作用域 + 报告 schema 3 + 谓词等价哨兵 + baseline 人审闸门（12 条 AC）
+affected_areas:
+  - harness/criteria
+  - harness/eval
+  - harness/tests
+  - docs/known-gaps-and-ownership.md
+skip_specs: true

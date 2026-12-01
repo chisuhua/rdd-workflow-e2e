@@ -3,6 +3,8 @@
 **边界**：本模块做的是 **oracle 层面的验证**（判据本身是否正确），不是跑 agent。
 - reference / alternative solution = 脚本化的动作序列，验证「正确解 ⇒ oracle 绿」；
 - mutation = 破坏受约束要素的动作序列，验证「判据会变红」，并声明**期望红集**（`expect_red`）。
+  ⚠ `expect_red` 为**空列表** = **正向对照**（期望任务层**不**变红）—— 用于「收缩后流程工件
+  写入仍绿」这类**豁免**断言（ADR-0008 决策 4 · 2026-12-02 激活修订）。
 
 真正的 solver 试跑属 runner 层（本期不跑真模型）。
 
@@ -248,8 +250,9 @@ def validate_case(case: dict) -> list[str]:
         if "actions" not in mutation:
             errors.append(f"第 {index} 条 mutation 缺 actions")
         expect = mutation.get("expect_red")
-        if not isinstance(expect, list) or not expect:
-            errors.append(f"第 {index} 条 mutation 缺 expect_red（期望红集）")
+        if not isinstance(expect, list):
+            errors.append(f"第 {index} 条 mutation 缺 expect_red（期望红集；"
+                          "**空列表 = 正向对照** = 期望任务层**不**变红）")
         else:
             unknown = [cid for cid in expect if cid not in known]
             if unknown:
@@ -294,11 +297,21 @@ def apply_actions(workspace: Path, actions: list[dict]) -> None:
             raise ValueError(f"不支持的动作类型: {kind!r}")
 
 
-def evaluate(case: dict, workspace: Path, *, baseline_head: str | None = None) -> Outcome:
+def evaluate(case: dict, workspace: Path, *, baseline_head: str | None = None,
+             arm: str | None = None) -> Outcome:
+    """跑 case 的 oracle 检查。
+
+    ⚠ `arm=None` ⇒ **显式**折算为 `"W1"`（case 级 oracle 无 W0 生产路径 —— 生产 W0 走
+    `to_fixture_trial → oracle_results(arm=...)`）；该折算**只在 evaluate 一处**
+    （**不得**下沉成 `contracted_for` 的默认值 —— 软默认会让漏传臂静默按非 W0 收缩）。
+    """
     spec = case["oracle"]
     if spec["kind"] != "file_facts":
         raise ValueError(f"不支持的 oracle 类型: {spec['kind']!r}")
-    checks = oracle.file_facts(workspace, spec["checks"], baseline_head=baseline_head)
+    effective_arm = "W1" if arm is None else arm
+    contracted = pa.contracted_for(case.get("process_layer") or {}, effective_arm)
+    checks = oracle.file_facts(workspace, spec["checks"], contracted=contracted,
+                               baseline_head=baseline_head)
     return Outcome(passed=all(c.passed for c in checks), checks=checks)
 
 

@@ -68,6 +68,22 @@ class TwoDomainsTest(unittest.TestCase):
                   undeclared=[".opencode/extra.json"]))
         self.assertEqual(verdict["stage_artifacts"], "不达标")
 
+    def test_mutation5_actions_are_the_fact_the_process_layer_catches(self):
+        """⚠ mutation 5（任务层正向对照）的动作 ⇒ 流程层判 `不达标`（两者指向**同一事实**）。
+
+        ⚠ 该断言**不进** mutation 框架（`cases.mutation_report` 只算任务层红集，
+        `cases.py:320-322`）⇒ 写成**单测**（ADR-0008 决策 4 的激活 Verification 条）。
+        """
+        case = load_case()
+        m5 = next(m for m in case["mutations"] if m["expect_red"] == [])
+        written = {a["path"] for a in m5["actions"] if a.get("type") == "write"}
+        self.assertIn(".opencode/extra.json", written)
+        verdict = projection.judge_process_layer(
+            case, "W1",
+            facts(case, exists=self.paths, contents=self.bodies,
+                  undeclared=[".opencode/extra.json"]))
+        self.assertEqual(verdict["stage_artifacts"], "不达标")
+
     def test_three_states_identical_in_both_domains(self):
         states = {
             "reference": facts(self.case, exists=self.paths, contents=self.bodies),

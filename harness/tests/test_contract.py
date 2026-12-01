@@ -94,7 +94,7 @@ class LayeringAndVersionPinTests(unittest.TestCase):
         from harness import trace
         from harness.eval import report
         self.assertEqual(METRICS_VERSION, "p0-metrics-v4")
-        self.assertEqual(report.SCHEMA_VERSION, 2)
+        self.assertEqual(report.SCHEMA_VERSION, 3)
         self.assertEqual(trace.TRACE_VERSION, 2)
         manifest = (ROOT / "harness" / "manifest.py").read_text(encoding="utf-8")
         self.assertIn('"manifest_version": 2', manifest)
