@@ -37,7 +37,7 @@ phase-1 (O) ──> phase-2 (E) ──> phase-3 (R)
 - **门禁**：ADR-0006 §5 判定 memo 未落盘 ⇒ 对照 run 不得开工
 - **B3（成本覆盖率哨兵化 + `partial` 替代控制）**：✅ **已归档 2026-11-30**（`openspec/changes/archive/2026-11-30-harness-cost-coverage/`，归档提交 `9e28b62`）；改进记录 `.rddf/improvements/harness-cost-coverage.md`；规范 ADR-0005 §6（已生效）。
 - **A（DB 隔离 + credential 注入机制）**：✅ **已归档 2026-11-30**（`openspec/changes/archive/2026-11-30-harness-db-isolation-credentials/`，实现提交 `a8ad027`，归档提交 `3fee8e3`）。improvement `.rddf/improvements/harness-db-isolation-credentials.md`（22 条 AC）；规范 ADR-0009（已生效）。落地：每 trial 独立 service + 状态根新顶层 `db/<run_id>/`、真实 DB 只读、credential 内存快照注入（无模板 DB 文件）、独立 uid 探针 + join 断言、全路径清理硬中止、残留扫描与 `.lock` 判活。验收：AC 22/22 PASS（verdict cache 24/24；489 单测全绿）。
-- **B（B2：ADR-0008 决策 4 求值域收缩的**前置件** + P1 再审计）**：**下一步（P1）**。improvement `.rddf/improvements/harness-eval-domain-contraction.md`（16 条 AC）；规范：ADR-0008 决策 4 再修订（`cc5082e` / `1fa9ab1`，oracle 2 轮 + critic 1 轮，BLOCKER 全闭，记录 `.rddf/reviews/adr-0008-b2-revision-review.md`）。范围 = 替代判据②收窄口径 + 路径口径共享向量 + **P1 再审计（同一 change）** + 求值域口径的**行为派生**（哨兵）。⚠ **不激活收缩**（门槛①「阶段工件类有真实适用 case」仍不满足 ⇒ 归 #21 那条线）；#22 通用触发点仍 backlog；版本位不动。
+- **B（B2：ADR-0008 决策 4 求值域收缩的**前置件** + P1 再审计）**：✅ **已归档 2026-12-01**（`openspec/changes/archive/2026-12-01-harness-eval-domain-contraction/`，实现 `de9229c` + `cbf0afd`，归档 `7001689`）。improvement `.rddf/improvements/harness-eval-domain-contraction.md`（16 条 AC）。落地：替代判据②收窄口径（提交历史 ∪ 净差分；baseline 不可得 ⇒ fail-closed）、路径口径共享向量、P1 触发可机判（`p1-trigger`）+ 义务同批交付（变红重跑 8/8 + 100% 独立再审计 `pilot-005` + 分母重算）、求值域口径**行为派生**（哨兵）。⚠ **收缩未激活**（门槛①「阶段工件类有真实适用 case」仍不满足 ⇒ 归 #21 那条线）；#22 通用触发点仍 backlog；版本位不动。验收：AC 16/16 PASS（514 单测全绿）。
 - **C（known-gaps #21：阶段工件类真实适用 case）**：最后。需 ADR-0003 决策 3 准入八条（reference / 替代正解 / 变红演练 / 100% 审计）。
 
 ## phase-3（P2）范围预告

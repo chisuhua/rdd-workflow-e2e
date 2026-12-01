@@ -9,6 +9,7 @@
 **优先级**: P1 | **来源**: known-gaps #21 · #22 · ADR-0008 决策 4 再修订（2026-11-30）· oracle/critic 双审
 **阶段**: phase-2 | **分类**: harness | **类型**: feature
 **关联规范**: `docs/adr/ADR-0008-dual-path-comparison-measurement-contract.md` 决策 4（再修订 `cc5082e` / `1fa9ab1`；审稿记录 `.rddf/reviews/adr-0008-b2-revision-review.md`）
+**归档**: ✅ 2026-12-01 —— `openspec/changes/archive/2026-12-01-harness-eval-domain-contraction/`（实现 `de9229c` + `cbf0afd`，归档 `7001689`）；验收 AC 16/16 PASS（514 单测全绿）。⚠ **收缩未激活**（门槛① 仍归 #21 那条线）
 
 ## Why
 
