@@ -501,6 +501,8 @@ def run(
                 workspace,
                 baseline_head=baseline_head,
                 artifact_path=(case.get("contract") or {}).get("artifact_path"),
+                # ⚠ 阶段工件的事实输入**必须**在这里给出，否则判定会把它当「未声明流程工件」。
+                stage_artifact_paths=tuple(case.get("stage_artifact_paths") or ()),
             )
             verdicts = projection.judge_process_layer(case, arm, facts)
             projected = projection.to_fixture_trial(
