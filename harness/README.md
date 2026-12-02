@@ -284,7 +284,8 @@ python3 -c "from harness.eval import cases, contract; from pathlib import Path; 
 
 ## 本期的硬门与不做项
 
-- **硬门**：ADR-0006 §5 判定 memo 未落盘 ⇒ 双路径对照**不得开工**
+- **硬门**：ADR-0006 §5 判定 memo **已落盘**（2026-11-27 签署，结论 = **条件式**）⇒ 真门槛是它的**三条开工硬门 (i)(ii)(iii)**，任一未满足即**不得开工**。
+  ⚠ **2026-12-02 实测**：(i) **未满足**（声明侧 ✅ / 观测输入端 △ / 机制端 △ —— 真跑的 solver 未以独立 uid 运行、路径断言链未接入真跑）⇒ **对照 run 仍不得开工**（依据见 `docs/adr/ADR-0006-evaluation-isolation-contract.md` §1.4「落地状态」段与 `docs/known-gaps-and-ownership.md` 第 23 条）。
   （memo：`.rddf/reviews/adr-0006-isolation-verdict.md`）。
 - **不做**：归属决策（capability 正式集 3 < 30）、容器档、臂序随机化、阶段 B（3 任务 × 3 臂 / $0.90 / 需重新批准）、
   生产侧归因、delegate 跨仓持久化。真跑入口（`dual-path-run`）与阶段 A（1 任务 × 3 臂）**已落地**。
