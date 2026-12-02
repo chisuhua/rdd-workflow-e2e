@@ -16,7 +16,7 @@ phase-1 (O) ──> phase-2 (E) ──> phase-3 (R)
     │                │                │
     │                └─ 恢复条件：P0 指标暴露出现有字段回答不了的具体问题（须落成文件，≥3 个问题 + 所需字段）
     └─ 完成判据：同一快照重跑必得同数
-                                     └─ 恢复条件：capability 正式集 ≥30 条 + 连续 4 周中 ≥3 周报告被引用
+                                     └─ 恢复条件：capability ≥30 条 + ≥3 活动周有有效夜间引用（判定形态真源 = ADR-0004「分期」行）
 ```
 
 ## 本期（phase-1）交付
@@ -58,13 +58,14 @@ phase-1 (O) ──> phase-2 (E) ──> phase-3 (R)
 - **L（容器形态下的 skill 集合退化 —— 新证，台账已闭合）**：✅ **已写进 improvement**（L0b + 新增「skill 集合非平凡」AC）／✅ **known-gaps 第 24 条已补**（2026-12-02 builder 跳；含与 #23 的判据面分工行）。**事实（2026-12-02 实测）**：沙箱镜像 `~/my-docker-env/Dockerfile.base` 的 `apt-get` / `bun install` 全集里**没有任何 skills**（`.agents` / `rdd-workflow` / `rddf` / `PYTHONPATH` 零命中）⇒ 容器内三臂的 skill 集**起点为空**，而宿主侧 `~/.agents/skills` 现有 **40 项**。**后果（不是小事）**：归档 change `harness-dual-path-run` 的既有 AC「三臂的**非叠加层** skill 集合逐项 diff 为空」（`.rddf/improvements/harness-dual-path-run.md:156`）在容器形态下退化为**平凡真**（三臂皆空 ⇒ diff 当然为空）⇒ 那测的就不是「叠加层有无效应」，而是「有没有往容器塞东西」；且 W2 的启用臂根本不成立。**处置**：容器形态下**非叠加层 skill 集合必须显式注入**，且 AC 须同时断言「集合非空 ∧ 其大小 = 宿主侧同跑基准值」⇒ 已写进 improvement 的 What Changes 3 与新 AC；✅ 已登记 `docs/known-gaps-and-ownership.md` **第 24 条**（含「与 #23 的判据面分工」行 + 复现命令 `grep -c "agents\|skills" ~/my-docker-env/Dockerfile.base`（⇒ 0）与 `ls ~/.agents/skills \| wc -l`（⇒ 40），两条均已实跑核对）。
 - **M（planner 交接文件修正）**：✅ **2026-12-02**。`.rddf/state/.planner-handoff.json` 原为 2026-12-01 快照，三处过期 + 一处结构违规：① `proposals_ready` 仍列 `harness-stage-artifact-case`（已于 12-01 归档）；② housekeeping 三条待办实际已清（两 change 已归档 / `.rddf/wt` 已空 / CI 已接单测并首次真跑通过 run `46826550563`）；③ ⚠ **结构违规**：improvement 台账被塞进 `active_objectives`，而 `planner_handoff_schema.json` 对该字段是 `additionalProperties: false` + `id` 须匹配 `^objective-…` + `status` 为闭集枚举 ⇒ **它是路线图 objective 专用**（本仓无 `.rddf/roadmap/objectives/` 目录）⇒ 旧文件**长期违反 schema**，只因 `assert_schema()` 只跑 `$FAKE_ROOT` fixture 而从未暴露。修法：`active_objectives: []` + 台账移入顶层扩展键 `pending_proposals`（顶层 `additionalProperties: true`）⇒ **已用上游 schema 实测校验通过**。现值：`proposals_ready = [harness-container-tier-runner]`、`recommended_route = complex`（builder P0 必读信号，ADR-0048）、`awaiting_builder = []`。另记两条仍成立的债：无 `.rddf/commit-gate.json`（commit 门禁未由工具层强制 ⇒ 不得称「已验证」）、2 个残留本地分支（删否待裁决）。
 - **N（change-2 重定范围并立项）**：✅ **2026-12-03 已建 improvement**（planner 轮，metis 1 轮已审）。improvement = `.rddf/improvements/harness-eval-tier-gates.md`（146 行 / 15 条 AC / 5 条 design 必决项）；承接 `backlog: harness-p1`（change-2：E 层主体）。**重定范围的根据（逐项核实，非推断）**：change-2 原三项交付物里 ① trace 投影已由 `harness-trace`（2026-11-28 归档）交付、③ 轻量档隔离已按裁定移交容器档 ⇒ 只剩 ② 任务集；而 ② 的真实缺口**不是「扩量」**，是「**`tier` 不是任何执行路径的选择子**」——`cases.py:378-381` 的 `select_by_tier` 自述「本期不进任何 gate（无消费者）」、`test_cases.py` 全部测试遍历 `case_ids()` 全集、`held_out` 在 `harness/` 内零实现、`audit.py:63` 算出 `freeze_expansion` 但**无门禁消费**（`cli.py:202` 只 print）⇒ **ADR-0003 决策 1 的三档运行时机目前是纯文档**。目标产物写死为「让 ADR-0003 的 Verification 从 0/14 开始可勾」（逐条闭合映射表在 improvement 内）。**切分**：change A 接线（⚠ **零 P1**，不碰触发清单前缀）+ change B 扩量 4→10（**一次 P1**，实算 TRIGGERED 命中前缀①；并把 roadmap G 项挂着的搭车清理 #22 / 两处死代码并进来 ⇒ 全 improvement 只付一次 P1）。⚠ **三条路由出去不在本 change**：tier 语义校正/改名（`harness-criteria-prompt.md:111` 已登记为「architect 决定」的口径债）、R7 消解（known-gaps #21）、ADR-0002 的 10 条（跨仓 delegate 未获批）。**metis 抓到并已认账的两处我的事实错误**：「CI 不执行 cap 用例」错（`test.yml:128` + `test_cases.py:64/72/80/98/105/116` 实跑全部 case ⇒ ADR-0003:85 实质已满足，照原措辞写 AC 会第一天恒真通过）、「无 cron 接线」错（`test.yml:8-10` 已有 `cron 0 2 * * *`，而架构 §5.1:94 要求 capability 夜间 = 本机 cron 非 Actions ⇒ 夜间门形态是未决设计点）。⚠ **本 change 不解锁对照 run**（硬门 (i) 仍未满足），与容器档无先后依赖。⚠ **待用户动作**：B 的人审工时须按「10 条全审 + 独立性机判」实算后再定批次（ADR-0003 决策 7 / ADR-0008 决策 7 明写不得按凑数倒推），A 可即刻开工。
+- **O（architect 定案 ⇒ 本 improvement 的阻塞解除与同步）**：✅ **2026-12-03**。architect 一轮（oracle + critic 各 1 轮，提交 `71cc4ad`）定掉三项 ADR 面决策 ⇒ 本 improvement 随之更新：① 必决项 1（夜间门形态）**已定案** = 保留「本机 cron」原句 + 三件仓内可证产物（`scripts/nightly.sh` 行为判据 / 窗口状态文件 / crontab 文档化）+ 同名消歧（`test.yml:9` 的 Nightly 不是本 ADR 的夜间）+ 静态准入**留 PR**；② 必决项 3（R7 × 分层）**已定案** = 配对与 tier **正交**、本 change 不 relabel、P2 成员定义「relabel 不构成员资格，缺口消解才构成」；③ P2 第二条件改为**可证伪机制**（固定格式引用 + 锚由报告侧产物生成 + 活动周按 committer date 机判 + 计时起点）。⇒ improvement 的 AC 由 15 条增至 **21 条**（新增夜间入口行为判据 / 空选集未武装 / 窗口复算 / **P2 引用 checker 五样例** / 日期源分叉 / crontab 照抄演练——后两条源于 critic 抓出的真实缺陷：我写的 crontab 用了 `python3 scripts/nightly.sh`）。⚠ 同时同步三处旧 P2 措辞为指针（本文件 `:19`/`:67`、`harness-p2.md:39`）⇒ critic 登记的 scope_exceeded backlog 已闭合。⇒ **change A 现在无阻塞、零 P1、$0，可直接进 rdd-builder P0**。
 
 
 ## phase-3（P2）范围预告
 
 - proposals + A/B（仅方向性）+ 人审 + 回滚三元组
 - 安全核 manifest 与工具层写集限制
-- 不启动条件：capability <30 条 或 报告连续 4 周无人引用
+- 不启动条件：capability <30 条 或 无「有效夜间引用」—— ⚠ 判定形态（固定格式 `夜间引用: runs/<UTC-stamp> metrics_sha=<hex>` + 锚由报告侧产物解析 + 活动周取 committer date 由 `git log -S` 机判 + 计时起点前按显式冻结读）的**唯一真源 = `ADR-0004` 表头「分期」行**（2026-12-03 可证伪化，提交 `71cc4ad`），本处只引用；旧措辞「连续 4 周无人引用」已按该真源改写（原句无锚、无格式 ⇒ 可自证）。
 
 ## 不做（phase-1）
 
