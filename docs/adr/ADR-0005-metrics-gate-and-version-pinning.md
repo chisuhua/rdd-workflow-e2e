@@ -5,13 +5,14 @@
 | Status | Proposed |
 | Date | 2026-11-19 |
 | Author | architect |
-| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合） |
+| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（oracle + metis → critic；BLOCKER 已闭合）；**2026-12-03 夜间的仓内可证形态**：`.rddf/reviews/adr-2026-12-03-nightly-gate-and-tier-orthogonality-review.md`（与 ADR-0003 / ADR-0004 同一 patch set，共用一轮 oracle + 一轮 critic） |
 | 外部依据 | `docs/research/01-harness-and-eval-engineering.md`（统计与成本口径）、`docs/research/03-safety-permission-and-eval-integrity.md`（判据缺陷与作弊） |
 | 后审补写 | 2026-11-20：P0 实测回写「未知率 / 错误类别分布 / 执行失败率」三条指标（未经 critic 复审，理由与证据见 `docs/research/08-p0-findings-and-writeback.md`） |
 | Parent | ADR-0001 |
 | 关联 change | `backlog: harness-p0`（指标定义与 manifest，**未立项**）；`openspec/changes/archive/2026-11-27-harness-p1/`（change-1：§1 判据缺陷率 / 假阴性率口径、§3 `kind=eval` 14 字段）；`backlog: harness-criteria-prompt`（gate 四元组与夜间，**待立项**）；**B3（2026-11-30）** → `openspec/changes/harness-cost-coverage/`（成本覆盖率哨兵化 + `partial` 替代控制） |
 | AC 映射 | change-1（`openspec/changes/archive/2026-11-27-harness-p1/`）的 **AC-13**（`kind=eval` manifest 14 字段 ⇒ 覆盖 §3 字段表与四元组回滚集）· **AC-15/AC-16**（§1 `judge_defect_rate` / `false_negative_rate` / 审计覆盖率的分母与抽样口径）· **AC-14 + pilot-002/003**（§1 恒真检查的 harness case 判别力面 ⇒ 本次澄清是**回填既有事实**，不改判据）。**未覆盖**：§2 分层 gate 的运行侧、§4 统计与预算、§5 假绿监控的阈值告警（需 runner 与夜间）。**B3 的 AC 映射**：`openspec/changes/harness-cost-coverage/proposal.md` 的 **AC-1–AC-35**（覆盖 §6 全部决策；前置门 A/B 见其「前置门」段）。 |
 | 本次修订 | 2026-11-27：`kind=eval` manifest 增 `manifest_version`、`path_config_version`、`arms_index_sha256`、`budget_usd`、`cost_usd_actual`（共 14 字段）+ 字段演进规则 + `prompt_version` 多臂并集口径 + 归属修订的四元组回滚集。**指标定义、分母口径、gate 语义一律不变**（指向 ADR-0007 / ADR-0008）；同日（2026-11-27）**恒真检查行新增「两模型」适用口径澄清**（见 §1 该行）—— 澄清的是**适用口径**，未改公式、未改行粒度、未改任何阈值 ⇒ **gate 语义与分母口径不变**；`metrics_version` **不变** —— 本次只补**适用口径与判据注释**（公式列的计算式未改）；判据侧的判别力检查**已实现**（`harness/criteria/oracle.py` 基线缺失即抛错、`harness/tests/test_cases.py` 的 no-op 红检查），但那是**判据**、不是**报告指标** ⇒ 无实现漂移；若后续把「恒真检查」作为**报告指标**实现（数值 / 分母 / 告警阈值），再随实现升版 |
+| 本次修订（2026-12-03 · **夜间的仓内可证形态**） | §4 原句「『夜间』= 本机 cron（不是 GitHub Actions），时区固定为 UTC」**未改**，其后新增两点：① **澄清同名冲突** —— 本 ADR 的「夜间」特指能力/成本两行的本机调度，与 `.github/workflows/test.yml` 的 `schedule`（注释自称 "Nightly at 02:00 UTC"，用途 = 追上游 `rdd-workflow` 变动）**不是同一物、不得互相引证**；② **定义夜间的仓内可证形态**（三件产物：确定入口 `scripts/nightly.sh` 以**行为**为判据 = 固定快照两次运行字节一致 + 无库时非零退出并标「无数据」；窗口状态文件使「较上一窗口」可复算；crontab 行文档化于架构 §5.1）+ ⚠ **cron 装机属宿主行为、仓内不可证 ⇒ 验收不得声称已装机**。同批登记一条既有 Verification 的**可勾前提**：「夜间报告包含较上一窗口的 Top 3 退化」此前**根本不可勾**（`harness/metrics.py:316` 的 `window` 只是数据窗口，全仓「Top 3 / 较上一窗口」**零实现**）⇒ 现由 ② 的窗口状态文件给出落点。**不改 §3 指标定义、不改任何阈值、不改 Status、不动实现代码。** |
 | 本次修订（2026-11-30 · **B3 已生效**） | 新增 **§6**：`cost_coverage` 改**哨兵感知** + `cost_source`；`cost_usd_actual` 不可得时记 `null`；`partial` 改**替代控制**（`trials_executed < planned_trials` 或 `wall_clock_s >= wall_clock_cap_s`）；§3 manifest 14 → 21 字段（`manifest_version` 1→2）；`metrics_version` `p0-metrics-v3 → v4`；`SCHEMA_VERSION` 1→2；`TRACE_VERSION` 1→2。生效前提已满足：#20 裁决 + 用户签批（2026-11-30）+ oracle→critic 重审（`.rddf/reviews/harness-b3-draft-review.md`）+ ADR-0002/0008 同 change 联动（ADR-0002 决策 2/3/6；ADR-0008 决策 5）。 |
 
 ## 背景与问题
@@ -91,7 +92,12 @@ P0 的成功判据是「指标可复算」，因此本 ADR 的第一要务不是
 
 - **合并 gate**：A/B **不作为合并依据**。capability 集规模 × N 的分辨率 ≤ 5pp 之前，Δ 只标「方向性」；要分辨 5pp 需约 **1600 次/臂**（如 50 任务 × N≈32），作为 P2 后重估的数字锚点。R 层合并依据 = contract 0 回归 + skip 纪律 + 判据审计完成 + 方向性信号 + 人审。
 - PR 不调用模型；夜间 capability 有固定预算上限；候选全量评测手动触发。
-- 「夜间」= 本机 cron（不是 GitHub Actions），时区固定为 UTC。
+- 「夜间」= 本机 cron（不是 GitHub Actions），时区固定为 UTC。**⚠ 本 ADR 的「夜间」特指能力/成本两行（§3 表）的本机 cron 调度**；`.github/workflows/test.yml` 的 `schedule`（用途 = 追上游 `rdd-workflow` 变动）**不是**本 ADR 的「夜间」，**两者不得互相引证**（2026-12-03 补；根因：`test.yml:9` 的注释自称 "Nightly at 02:00 UTC" ⇒ 仓内已存在两个同名「夜间」，不澄清必被混引）。
+- **夜间的仓内可证形态**（2026-12-03 新增；⚠ cron **装机**是宿主行为、**仓内不可证**，故本条只定义仓内产物）：
+  - ① **唯一确定入口** `scripts/nightly.sh`（仓内路径）。判据是**行为**而非存在：对**固定快照**两次运行产出**字节一致**（复用既有 `determinism.json` 机制）；**无 `opencode.db` 时必须非零退出并写「无数据」标记** ⇒ ⚠ **不得**产出空报告冒充绿（同 §5 假绿监控的纪律）。
+  - ② **窗口状态文件**（落 `~/.local/share/rddf-harness/` 运行数据区；schema 定义在仓内）⇒ 使 Verification 的「较上一窗口 Top 3 退化」成为**可复算产物**。⚠ 此前它**不可勾**：`harness/metrics.py:316` 的 `window` 只是**数据窗口**（`start`/`end` 由 session 时间戳导出），全仓 grep「Top 3 / 较上一窗口」**零实现**。
+  - ③ 装机的 crontab 行**文档化**于 `docs/architecture/agent-harness-and-rsi.md` §5.1。
+  - ⚠ **验收边界**：凡涉及「夜间已接线」的 AC，可勾范围 = ①②③ 的**仓内**部分；**装机事实必须显式标注「仓内未证」**，不得写成已验判据（写进去 = 伪造信心）。
 - `metrics_version` 变更门：改指标公式未升版本 ⇒ CI 红。
 - **`partial` 的替代控制**（2026-11-30 生效，见 §6.2(4)）：`partial ⇔ (trials_executed < planned_trials) ∨ (wall_clock_s >= wall_clock_cap_s)`。⚠ 单 trial 超 `per_cap` 仅该 trial 失败（`budget_exceeded`），**不单独构成 `partial`**；成本不可读时仍由试次/墙钟停止（不依赖美元下界）。
 

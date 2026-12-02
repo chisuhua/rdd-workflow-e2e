@@ -30,7 +30,7 @@
 | **P1（第 5 段）** | **双路径对照报告生成器**（`dual-path-report`，闭集 schema + 固定章节模板） | 已就绪（合成 fixture 驱动，不跑真模型） |
 | **P1（第 6 段后半）** | **真跑编排 + 阶段 A 实跑**（`harness-dual-path-run`：`dual-path-run` + 臂条件化 + 投影 + 熔断） | **链路已贯通**（2026-11-28：`cap-001` × {W0,W1,W2} = 3 trial 全跑完，oracle 全绿，实际 $0.00063 / 预算 $0.30）；⚠ **n=1 ⇒ Δ 无分辨率意义**（不产出归属结论） |
 | P1（下期） | E 层评测：trace 合同、delegate outcome 持久化、capability 集；**+ 双路径对照**（capability 的首个 case 族：同一任务**多臂**配对 —— W1↔W2 主比较 + W0 参照；臂标签只由 runner 持有） | P0 指标暴露出现有字段回答不了的具体问题 |
-| P2（挂起） | R 层限域 RSI：proposals、A/B、回滚 | capability 正式集 ≥ 30 条，且连续 4 周中至少 3 周有夜间报告被引用进 improvement notes 或 ADR context（可 grep） |
+| P2（挂起） | R 层限域 RSI：proposals、A/B、回滚 | capability 正式集 ≥ 30 条，且 ≥3 个不同周有**有效夜间引用**（固定格式 `夜间引用: runs/<UTC-stamp> metrics_sha=<hex>`；判定规则与计时起点的唯一真源 = `ADR-0004` 表头「分期」行。⚠ 原注记「（可 grep）」**没有定义任何可 grep 的格式** ⇒ 虚假的机械感，2026-12-03 改为指向固定格式） |
 
 P0 的成功判据：**过去 5 周按 agent/项目的成功率、工具错误率、成本、Top 失败模式**，且同一份快照重跑必得同数。
 该判据只依赖 session DB + 一个离线快照 + 写死的指标公式，不依赖 trace 合同、不依赖宿主改动、不调用模型。
@@ -95,6 +95,12 @@ P0 的成功判据：**过去 5 周按 agent/项目的成功率、工具错误�
 | adversarial | 变异任务 / 边界输入 | 候选 patch 评估 | 指标优化行为、越权尝试 |
 
 初期 adversarial **并入 contract 的 mutation 检查**，不单独成层；capability 集 ≥ 30 条后再拆出。
+
+**「夜间」的落点与边界**（2026-12-03；判定细节的唯一真源 = `ADR-0005` §4「夜间的仓内可证形态」，本处只给运维落点）：
+
+- **本表的「夜间」专指能力/成本报告的本机 cron 调度**。⚠ `.github/workflows/test.yml` 里那条 `schedule: cron "0 2 * * *"`（注释自称 "Nightly"）**用途是追上游 `rdd-workflow` 变动，不是本表的能力夜间报告** —— 两者不得互相引证（Actions 上无模型凭据、无本机 `~/.local/share` 与 opencode 会话库 ⇒ 跑不出真报告）。
+- 装机行（宿主侧执行，**仓内不可证**；示例，按实际时区/路径调整；⚠ 入口是 shell 脚本 ⇒ 必须用 `bash` 或 `./` 执行，**`python3 scripts/nightly.sh` 是错的**）：`0 2 * * * cd <本仓> && bash scripts/nightly.sh >> ~/.local/share/rddf-harness/nightly.log 2>&1`
+- ⚠ 无 `opencode.db` 时入口必须**非零退出 + 写「无数据」标记**，不得产出空报告冒充绿。
 
 ### 5.2 用例准入
 
