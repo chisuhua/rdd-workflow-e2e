@@ -371,6 +371,24 @@ shutil.rmtree(root, ignore_errors=True)
 | **复现命令** | ① `RDDF_HARNESS_ALLOW_SUID=1 python3 -m harness.eval.cli isolation-feasibility`（需 passwordless sudo + `setpriv`；产出 `.rddf/state/isolation-feasibility.json`，记账面不入库）<br>② 派生条数两态：`python3 -c "from pathlib import Path; from harness.eval import isolation, feasibility; repo=Path('.').resolve(); ctx=isolation.ResolveContext(repo_root=repo, home=Path.home(), env={'RDD_WORKFLOW_REPO': str(Path.home()/'.agents/skills/rdd-workflow')}); mt=(repo/'harness/safety-core.manifest').read_text(); att=feasibility.build_attestation({'home_isolated':True,'uid_switchable':True,'arms_unreadable_by_solver':True}); [print(l, len((d:=isolation.derive(mt, ctx, attestation=a)).unreadable), len(d.not_writable), len(d.unreleased), len(d.gate_misses)) for l,a in (('baseline',None),('attestation',att))]"`<br>③ 两种身份的真实可达性：`python3 -c "import os; from harness.eval import probe; repo=os.getcwd(); ps=[repo+'/harness/criteria/oracle.py', repo+'/harness/path-config.yaml', os.path.expanduser('~/.local/share/rddf-harness/arms')]; [print(uid, p, probe.collect_as_uid(p, solver_uid=uid)) for uid in (os.getuid(), 65534) for p in ps]"`<br>④ 「solver 未换 uid」的行级证据：`grep -n "setpriv" harness/eval/opencode_solver.py`（**无输出**）与 `grep -n "setpriv" harness/eval/*.py`（仅 `feasibility.py` / `probe.py` / `trial_runner.py`〔**stub** trial 启动〕三处） |
 | **归属者** | 本仓（下一 change 的开工前置） |
 
+## 2026-12-02 新发现：第 24 条 —— 容器形态会让既有「三臂非叠加层 skill 集合 diff 为空」AC **退化平凡真**
+
+> 本条在立项 `harness-container-tier-runner` 时**实测发现**（读沙箱镜像构建文件），非推测。
+> 与第 23 条同源（都属「真跑形态」），但**判据面不同**：#23 是身份可达性，本条是臂间混淆变量。
+
+### 24. 容器形态下 skill 集合起点为空 ⇒ 既有「三臂非叠加层集合逐项 diff 为空」AC **退化为平凡真**
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（评测面 · 容器档 runner 的注入物与 AC 设计；牵 `ADR-0008` 决策 1 的臂集合可比性） |
+| **当前判定** | **未闭合**（已写进 improvement 的 AC，尚未实现） |
+| **事实（2026-12-02 实测）** | 沙箱镜像的构建文件里**没有任何 skills**：`grep -c "agents\|skills" ~/my-docker-env/Dockerfile.base` ⇒ **0**（大小写不敏感再查 `agent\|skill` 亦 0 命中）；而宿主侧 `ls ~/.agents/skills \| wc -l` ⇒ **40**。⇒ 容器内三臂的 skill 集**起点相同但为空** |
+| **后果** | 归档 change `harness-dual-path-run` 的既有 AC「三臂的**非叠加层** skill 集合**逐项 diff 为空**」（`.rddf/improvements/harness-dual-path-run.md:156`；其 `:68` 写明理由 =「否则 W1↔W2 多出一个混淆变量」）在容器形态下**平凡满足**（空集与空集的 diff 必为空）⇒ 该 AC 不再提供任何判别力；同时 **W2「启用臂」根本不成立**（无叠加层可启用）⇒ 测的变成「有没有往容器里塞东西」，**不是**「叠加层有无效应」 |
+| **处置** | 容器档 change A 须三条同做：① **显式注入非叠加层 skill 集合**（三臂同一份）+ 叠加层按臂注入（仅 W2）；② AC 升级为「**集合非空** ∧ 逐项 diff 为空 ∧ 集合大小 = 宿主侧同跑基准值」—— 空集**不得**算通过（同 ADR-0006 §1.4 的 `vacuous` 纪律）；③ ⚠ **两类 run 不可跨形态配对**：宿主形态（阶段 A，基准 40 项）与容器形态的 skill 基准不同 ⇒ 报告 `limitations` 须声明该边界（与 ADR-0008 决策 4「跨边界不可比」同族） |
+| **与 #23 的分工** | #23 判的是**身份可达性**（solver 与 runner 同 uid ⇒ 臂索引/判据可读）；本条判的是**臂间混淆变量**（skill 集合是否为空）⇒ 两条同源于「真跑形态」，但**判据面不同、闭合路径不同**（#23 靠容器内独立身份；本条靠注入物与 AC 设计） |
+| **复现命令** | `grep -c "agents\|skills" ~/my-docker-env/Dockerfile.base`（⇒ `0`）；`ls ~/.agents/skills \| wc -l`（⇒ `40`）；`grep -n "非叠加层" .rddf/improvements/harness-dual-path-run.md`（⇒ `68` / `156` 两条既有 AC） |
+| **归属者** | 本仓（容器档 change A 的 AC 面；已登记进 `.rddf/improvements/harness-container-tier-runner.md` 的 What Changes 3 与新 AC「skill 集合非平凡」） |
+
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 
 这 4 条**归属本仓的 L2 harness**（探针脚本 + 测试骨架），不进上面的跨仓表；
