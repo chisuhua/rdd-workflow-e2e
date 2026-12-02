@@ -19,6 +19,19 @@ jobs:
       - name: Checkout rdd-workflow-e2e
         uses: actions/checkout@v4
 
+      # ⚠ 固定 python 版本：本地开发/验证用的是 3.12；runner 默认的 3.10 **未经验证**
+      # ⇒ 固定到已验证版本，避免「CI 因解释器差异红」这种与判据无关的噪声。
+      #
+      # ⚠ **必须排在 `Install rdd-workflow` 之前**：`install.sh --global` 用当时的
+      #   `python3` 把 `.pth` 写进**该解释器**的 site-packages。若 setup-python 在
+      #   install 之后跑，`.pth` 落进 3.10 的目录，而后续步骤的 `python3` 是 3.12
+      #   ⇒ 3.12 读不到 `.pth` ⇒ `import skills` 失败 ⇒ 11 条 bats 用例假红
+      #   （实测：`No module named 'skills'`；修复：6973a64 之后 CI 每次红）。
+      - name: Set up Python (unit tests)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install rdd-workflow
         run: |
           chmod +x install_testbed.sh
@@ -30,14 +43,12 @@ jobs:
       - name: Install OS dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y jq python3-jsonschema
-
-      # ⚠ 固定 python 版本：本地开发/验证用的是 3.12；runner 默认的 3.10 **未经验证**
-      # ⇒ 固定到已验证版本，避免「CI 因解释器差异红」这种与判据无关的噪声。
-      - name: Set up Python (unit tests)
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+          sudo apt-get install -y jq
+          # ⚠ jsonschema 必须装进**固定的 3.12**：apt 的 `python3-jsonschema` 只对
+          #   系统 3.10 可见 ⇒ 3.12 下 `import jsonschema` 失败 ⇒ fixture 走
+          #   `ImportError ⇒ exit 0` 分支 ⇒ `assert_schema()` **静默跳过契约校验**
+          #   （假绿：断言过了，但没校验）。
+          python3 -m pip install --quiet "jsonschema>=4.0"
 
       - name: Install bats-core 1.10+ (apt ships 1.2 which is too old)
         run: |
@@ -78,6 +89,16 @@ jobs:
             '# CI fixture' > "$HOME/.agents/skills/cmake/SKILL.md"
           ls "$HOME/.agents/skills" | head -5
 
+      # ⚠ lint 门：`test_dual_path_run.py` 曾因两个同名 TestCase 类互相遮蔽
+      #   ⇒ 2 个用例静默不执行（三天无人发现）⇒ 这类问题只有 ruff F811 能抓。
+      #   ⚠ 版本**钉住** `>=0.15,<0.16`：ruff 0.16+ 改了默认规则集（加 I/S/UP）
+      #   ⇒ 一次工具升级就能让 CI 无故变红（上游 2026-08-17 踩过）；规则集本身
+      #   钉在 `ruff.toml` 的显式 `select`（同样防默认漂移）。
+      - name: Lint (ruff)
+        run: |
+          python3 -m pip install --quiet "ruff>=0.15,<0.16"
+          ruff check --output-format=concise harness/ tests/
+
       # ⚠ 判据 / 契约 / 台账一致性的回归网（harness/tests）——**之前不在 CI**，
       #   只在本地生效 ⇒ 判据改坏在 PR 上不会变红。
       #   skip 纪律（ADR-0003 决策 8）：runner 读 executed/pass/fail/skip 四元组，
@@ -113,6 +134,12 @@ jobs:
 
       - name: Run bats test suite
         id: bats
+        # ⚠ **红门分离**：`bats` 的退出码**不作为** job 的红门 —— 本套件有 8 条
+        #   **已登记的已知失败**（`tests/KNOWN_FAILURES.txt`；上游退役 guide skill
+        #   所致，非本仓引入）⇒ 直接用 bats 退出码 ⇒ **CI 恒红**，真回归被淹没。
+        #   真正的红门是下一步 `report_regression.sh`：它按「新增失败」判定
+        #   （已知失败不算红；新增失败 ⇒ exit 1）。
+        continue-on-error: true
         run: |
           set -e
           # RDD_WORKFLOW_REPO defaults to ~/.agents/skills/rdd-workflow
@@ -126,6 +153,12 @@ jobs:
             echo "❌ RDD_WORKFLOW_REPO not set" >&2
             exit 1
           fi
+          # ⚠ `skills` 包必须可导入：fixture 直接跑
+          #   `python3 -m skills.rdd_arch.scripts.write_arch_handoff_env`。
+          #   该包不在 `harness/` 下，而在 rdd-workflow 仓根 ⇒ 需仓根在 sys.path 上。
+          #   与 `install.sh` 写的 `.pth` 等价，但**不依赖 `.pth` 落在哪个解释器**
+          #   （setup-python 与 install 的先后顺序一变就会脱钩 ⇒ 已实测假红）。
+          export PYTHONPATH="$RDD_WORKFLOW_REPO${PYTHONPATH:+:$PYTHONPATH}"
           echo "Running bats tests against $RDD_WORKFLOW_REPO"
           bats tests/integration/ tests/_lib/
 
