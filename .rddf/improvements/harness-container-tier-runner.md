@@ -148,6 +148,7 @@
 - **容器档的 grading 侧**（fresh grading 容器 + 双容器重跑同分 + artifacts 只读）：本 improvement 只做 solver 侧。
 - **轻量档 run 的身份隔离**：宿主级独立 uid 路线受阻 ⇒ 若需覆盖轻量档 ⇒ 靠容器档，或经 architect 修订 ADR-0006。
 - **并发 run 支持**：显式声明不在本 change 范围。
+- **ADR-0008 Verification「既有 run 的证据效力可判定」的 ②–⑥ 子项**（② 隔离不成立但 n≥2 仍判死 / ③ 三条件全成立不误伤 / ④ (case, 臂) 粒度样例 / ⑤ 执行时口径不追溯样例 / ⑥ 仅条件② 失败的独立样例）：本 improvement **只交付条件① 的事实来源与「字段缺失 ⇒ 登记」**⇒ ②–⑥ 的判定逻辑与样例测试归 **change B**（报告层单测覆盖，$0）；⚠ 不在 A 的容器面 —— 若 B 不落地，ADR-0008 该条 Verification 仍**不可勾选**。
 - **`add-improve` / `rdd-planner` 上游 skill 路径未启用**（原因见下）⇒ improvement 由 planner 手写；后续进入 rdd-builder P0 时若上游校验仍不兼容，须按本仓体例走或另立治理项修 skill。
 
 ## metis 结论（1 轮，2026-12-02；输出为**材料**，不是判定）
