@@ -18,12 +18,12 @@
 | [0003](adr/ADR-0003-eval-tiers-and-oracle-admission.md) | 评测集分层与 oracle 准入 | Proposed | 2026-11-19 | `contract` / `capability` / `adversarial` 三档 + 新用例**准入八条** + 决策 8 的 **skip 纪律** |
 | [0004](adr/ADR-0004-rsi-write-boundary-and-safety-core.md) | RSI 写入边界与安全核 | Proposed | 2026-11-19 | 四 scope（`repo:` / `repo-writeonly:` / `external:` / `runtime:`）；RSI **不落到产品仓**，唯一落点 = `proposals/` |
 | [0005](adr/ADR-0005-metrics-gate-and-version-pinning.md) | 度量、CI gate 与版本 pin | Proposed | 2026-11-19 | 双哈希（`criteria_version` / `taskset_version`）+ 回滚三元组 + §6 成本覆盖率与 `partial` |
-| [0006](adr/ADR-0006-evaluation-isolation-contract.md) | 评测隔离契约（评分器不可达） | Proposed | 2026-11-19 | 判据资产对 solver **不可读不可写**；§1.4 派生断言集；§5 容器档触发线 |
+| [0006](adr/ADR-0006-evaluation-isolation-contract.md) | 评测隔离契约（评分器不可达） | **Accepted** | 2026-11-19 | 判据资产对 solver **不可读不可写**；§1.4 派生断言集；**容器档（2026-12-02 已触发 = 当前档）** |
 | [0007](adr/ADR-0007-dual-path-layering-and-improvement-surface.md) | 双流程的层属、归属声明与改进面归属 | Proposed | 2026-11-27 | 内置基座 vs rdd skill 叠加层 —— 两载体**不互斥**；改进面归哪一层 |
-| [0008](adr/ADR-0008-dual-path-comparison-measurement-contract.md) | 双路径对照的测量契约 | Proposed | 2026-11-27 | **W0/W1/W2 三臂**定义、配对口径、求值域收缩（2026-12-02 已激活）、P1 再审计触发与范围 |
+| [0008](adr/ADR-0008-dual-path-comparison-measurement-contract.md) | 双路径对照的测量契约 | **Accepted** | 2026-11-27 | **W0/W1/W2 三臂**定义、配对口径、求值域收缩（2026-12-02 已激活）、P1 再审计触发与范围、**既有 run 的证据效力** |
 | [0009](adr/ADR-0009-eval-db-isolation-and-credential-copy.md) | eval 的 trial DB 隔离与 credential 注入 | Proposed | 2026-11-30 | 每 trial 独立 DB + 真实 DB 只读 + credential 内存快照注入（成本可读性的开关） |
 
-⚠ **Status 口径**：九篇全部停在 `Proposed`（无一篇转为 `Accepted`）。这是**既有状态**，不代表未落地 —— 各 ADR 的落地进度记在其元数据「关联 change」行与 `known-gaps-and-ownership.md`。签批口径由 architect 决定，见文末「待办」。
+⚠ **Status 口径**：**0006 与 0008 已于 2026-12-02 由用户批准签批 ⇒ `Accepted`**；其余七篇仍停在 `Proposed`（无一篇被否）。`Proposed` **不代表未落地** —— 各 ADR 的落地进度记在其元数据「关联 change」行与 `known-gaps-and-ownership.md`；⚠ **`Accepted` 也不等于开工许可** —— ADR-0006 §1.4 的硬门 (i) 仍未满足 ⇒ **对照 run 仍不得开工**。签批口径由 architect 决定，见文末「待办」。
 
 ## 2. 架构主题文档（`architecture/`，2 篇）
 
