@@ -116,7 +116,7 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 |---|---|---|
 | 语义层（现在） | 不可读集、三段式 artifacts、gold/rubric 不注入 prompt、与安全核共用一份 manifest | 立即 |
 | 轻量档（P1 默认） | 工具层写集 + 权限位 + 独立评分进程 + 路径可达性探针 | P1 |
-| 容器档（触发后） | solver 容器（空工作区 / 无 NAS / 无凭据）+ fresh grading 容器 + `network:none` | §ADR-0006 触发线 |
+| 容器档（**已触发 · 当前档**，2026-12-02 用户裁定） | solver 容器（空工作区 / 无 NAS / 无凭据）+ fresh grading 容器 + **出网默认拒绝（仅模型端点白名单放行，其余出网阻断 + 双侧抽样探针）** | §ADR-0006 §2（2026-12-02 修订注）；⚠ 原口径「`network:none`」**不可实现**（solver 必须调用托管模型）⇒ 容器档在旧口径下没有可运行形态 |
 
 **本环境的容器档能力已实测**（2026-11-19）：当前容器本身是 ECI 实例，可在容器内用 `aliyun eci CreateContainerGroup` 创建 spot 沙箱（无 NAS / 无 EIP），`eci ExecContainerCommand` 执行命令，`DeleteContainerGroup` 销毁；新实例 `/workspace` 为空、`/home/ubuntu` 仅默认 dotfiles ⇒ 判据与历史天然不可达。脚本：`~/my-docker-env/aliyun_sandbox.sh`。无需 Docker daemon（当前是 containerd 管理的 ECI）。
 
@@ -269,7 +269,7 @@ capability 集 < 50 条前**手动切分**，不做滚动窗口；之后改为�
 | ADR-0003 | 评测集分层与 oracle 准入 |
 | ADR-0004 | RSI 写入边界与安全核 |
 | ADR-0005 | 度量、gate 与版本 pin |
-| ADR-0006（Proposed，已裁决） | 评测隔离契约（评分器不可达）：语义层 + 轻量档 P1 + 容器档触发线 |
+| ADR-0006（Proposed，已裁决） | 评测隔离契约（评分器不可达）：语义层 + 轻量档 P1 + 容器档（**2026-12-02 已触发 = 当前档**） |
 | ADR-0007 | 双流程的层属与改进面归属（内置 = 治理基座 / rdd-\* = 产品面阶段合同；不是同层竞品；阶段归属边界而非排名） |
 | ADR-0008 | 双路径对照的测量契约（**三级臂集合** W0 无阶段编排 / W1 内置编排 / W2 内置编排 + rdd skill；臂只由 runner 持有且不进 solver 视野；盲化 + 外部执行；**双层测量**（任务层 + 流程层）；逐任务配对；成本熔断） |
 
