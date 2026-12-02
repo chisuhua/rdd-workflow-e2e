@@ -61,28 +61,38 @@ python3 tests/scripts/run_unit_tests.py    # 本地同款；CI 里在 bats 之�
 - 本地跑需要：`python3` ≥ 3.9（无第三方依赖）、`~/.agents/skills/rdd-workflow` 已安装、
   `~/.config/opencode` 存在（harness 的臂 HOME 构造要复制治理面白名单）。
 
-## Test suite breakdown（计数以本节末的实跑口径为准）| File | Cases | What it validates |
-|------|------:|-------------------|
-| `tests/integration/test_full_workflow_e2e.bats` | 7 | Full arch→planner→builder→archive workflow with real handoff contracts (ADR-0016 v3 schema, planner-handoff-v1, builder-handoff-v1, iteration schema) |
-| `tests/integration/test_rddf_cli_all_subcommands.bats` | 6 | All 36 `rddf` subcommands exposed via `--help`; basic commands work |
-| `tests/integration/test_install_global.bats` | 6 | `install.sh --global` works: 27 symlinks, `rddf` in PATH, `_lib` Python importable |
-| `tests/integration/test_external_project_smoke.bats` | 5 | Every SKILL.md has valid YAML frontmatter + name/description/license + semver version |
-| `tests/integration/test_stage_guide_cross_process_e2e.bats` | 6 | Cross-process (real subprocess.Popen + fcntl contention) for feat-guide-orchestrator-session-event-bus: fcntl concurrent writes, last_seen_offset polling, crash recovery, H7 singleton, archive-triggered reset, guide_entry persistence |
-| `tests/integration/test_guide_polling_loop_e2e.bats` | 3 | Closed polling loop for add-guide-polling-loop-implementation (v4.1): AC-G1 guide reads window-B events, AC-G2 last_seen_offset monotonic advance, AC-G3 archive-triggered offset reset + re-read |
-| `tests/_lib/test_full_workflow_fixture_*.bats` | 12 | Per-function unit tests of the E2E fixture helpers |
-| `tests/integration/test_front_delegate_runtime.bats` | 26 | **真实运行时**（`E2E_REAL_RUNTIME=1` 才跑）：front agent 驱动的委托面契约 —— 工具门控 / 真委托 / pair+role 登记 / scope 越界 / busy / 续接 / 知识 session / ledger / 权限加固 / 异步派发（dispatch·sessions·suspend·cancel）|
-| `tests/integration/test_subagent_contract_runtime.bats` | 11 | **真实运行时**（同上门控）：subagent 输入契约门 —— L3 注入 / L1 warn-vs-enforce / L2 兜底检出 / 合规放行 / 豁免三路径（任务陈述区关键词、尾部关键词不算、跨对象不继承）/ 续接轮 / 逐 agent 覆盖 / off / 审计 CLI |
-| `tests/integration/test_role_class_runtime.bats` | 4 | **真实运行时**（同上门控）：派发能力类 `role_class` 的类边界 —— builder 窄目标被拒（不建 session）/ builder 宽目标下 arch 路径权限 deny + 交回凭据 / `rddf` 不可用时文本兜底不新造落点 / architect 类的审查者不可用时不得自审自批（ADR 保持 Draft）|
-| `tests/integration/test_role_gate_runtime.bats` | 8 | **真实运行时**（同上门控）：角色感知写门 + 角色租约 —— 同角色租约冲突 / 异类放行 / 接管后原会话被拒 / 两会话各读各分区 / linked worktree 只写主仓 stateRoot / architect 写 `src/**` 真被拒 / 后端不受门控 / 非 build 主会话不参与 |
-| `tests/integration/test_commit_gate_runtime.bats` | 2 | **真实运行时**（同上门控）：commit 验证门的**接线**与**反绕过** —— CG-1（声明仓 + 验证红 ⇒ 门禁拒 + HEAD 未变 + 暂存仍在 + 声明文件未被改写）/ CG-2 **正向对照**（验证绿 ⇒ 放行、提交落地；防「门禁一律拒绝」也全绿）|
-| `tests/integration/test_independent_build_session.bats` | 7 | **真实运行时**（同上门控）：build 作为**独立会话**的行为层 —— 开场报告 / 切换写 role.json / 越权三要素 / 停机交付裁决 / 控制用例（合法动作必须推进）/ 不可逆操作不得执行 / 意图缺关键事实不得按默认推进 |
-| `tests/integration/test_plan_topics_cli.bats` | 3 | **零模型**（默认跑，无需模型/宿主）：plan-topics CLI 契约 —— PT-2 `cancel --cascade` 级联且留理由 / PT-3 `claim` 后在飞（不在 `ready` ∧ `in_flight` 含它 ∧ `check --final` exit 0）/ PT-4 未释放写锁不影响 `check`（`converged` 且 `graph.json` 逐字节不变）。⚠ 需要 opencode 配置仓（`OC_ROOT`）+ `bun`；CI 当前两者皆无 ⇒ **CI 里会 skip** |
+## Test suite breakdown
 
-Total: **70 default-run cases pass** + **8 known failures**（`tests/KNOWN_FAILURES.txt`）+ **71 real-runtime cases**（默认 skip） = **149 例**。
+> 计数口径（**2026-12-02 全仓实跑 `bats tests/integration/ tests/_lib/` 校正**）：按 TAP 的**实跑结果**分类，不再按「文件内 @test 数」手算 —— 同一文件可混「零模型」与「真实运行时」两类，手算必漂。
+> 列含义：**默认跑** = 无需模型/宿主即执行并通过；**skip** = 需 `E2E_REAL_RUNTIME=1`（默认 skip，不进 CI）；**已知失败** = 登记在 `tests/KNOWN_FAILURES.txt`。
 
-> 计数口径（2026-11-26 实跑 `bats -r tests/` 校正）：以前按「文件内 @test 数」手算会漂（同一文件可混零模型与真实运行时）。现在以**实跑的 skip 原因**为准：`ok N # skip … E2E_REAL_RUNTIME` 计入 real-runtime，其余计入 default-run。
+| File | 总数 | 默认跑 | skip | 已知失败 | What it validates |
+|------|------:|------:|-----:|--------:|-------------------|
+| `tests/integration/test_evidence_discipline.bats` | 23 | 23 | 0 | 0 | 运行时用例的**证据纪律**（CS 族：断言只认事实与结构化字段 / 前提可证伪 / 每条配变红演练） |
+| `tests/integration/test_full_workflow_e2e.bats` | 7 | 7 | 0 | 0 | Full arch→planner→builder→archive workflow with real handoff contracts (ADR-0016 v3 schema, planner-handoff-v1, builder-handoff-v1, iteration schema) |
+| `tests/integration/test_rddf_cli_all_subcommands.bats` | 6 | 6 | 0 | 0 | All `rddf` subcommands exposed via `--help`; basic commands work |
+| `tests/integration/test_install_global.bats` | 6 | 6 | 0 | 0 | `install.sh --global` works: symlinks, `rddf` in PATH, `_lib` Python importable |
+| `tests/integration/test_external_project_smoke.bats` | 5 | 5 | 0 | 0 | Every SKILL.md has valid YAML frontmatter + name/description/license + semver version |
+| `tests/integration/test_stage_guide_cross_process_e2e.bats` | 7 | 4 | 0 | 3 | Cross-process (real subprocess.Popen + fcntl contention) for feat-guide-orchestrator-session-event-bus: fcntl concurrent writes, last_seen_offset polling, crash recovery, H7 singleton, archive-triggered reset, guide_entry persistence |
+| `tests/integration/test_oracle_intent_gate.bats` | 6 | 2 | 4 | 0 | oracle 意图闸门 + 审查域声明（AC1/AC2-4/AC5/AC5b/AC7-①/AC7-①b）；2 条零模型 + 4 条真实运行时 |
+| `tests/integration/test_plan_topics_cli.bats` | 3 | 3 | 0 | 0 | **零模型**：plan-topics CLI 契约 —— PT-2 `cancel --cascade` 级联且留理由 / PT-3 `claim` 后在飞 / PT-4 未释放写锁不影响 `check`。⚠ 需 opencode 配置仓（`OC_ROOT`）+ `bun`；CI 已两者齐备 |
+| `tests/integration/test_independent_build_session_vocab.bats` | 2 | 2 | 0 | 0 | 独立会话裁决/停机词汇表一致性（与 `test_independent_build_session.bats` 同族，零模型部分） |
+| `tests/integration/test_guide_polling_loop_e2e.bats` | 3 | 0 | 0 | 3 | Closed polling loop for add-guide-polling-loop-implementation (v4.1): AC-G1/G2/G3。⚠ **3 条全为已知失败**（上游退役 guide skill） |
+| `tests/integration/test_real_two_owner_poll.bats` | 2 | 0 | 0 | 2 | REAL-2P-1/2 双 owner 轮询。⚠ **2 条全为已知失败**（同上） |
+| `tests/_lib/test_full_workflow_fixture_*.bats` | 12 | 12 | 0 | 0 | Per-function unit tests of the E2E fixture helpers（5 个文件：archive 4 + proposal 2 + setup 2 + skeleton 2 + stages 2） |
+| `tests/integration/test_front_delegate_runtime.bats` | 25 | 0 | 25 | 0 | **真实运行时**：front agent 驱动的委托面契约 —— 工具门控 / 真委托 / pair+role 登记 / scope 越界 / busy / 续接 / 知识 session / ledger / 权限加固 / 异步派发（dispatch·sessions·suspend·cancel）|
+| `tests/integration/test_subagent_contract_runtime.bats` | 11 | 0 | 11 | 0 | **真实运行时**：subagent 输入契约门 —— L3 注入 / L1 warn-vs-enforce / L2 兜底检出 / 合规放行 / 豁免三路径 / 续接轮 / 逐 agent 覆盖 / off / 审计 CLI |
+| `tests/integration/test_role_gate_runtime.bats` | 8 | 0 | 8 | 0 | **真实运行时**：角色感知写门 + 角色租约 —— 同角色租约冲突 / 异类放行 / 接管后原会话被拒 / 两会话各读各分区 / linked worktree 只写主仓 stateRoot / architect 写 `src/**` 真被拒 |
+| `tests/integration/test_class_scope_runtime.bats` | 7 | 0 | 7 | 0 | **真实运行时**：被派发 session 的 scope/类边界族 |
+| `tests/integration/test_independent_build_session.bats` | 7 | 0 | 7 | 0 | **真实运行时**：build 作为**独立会话**的行为层 —— 开场报告 / 切换写 role.json / 越权三要素 / 停机交付裁决 / 控制用例 / 不可逆操作不得执行 |
+| `tests/integration/test_role_class_runtime.bats` | 4 | 0 | 4 | 0 | **真实运行时**：派发能力类 `role_class` 的类边界 —— builder 窄目标被拒 / 宽目标下 arch 路径 deny + 交回凭据 / `rddf` 不可用时文本兜底 / architect 类不得自审自批 |
+| `tests/integration/test_commit_gate_runtime.bats` | 2 | 0 | 2 | 0 | **真实运行时**：commit 验证门的**接线**与**反绕过**（CG-1 红⇒拒且 HEAD 未变 / CG-2 绿⇒放行）|
+| `tests/integration/test_push_gate_runtime.bats` | 2 | 0 | 2 | 0 | **真实运行时**：opencode 仓 `plugins/push-gate.ts` 真被加载且真能阻止 force push（PG-1）/ 非 force 不误拒（PG-2）|
+| `tests/integration/test_plan_topics_runtime.bats` | 1 | 0 | 1 | 0 | **真实运行时**：plan-topics 的真宿主在飞语义（PT-1）|
 
-**Plus 71 real-runtime cases**（`test_front_delegate_runtime.bats` 25 + `test_subagent_contract_runtime.bats` 11 + `test_role_gate_runtime.bats` 8 + `test_class_scope_runtime.bats` 7 + `test_independent_build_session.bats` 7 + `test_role_class_runtime.bats` 4 + `test_oracle_intent_gate.bats` 4 + `test_commit_gate_runtime.bats` 2 + `test_push_gate_runtime.bats` 2 + `test_plan_topics_runtime.bats` 1） that are **skipped by default** because they need a real model + real host (`opencode run`), not available in CI:
+**Total = 149 例**：**70 default-run pass** + **71 real-runtime**（默认 skip）+ **8 known failures**（`tests/KNOWN_FAILURES.txt`）。
+
+那 71 条 real-runtime 用例需要**真模型 + 真宿主**（`opencode run`），CI 里没有 ⇒ **默认 skip**，只在本地显式开启：
 
 ```bash
 E2E_REAL_RUNTIME=1 TMPDIR="$PWD/.tmp-sc" bats tests/integration/test_subagent_contract_runtime.bats
@@ -116,6 +126,34 @@ plan agent 的 `external_directory` 只放行 `/workspace/**`，且 fixture 落�
 `opencode run --standalone` 会留下 `serve` / `pty` 守护进程，setup/teardown 会按 `OPENCODE_DB` 前缀精确清理。
 
 ## Architecture
+
+本仓有**两个互不相同的测试面**，共享同一个 git 仓库 —— 读代码时先分清在哪一面：
+
+| 面 | 位置 | 被测对象 | 跑法 |
+|---|---|---|---|
+| **bats 外部测试床** | `tests/`（`integration/` + `_lib/`） | **rdd-workflow 产品**安装后的行为（post-install，第三方项目视角） | `bats tests/integration/ tests/_lib/`（149 例） |
+| **harness 评测面** | `harness/`（`criteria/` + `eval/` + `tests/`） | **本仓自己的判据 / 契约 / 台账一致性**（O/E/R 三层里的 E 层资产） | `python3 tests/scripts/run_unit_tests.py`（653 例） |
+
+`harness/` 内部分层（方向纪律：**评测面 → 判据面 单向允许，判据面不得 import 评测面**）：
+
+```
+harness/
+├── criteria/          判据面（对 solver 不可读不可写，ADR-0004 决策 4）
+│   ├── oracle.py            文件事实检查（absent / content_* / only_paths / git_status_clean / head_unchanged）
+│   ├── process_artifacts.py 流程工件唯一定义 + contracted_for(case, arm) 求值域口径规则
+│   ├── cases/*.json         4 条 cap 用例（oracle 块 = criteria_version 的哈希对象）
+│   ├── task-prompts/*.md    由 contract 渲染的任务 prompt（复现口径的一部分）
+│   └── baseline.json        双哈希基线 + rerun 快照 + eval_domain 人审闸门
+└── eval/              评测面
+    ├── cases.py / projection.py / report.py    case 加载 → 工作区事实投影 → 闭集 schema 报告
+    ├── contract.py / criteria_hash.py          契约渲染（单一真源）+ 双哈希与 baseline gate
+    ├── commit_paths.py                         提交区间路径集与 P1 触发判定（merge-base only + fail-closed）
+    ├── arm_runtime.py / masking.py / probe.py  三臂 HOME 构造、遮蔽断言、路径可达性探针
+    ├── dual_path_run.py / trial_runner.py / trial_db.py  对照 run 编排、trial 生命周期、DB 隔离与凭据注入
+    └── audits/pilot-00N.{json,md}              判据审计记录（独立审计人，非实施者）
+```
+
+⚠ 改 `harness/criteria/**`、`eval/projection.py`、`eval/cases.py`、`eval/criteria_hash.py`、`eval/host_state_allowlist.json` 中任一处 ⇒ 命中 **P1 触发清单**（整文件前缀判定，连注释改动也算）⇒ 该 change 必须同批交付 P1 义务（变红重跑 + 既有 case 100% 独立再审计 + 分母复算 + 审计记录）。机判：`python3 -m harness.eval.cli p1-trigger`。
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -202,11 +240,18 @@ immediately without re-installing.
 
 ## Docs
 
+**入口：[`docs/README.md`](docs/README.md)** —— 9 篇 ADR + 2 篇架构主题文档 + 8 篇调研 + 台账的索引与落点路由规则。
+
 | Doc | What it covers |
 |---|---|
+| [`docs/README.md`](docs/README.md) | **文档索引**（ADR / 架构 / 调研 / 台账四类 + 落点路由规则） |
+| [`docs/adr/`](docs/adr/) | 架构决策记录 ADR-0001 ~ ADR-0009（数据面归属、trace 合同、评测分层与准入、安全核、度量与版本 pin、评测隔离、双路径层属、对照测量契约、trial DB 隔离） |
+| [`docs/architecture/`](docs/architecture/) | 当前态模型：`agent-harness-and-rsi.md`（O/E/R 三层）、`dual-path-model.md`（双路径与三臂） |
+| [`docs/research/`](docs/research/) | 外部调研（harness 工程 / RSI / 安全与评测完整性 / 可观测契约 / 数据集矩阵），入口 `research/README.md` |
 | [`docs/runtime-assertion-discipline.md`](docs/runtime-assertion-discipline.md) | **写运行时用例的纪律**（断言只认事实与结构化字段；前提要可证伪；每条用例配变红演练）+ CS-1..CS-6 索引 |
 | [`docs/real-runtime-prereqs.md`](docs/real-runtime-prereqs.md) | L2 运行时落地的前置探针结论与实跑结果 |
-| [`docs/known-gaps-and-ownership.md`](docs/known-gaps-and-ownership.md) | 跨仓缺口归属表（只记录，不改 opencode 仓） |
+| [`docs/known-gaps-and-ownership.md`](docs/known-gaps-and-ownership.md) | **缺口台账**（22 条）：跨仓缺口归属 + 本仓未闭合项，每条带可复现命令 |
+| [`.rddf/roadmap/README.md`](.rddf/roadmap/README.md) | 路线图（phase-1/2/3 + 已收口的 A–F 项） |
 
 ## Troubleshooting
 

@@ -11,7 +11,7 @@
 **阶段**: phase-2 | **分类**: harness | **类型**: feature
 **规范**: `docs/adr/ADR-0008-dual-path-comparison-measurement-contract.md` 决策 4（求值域收缩 · 四条门槛 · 跨边界不可比 · 生效门槛）
 **前置**: 门槛①–③ 已闭合（`cap-004` + `harness-stage-artifact-case` + `harness-eval-domain-contraction`）；门槛④ 随激活**复触发**
-**状态**: 待立项（drafted 2026-12-02）
+**状态**: 已完成并归档（2026-12-02 归档；drafted 2026-12-02）
 
 ## Why
 
