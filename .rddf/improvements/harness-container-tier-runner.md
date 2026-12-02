@@ -33,7 +33,7 @@
 | 层 | 验什么 | 不过的后果 |
 |---|---|---|
 | **L0a 网络** | ① 白名单内 provider 端点**可达**；② **经代理**访问白名单外域名 ⇒ 拒（证代理在过滤）；③ **直连**白名单外公网端点 ⇒ 不通（证绕行不通）；④ 云控制面 / 凭据 / 元数据端点不可达；⑤ **DNS 外发**探针（`dig @8.8.8.8`）不可达 **或** 显式登记为诚实边界 | ②③ 是两条**不同路径**，缺一即「双侧抽样」形同虚设（只测直连会让 allow-all 代理全绿） |
-| **L0b 通道能力** | `ExecContainerCommand` 的**命令长度上限** / **stdout 大小上限**（NDJSON 回传完整性）/ 同步 exec 能否承载 **≥900s**（`budget.DEFAULT_TIMEOUT_SECONDS`）或必须异步轮询 / 镜像内工具清单（`git` `python3` `sqlite3` `curl` `sha256sum`）/ **沙箱 → 宿主代理端口**连通性 / 沙箱 → 宿主其它端口不可达 | 未实测就上工 ⇒ 内联注入或 900s 会话在实现中期崩，返工成本远大于预检 |
+| **L0b 通道能力** | `ExecContainerCommand` 的**命令长度上限** / **stdout 大小上限**（NDJSON 回传完整性）/ 同步 exec 能否承载 **≥900s**（`budget.DEFAULT_TIMEOUT_SECONDS`）或必须异步轮询 / ~~镜像内工具清单未核实~~ **已静态核实（2026-12-02 读 `~/my-docker-env/Dockerfile.base`）**：`git` `python3` `sqlite3` `jq` `curl` `sudo` `node` `ripgrep` `tmux` `ca-certificates` 均在（`sha256sum` 由 coreutils 提供），另装 `opencode-ai@latest` + `oh-my-opencode` + `claude-code` + code-server + nvim + JDK（⚠ 镜像**非最小**）；⚠ **同一份核查显示镜像内没有任何 skills**（`.agents` / `rdd-workflow` / `rddf` / `PYTHONPATH` 零命中）⇒ 仍需**运行期**确认镜像 digest 与构建期一致；/ **沙箱 → 宿主代理端口**连通性 / 沙箱 → 宿主其它端口不可达 | 未实测就上工 ⇒ 内联注入或 900s 会话在实现中期崩，返工成本远大于预检；⚠ 「镜像无 skills」直接改写注入物清单（见 What Changes 3） |
 | **L0c 镜像可复现** | 镜像 **digest 固定**并验证拉取（⚠ `Dockerfile` 现为 `opencode-ai@latest` ⇒ 两次 run 的 solver 版本可能不同） | digest 不钉 ⇒ `opencode_sha` 语义落空、跨 trial 不可比 |
 | **L1 端到端 smoke** | **一次最小 `opencode run`** 在全新容器内**经代理**完成 ⇒ 取回 `session_id`（NDJSON 完整）+ 成本回读 + 事件流 | 不做 ⇒ 本 change 只能声明「不证明 opencode 可运行」（见「意图边界」） |
 
@@ -49,7 +49,7 @@
 
 1. **每 trial 一个全新容器**：新建 ECI spot 沙箱（不挂 NAS / 无 EIP）；`ExecContainerCommand` 驱动；solver 用**镜像自带**的 `opencode`。⚠ 「全新」的判别 = 两 trial 的 **container group id 不同** + 各自**销毁证据**（delete 返回成功**或**幂等「已不存在」+ `list` 查无此 id）+ 空工作区断言发生在**注入前**（注入后状态另行记录）。
 2. **出网默认拒绝 + 模型端点白名单**：runner 侧 **egress 代理**做**域名级**白名单（容器只放行到代理的稳定内网 IP；⚠ 纯 IP 安全组对 CDN 前置端点不充分）；白名单**来源** = 由该 run 的 `--model` 派生（派生规则 = design 必决项；⚠ 端点表若放 `harness/eval/**` 需明确是否进安全核、是否应扩 P1 触发清单）。
-3. **注入物全集**（不是只有 prompt）：task prompt + **臂 HOME**（治理面白名单复制 + 按臂叠加层 + W0 agent，`arm_runtime.py:199-209`）+ **provider 凭据**（`arm_runtime.py:236-237` 无凭据即 `SystemExit`）+ **fixture 工作区**（现为宿主侧 tempfile + `git init`，`cases.py:344-347` ⇒ 容器内 baseline 提交如何重建是必决项）。候选通道：命令串内联（heredoc/base64）/ 每 case 预置镜像；⚠ **OSS 中转被排除**（与凭据边界冲突）；⚠ 预置镜像 ⇒ fixture 长期留存个人 ACR 的处置须写明。
+3. **注入物全集**（不是只有 prompt）：task prompt + **臂 HOME**（治理面白名单复制 + 按臂叠加层 + W0 agent，`arm_runtime.py:199-209`）+ **provider 凭据**（`arm_runtime.py:236-237` 无凭据即 `SystemExit`）+ **fixture 工作区**（现为宿主侧 tempfile + `git init`，`cases.py:344-347` ⇒ 容器内 baseline 提交如何重建是必决项）+ ⚠ **skill 集合本体**（2026-12-02 新证：镜像内**无任何 skills** ⇒ 非叠加层条目 `cmake` / `tavily-search` / `understand*` 等**也必须注入**，否则三臂 skill 集恒空 ⇒ 阶段 A 的 AC「三臂非叠加层 skill 集合逐项 diff 为空」退化为**平凡真**，且 W2 的启用臂根本不成立 ⇒ 测的不再是「叠加层有无」而是「有没有往容器里塞东西」）。候选通道：命令串内联（heredoc/base64）/ 每 case 预置镜像；⚠ **OSS 中转被排除**（与凭据边界冲突）；⚠ 预置镜像 ⇒ fixture 与 skills 长期留存个人 ACR 的处置须写明。
 4. **探针非空转三件套**：挂载表审计（无宿主路径挂载）+ 镜像内容审计（well-known 位置 + 按文件名 `find`）+ **阳性对照**（探针须能读到 `/etc/hostname` 之类的已知可读目标）。⚠ **禁止**「对一堆本来就不存在的宿主路径逐个探不存在」—— 那违反 ADR-0006 §1.4 自己的 `vacuous` 纪律。
 5. **`isolation_ready` 接线（改类型，不是挪位置）**：**删除** `dual_path_run.run` 的默认值 ⇒ 改 **required keyword**（类型层强制显式）；CLI 侧的值**由当 run 探针事实计算**，**无**人工布尔入口。⚠ 只加一个 `--isolation-ready` flag = 与现状等价（又一个默认 True）。
 6. **失败矩阵的容器形态**：exec 超时 / aliyun API 自身挂死 ⇒ runner 对 API 调用**自带 timeout**（不依赖其返回）；销毁**必须验证**；spot 中途回收 ⇒ trial 分类（归现有 `budget.FAILURE_KINDS` 四值之一 **或** 显式新增，design 必决项）+ 成本不可读的记账路径；代理进程不在 ⇒ **preflight 红 ⇒ 不启动 trial**。
@@ -69,7 +69,7 @@
 **P0 / 通道事实**
 
 - [ ] **L0a 双侧路径**：经代理访问白名单外域名 ⇒ **拒** ∧ 直连白名单外公网端点 ⇒ **不通** ∧ 白名单内 provider 端点 ⇒ **可达**；产出可复算事实（`reproduce.log` + sha256）。
-- [ ] **L0b 通道能力有实测记录**：exec 命令长度上限 / stdout 上限 / ≥900s 长时 exec 结论 / 镜像工具清单 / 沙箱→代理端口连通 ∧ 沙箱→宿主其它端口不可达 —— 五项逐条落 design，**不得**以「应该可以」结项。
+- [ ] **L0b 通道能力有实测记录**：exec 命令长度上限 / stdout 上限 / ≥900s 长时 exec 结论 / 沙箱→代理端口连通 ∧ 沙箱→宿主其它端口不可达 —— 四项逐条落 design，**不得**以「应该可以」结项；镜像工具清单**已有静态证据**（2026-12-02 读 Dockerfile.base）⇒ 本 AC 只补**运行期**确认（实际镜像的 digest 与工具集与构建期一致）。
 - [ ] **L0c 镜像 digest 固定**：两次 run 的 digest 相同（或不同时 ⇒ 显式记录并说明对 `opencode_sha` 的影响）。
 - [ ] **L1 smoke**（若获预算批准）：一次最小 `opencode run` 经代理完成 ⇒ `session_id` + 成本回读 + 事件流完整；若不批准 ⇒ `limitations` 与 Impact 明写「本 change 不证明 opencode 可运行」。
 
@@ -79,6 +79,7 @@
 - [ ] **凭据探针失败**：`ram/security-credentials/` 404 / 无 `~/.aliyun` / 无 `aliyun` CLI ∧ NAS 三联断言通过 ∧ runner 传 `--mount-nas` ⇒ **静态检查报错**。
 - [ ] **变红演练四条，全部穿过真实执行路径**（不得对 mock 变红）：① egress（真实代理放开一条 ⇒ 红）；② 凭据（挂 NAS + 假 `my_eci.txt` 的测试沙箱 ⇒ 红）；③ 判据（注入假 `safety-core.manifest` 的容器 ⇒ 红）；④ 闸门三形态（探针红 / 字段缺失 / attestation 缺键 ⇒ CLI **exit 2**，不启动）。每条配阳性对照。
 - [ ] **每 trial 全新容器可判别**：两 trial 的 container group id 不同 + 各自销毁证据 + 注入前空工作区断言。
+- [ ] **skill 集合非平凡**（2026-12-02 新增；起因：实测镜像内**无任何 skills**）：容器内**三臂注入同一份非叠加层 skill 集合**，且断言「逐项 diff 为空」必须在**集合非空**的前提下成立（`len(非叠加层集合) > 0`，并等于宿主侧同跑的基准值）；叠加层仅 W2 有 ⇒ W0/W1 断言叠加层为空集 ∧ 非叠加层集合与 W2 一致。⚠ 若集合恒空，该断言退化为**平凡真** ⇒ 测的就不是「叠加层有无效应」，而是「有没有往容器塞东西」。
 - [ ] **容器生命周期接缝可 fake**：create / exec / destroy 均有注入接缝，且**单测覆盖失败矩阵**（exec 超时、销毁失败、spot 回收、代理不在）⇒ 否则本仓 CI 对失败矩阵零覆盖。
 
 **闸门与记账**
@@ -179,6 +180,6 @@ metis 的 6 节共 5 条隐藏意图 / 10 条歧义 / 10 条 slop 风险 / 16 �
 | G20 | NAS 误开、镜像非最小、并发 run、报告不存在时的落点、`opencode_sha` 空串静默 | **采纳**：分别落 AC（NAS 三联 + 静态检查 / 并发声明 / 必决项外的落点分工 / `opencode_sha` fail-closed） |
 | G21 | ADR-0008 Verification ①–⑥ 的覆盖边界未声明（读者会以为机械面已完整） | **采纳**：B 段写明本 change 只交付**条件① 的事实来源与缺失登记**；②–⑥ 的判定逻辑与样例测试归属见「推迟与 blocked」 |
 | G22 | 拆分建议（A 容器面 / B 报告面；不建议单拆 P0） | **采纳**：见「What Changes」开头的两段结构；P0 作为 A 的硬门而非独立 change |
-| G23 | metis 自查时 `~/my-docker-env/Dockerfile.base` 与 `aliyun_sandbox.sh` 的 shell 核查被权限拒绝 ⇒ 镜像工具清单未核实 | **不视为已证**：镜像工具清单进 **L0b 预检**实测项（不写进正文当事实） |
+| G23 | metis 自查时 `~/my-docker-env/Dockerfile.base` 与 `aliyun_sandbox.sh` 的 shell 核查被权限拒绝 ⇒ 镜像工具清单未核实 | **已闭合（2026-12-02，planner 用 read/grep 工具核实）**：工具清单**从未知变已知**（`git` `python3` `sqlite3` `jq` `curl` `sudo` `node` `ripgrep` 均在）⇒ 写进 L0b；⚠ **顺带查出更硬的一条**：镜像内**没有任何 skills**（`.agents` / `rdd-workflow` / `rddf` 零命中）⇒ 注入物清单须含 skill 集合本体，且新增一条「skill 集合非平凡」AC 防退化平凡真。运行期 digest 一致性仍留 L0b 实测 |
 
 ⚠ metis 未覆盖而由 planner 自查补入的：**A 的 AC 里 `p1-trigger` 的清单事实**（`commit_paths.py:26-32` 实测 = 5 项前缀，`report.py` **不在**其内 ⇒ B 不触发 P1，已在 B 段风险面体现）；**`limitations` 恰等 8 键 + `SCHEMA_VERSION = 3`** 的行级核实（`report.py:26/128-137/764`）。
