@@ -1,0 +1,19 @@
+# ruff 配置 —— 与上游 rdd-workflow 的 `pyproject.toml` 同口径。
+#
+# ⚠ **选集显式化**：不写「whatever ruff's defaults happen to be」——
+#   ruff 0.16+ 改了默认选集（加 I/S/UP）⇒ 一个 ruff 版本升级就能静默改变
+#   「lint 门禁」的含义 ⇒ 上游已在 2026-08-17 踩过这个坑（36 条新 findings
+#   ⇒ CI 无故变红）。故此处显式钉住，与上游保持一致。
+#
+# E4/E7/E9/F = 本仓要的子集：
+#   * 真 bug（未用 import / 未定义名 / 歧义名 / 多语句单行）
+#   * **不**卡纯样式（E501 行长等）
+#
+# 作用域：仅 `harness/` 与 `tests/scripts/`（本仓自有的 Python 源码）。
+# `tests/_lib/*.bash` 与 bats 套件不在 Python lint 范围内。
+
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = ["E4", "E7", "E9", "F"]

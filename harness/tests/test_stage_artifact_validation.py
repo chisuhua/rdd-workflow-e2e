@@ -3,7 +3,6 @@
 基线 = 一个**合法**的阶段工件 case；每条 AC 各给一个反例。
 """
 
-import copy
 import sys
 import unittest
 from pathlib import Path

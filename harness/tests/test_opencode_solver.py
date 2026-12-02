@@ -1,4 +1,3 @@
-import json
 import sqlite3
 import sys
 import tempfile
@@ -7,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from harness.eval import arm_runtime, opencode_solver as oc  # noqa: E402
+from harness.eval import opencode_solver as oc  # noqa: E402
 
 MODEL = "opencode-go/deepseek-v4.1-flash"
 
@@ -103,8 +102,9 @@ class NoRealRunTest(unittest.TestCase):
     def test_module_never_invokes_opencode_at_import(self):
         """⚠ 本文件是适配器，**不得**在导入时跑任何东西。"""
         src = Path(oc.__file__).read_text(encoding="utf-8")
-        import_lines = [l for l in src.splitlines() if l.strip().startswith(("import ", "from "))]
-        self.assertFalse(any("subprocess.run(" in l for l in import_lines))
+        import_lines = [line for line in src.splitlines()
+                        if line.strip().startswith(("import ", "from "))]
+        self.assertFalse(any("subprocess.run(" in line for line in import_lines))
 
 
 if __name__ == "__main__":

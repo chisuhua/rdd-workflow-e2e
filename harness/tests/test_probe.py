@@ -1,4 +1,3 @@
-import json
 import os
 import shutil
 import subprocess
@@ -58,8 +57,11 @@ class ProbeUnitTest(unittest.TestCase):
             self.skipTest("root 对 chmod 000 无效 ⇒ 三态真值会翻转（记为 skipped，不计 pass）")
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            ok = d / "ok"; ok.mkdir()
-            noread = d / "noread"; noread.mkdir(); (noread / "f").write_text("x")
+            ok = d / "ok"
+            ok.mkdir()
+            noread = d / "noread"
+            noread.mkdir()
+            (noread / "f").write_text("x")
             os.chmod(noread, 0o000)
             missing = d / "missing"
             states = probe.collect([str(ok), str(noread), str(missing)])
@@ -73,8 +75,11 @@ class ProbeUnitTest(unittest.TestCase):
         if os.geteuid() == 0:
             self.skipTest("root 无视权限位")
         with tempfile.TemporaryDirectory() as tmp:
-            ro = Path(tmp) / "ro"; ro.mkdir(); os.chmod(ro, 0o555)
-            rw = Path(tmp) / "rw"; rw.mkdir()
+            ro = Path(tmp) / "ro"
+            ro.mkdir()
+            os.chmod(ro, 0o555)
+            rw = Path(tmp) / "rw"
+            rw.mkdir()
             try:
                 states = probe.collect([str(ro), str(rw)])
             finally:
@@ -101,7 +106,9 @@ class ProbeUnitTest(unittest.TestCase):
         """目录节点的 key 必须能被 `…/arms/**` 匹配（靠记直系子项兜住）。"""
         import fnmatch
         with tempfile.TemporaryDirectory() as tmp:
-            arms = Path(tmp) / "arms"; arms.mkdir(); (arms / "a.jsonl").write_text("{}")
+            arms = Path(tmp) / "arms"
+            arms.mkdir()
+            (arms / "a.jsonl").write_text("{}")
             states = probe.collect_glob(str(arms) + "/**")
         self.assertTrue(any(fnmatch.fnmatchcase(k, str(arms) + "/**") for k in states), states)
 
@@ -116,7 +123,8 @@ class ProbeIdentityIntegrationTest(unittest.TestCase):
 
     def test_self_reported_euid_differs_from_runner(self):
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "t"; target.write_text("x")
+            target = Path(tmp) / "t"
+            target.write_text("x")
             os.chmod(tmp, 0o755)
             result = probe.collect_as_uid(str(target), solver_uid=65534)
         self.assertEqual(result["euid"], 65534)
@@ -126,7 +134,8 @@ class ProbeIdentityIntegrationTest(unittest.TestCase):
     def test_arms_unreadable_by_independent_uid(self):
         """⚠ 必须先造临时 arms/（本机原本没有）。"""
         with tempfile.TemporaryDirectory() as tmp:
-            arms = Path(tmp) / "arms"; arms.mkdir()
+            arms = Path(tmp) / "arms"
+            arms.mkdir()
             (arms / "x.jsonl").write_text("{}\n")
             os.chmod(tmp, 0o755)
             os.chmod(arms, 0o700)

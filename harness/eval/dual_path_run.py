@@ -41,7 +41,6 @@ from harness.eval import (
     preflight,
     probe,
     projection,
-    report,
     trial_db,
 )
 

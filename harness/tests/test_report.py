@@ -186,7 +186,7 @@ class FixtureOnDiskTest(unittest.TestCase):
 
     def test_golden_has_at_least_six_sections(self):
         text = (FIXTURES / "template.golden.md").read_text(encoding="utf-8")
-        sections = [l for l in text.splitlines() if l.startswith("## ")]
+        sections = [line for line in text.splitlines() if line.startswith("## ")]
         self.assertGreaterEqual(len(sections), 6)
 
     def test_golden_has_no_ranking_section(self):
@@ -359,11 +359,12 @@ class AnonymizeTest(unittest.TestCase):
 class MarkdownTest(unittest.TestCase):
     def _golden_sections(self):
         text = (FIXTURES / "template.golden.md").read_text(encoding="utf-8")
-        return [l for l in text.splitlines() if l.startswith("## ")]
+        return [line for line in text.splitlines() if line.startswith("## ")]
 
     def test_sections_match_golden(self):
         md = report_mod.render_markdown(gen(load("valid.json"), generated_at=TS))
-        self.assertEqual([l for l in md.splitlines() if l.startswith("## ")], self._golden_sections())
+        self.assertEqual([line for line in md.splitlines() if line.startswith("## ")],
+                         self._golden_sections())
 
     def test_template_constant_matches_golden(self):
         self.assertEqual([f"## {s}" for s in report_mod.SECTIONS], self._golden_sections())
@@ -371,7 +372,8 @@ class MarkdownTest(unittest.TestCase):
     def test_mutation_injected_total_section_breaks_equality(self):
         bad = tuple(report_mod.SECTIONS) + ("总分排行",)
         md = report_mod.render_markdown(gen(load("valid.json"), generated_at=TS), sections=bad)
-        self.assertNotEqual([l for l in md.splitlines() if l.startswith("## ")], self._golden_sections())
+        self.assertNotEqual([line for line in md.splitlines() if line.startswith("## ")],
+                            self._golden_sections())
 
 
 class SchemaTest(unittest.TestCase):

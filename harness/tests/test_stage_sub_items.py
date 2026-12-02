@@ -1,6 +1,5 @@
 """阶段工件类三子项（AC-9 / AC-10）。"""
 
-import json
 import sys
 import unittest
 from pathlib import Path

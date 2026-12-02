@@ -1,5 +1,4 @@
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -43,7 +42,8 @@ class TrialRunnerTest(unittest.TestCase):
 
     def test_stub_must_be_py(self):
         with tempfile.TemporaryDirectory() as tmp:
-            sh = Path(tmp) / "s.sh"; sh.write_text("#!/bin/sh\n")
+            sh = Path(tmp) / "s.sh"
+            sh.write_text("#!/bin/sh\n")
             with self.assertRaises(SystemExit) as ctx:
                 trial_runner.run_trial(arm="W1", solver=str(sh), state_root=Path(tmp))
         self.assertEqual(ctx.exception.code, 2)

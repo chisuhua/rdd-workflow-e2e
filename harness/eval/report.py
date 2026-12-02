@@ -22,7 +22,6 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
-from pathlib import Path
 
 SCHEMA_VERSION = 3
 
@@ -275,12 +274,6 @@ def validate_fixture(fixture: dict) -> None:
             f"(partial={run['partial']}, executed={executed}, planned={planned}, "
             f"wall_clock_s={wall}, wall_clock_cap_s={cap})"
         )
-
-
-def file_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    h.update(Path(path).read_bytes())
-    return h.hexdigest()
 
 
 # ── 归一化 ────────────────────────────────────────────────────────────────
@@ -561,7 +554,6 @@ def build(fixtures, *, generated_at: str, reveal: dict | None = None, sections=N
     for side, table in (("main", by_task), ("w0", w0_by_task)):
         counts = {c: 0 for c in FLIP_CLASSES}
         for rows in table.values():
-            main_side = pairs[side]
             if set(rows) != set(anon_order):
                 continue
             values = list(rows.values())

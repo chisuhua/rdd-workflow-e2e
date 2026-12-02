@@ -20,7 +20,8 @@ def _green_env():
 
 
 def _green_expected(tmp: Path):
-    target = tmp / "arms"; target.mkdir(exist_ok=True)
+    target = tmp / "arms"
+    target.mkdir(exist_ok=True)
     (target / "x.jsonl").write_text("{}\n", encoding="utf-8")
     return masking.Expected(unreadable=(str(target),), not_writable=(str(target),)), {
         str(target): {"exists": True, "readable": False, "writable": False}
@@ -30,7 +31,8 @@ def _green_expected(tmp: Path):
 class PreflightTest(unittest.TestCase):
     def test_state_dir_in_workspace_is_red(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp) / "ws"; (ws / ".rddf" / "state").mkdir(parents=True)
+            ws = Path(tmp) / "ws"
+            (ws / ".rddf" / "state").mkdir(parents=True)
             ok, problems = preflight.run(ws, Path(tmp) / "home", arm="W1",
                                          env=_green_env(), expected=masking.Expected())
         self.assertFalse(ok)
@@ -38,7 +40,8 @@ class PreflightTest(unittest.TestCase):
 
     def test_state_dir_in_solver_home_is_red(self):
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "home"; (home / ".rddf" / "state").mkdir(parents=True)
+            home = Path(tmp) / "home"
+            (home / ".rddf" / "state").mkdir(parents=True)
             ok, problems = preflight.run(Path(tmp) / "ws", home, arm="W1",
                                          env=_green_env(), expected=masking.Expected())
         self.assertFalse(ok)
@@ -83,7 +86,8 @@ class PreflightTest(unittest.TestCase):
         """violation 文案与 masking.probe 完全一致（同一个断言源）。"""
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            target = base / "arms"; target.mkdir()
+            target = base / "arms"
+            target.mkdir()
             expected = masking.Expected(unreadable=(str(target),))
             states = {str(target): {"exists": True, "readable": True, "writable": True}}
             env = masking.Environment(

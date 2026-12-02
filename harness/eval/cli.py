@@ -30,7 +30,6 @@ from . import trial_runner as trial_runner_mod
 from . import masking as masking_mod
 from . import path_config as path_config_mod
 from . import report as report_mod
-from . import taskset as taskset_mod
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DECL = REPO_ROOT / "harness" / "path-config.yaml"

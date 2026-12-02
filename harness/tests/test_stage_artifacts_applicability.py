@@ -4,7 +4,6 @@
 删掉 cap-004 / 摘掉其一条 path / 把三态之一改坏 ⇒ 本文件必须变红。
 """
 
-import copy
 import sys
 import unittest
 from pathlib import Path

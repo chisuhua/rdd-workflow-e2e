@@ -366,6 +366,11 @@ class ClassifyTest(unittest.TestCase):
 
 
 class FactsEnvironmentTest(unittest.TestCase):
+    """facts_environment 在**禁用臂 / 启用臂**下的填值。
+
+    ⚠ 曾被同名类遮蔽 ⇒ 本类的两个用例从未执行（见 `FactsEnvironmentOverlayTest`）。
+    """
+
     def test_disabled_arm_facts(self):
         env = {"PATH": "/usr/bin:/bin", "RDD_WORKFLOW_REPO": "", "PYTHONPATH": ""}
         with tempfile.TemporaryDirectory() as tmp:
@@ -602,8 +607,13 @@ class RunManifestTest(unittest.TestCase):
         self.assertEqual(manifest["planned_trials"], 3)
 
 
-class FactsEnvironmentTest(unittest.TestCase):
-    """facts_environment 的填值（AC-1 / AC-3 的调用侧）。"""
+class FactsEnvironmentOverlayTest(unittest.TestCase):
+    """facts_environment 的**叠加层**填值（AC-1 / AC-3 的调用侧）。
+
+    ⚠ **曾与下方 `FactsEnvironmentTest` 同名** ⇒ 后定义者遮蔽先定义者 ⇒
+    先定义者的两个用例**从未被执行**（39 个用例而非 41 个）。
+    改名后两者并存 ⇒ 覆盖面恢复。
+    """
 
     def _home(self, link_names):
         root = Path(tempfile.mkdtemp(prefix="facts-env-", dir=tmp_root()))

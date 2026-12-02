@@ -9,11 +9,10 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-import statistics
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from . import METRICS_VERSION
 from .eval import cost as cost_sentinel
