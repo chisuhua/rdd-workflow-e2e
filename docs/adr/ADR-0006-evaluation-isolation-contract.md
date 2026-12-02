@@ -6,13 +6,13 @@
 | Date | 2026-11-19 |
 | Author | architect |
 | Parent | ADR-0004（不可写集声明）、ADR-0002（trace 合同） |
-| 关联 change | `openspec/changes/archive/2026-11-27-harness-p1/`（change-1：§1 不可读集与 §5 判定 memo）+ `harness-isolation-samesource`（**已归档** `openspec/changes/archive/2026-11-28-harness-isolation-samesource/`，实现 commit `7307a12`：§1.4 清单同源修复 + manifest 四 scope 落地）+ `harness-dual-path-run`（**已归档** `openspec/changes/archive/2026-12-01-harness-dual-path-run/`：阶段 A 真跑 1 任务 × 3 臂 + 报告生成器 + 每 trial 断言；⚠ 其隔离强度**未满足本 ADR §1.4 的隔离判据** ⇒ 事实与复现命令见 `docs/known-gaps-and-ownership.md` 第 23 条） |
-| 分期 | **语义层现在生效**；**轻量档** P1；**容器档** 待触发线（见 §5） |
-| 裁决记录 | 用户 2026-11-19 接受（默认轻量路径）。**2026-11-27 补充**：§5 判定 memo 已由独立会话签署，结论 **「修正 → 条件式」**（轻量档仅在补足路径 (a) 落地并通过探针验证的前提下足够；硬门 (i)(ii)(iii) 中 (i) 臂索引的隔离手段、(ii) 每 trial 前 `.rddf/state/**` 断言**尚未落地** ⇒ 对照 run 仍不得开工）⇒ 见 `.rddf/reviews/adr-0006-isolation-verdict.md`。**2026-11-28 修订**只改清单格式与派生规则，**不改变** memo 的结论与硬门 (i)。**2026-11-28 追加裁决（甲）**：用户裁定「solver 以独立 uid 运行」= 补足路径 (a) 的**作用范围扩展**、非新机制（理由见 `.rddf/improvements/harness-isolation-mechanism.md`「✅ 开工前置裁定」段）。⚠ **memo 的复审条款（「solver 工作区与身份边界发生变化 ⇒ memo 作废」）因本次身份边界变化（同 uid → 独立 uid）字面上已被触动 —— 按本裁定显式确认：memo 的硬门 (i)(ii)(iii)、条件式结论与遗留风险条款（含三条触发线）**均维持有效、不触发作废**（⚠ **可追溯**：追加裁决记录**已写入** memo 的「读法声明」行（第 112 行；**未入库**）⇒ improvement 里登记的「待办：在 memo 追加裁决记录」**已处置完毕**）；此外 memo 位于 `.rddf/reviews/`（**被 gitignore、不入库**）⇒ **以本 ADR + 该 improvement 为准**，不以该文件为规范载体。**2026-12-02 状态更正（事实性回填）**：判定 memo 的**条件式结论与三条触发线不变**；硬门 (i) 的三段状态按实跑更新为「声明侧 ✅ / 观测输入端 △ / 机制端 △」⇒ 按 memo 的**二值**口径「任一未满足 ⇒ 不得开工」= **未通过**；硬门 (ii)（每 trial 前存在性断言）**已落地**（`harness/eval/preflight.py`，真跑每 trial 调用）⇒ **「对照 run 仍不得开工」的结论不变，理由换新**（solver 未以独立 uid 运行 + 路径断言链未接入 + 仓内判据路径权限位未施加；⚠ 另有**防事故面**：attestation 通过时 CLI 会放行真跑）。详见 §1.4「落地状态」段 2026-12-02 更新与 `docs/known-gaps-and-ownership.md` 第 23 条 |
-| 本次修订 | **2026-11-27**：不可读集**增补**臂索引与期望归属声明（引用 ADR-0001 / ADR-0007 / ADR-0008，不复制条款）+ §5 补判定（双路径对照**已踩触发线 (a)** ⇒ P1 开工前须判定轻量档是否足够）。**2026-11-28**：§1.4 增补**派生规则与路径解析**（四 scope 映射 + 锚点解析；`external:` **不主动遮蔽**（实际可读性按臂配置）；`runtime:` 承载臂索引等运行数据）。**两档强度、触发线清单、语义层条款本身不变**。**2026-11-28（续）**：§1.4 补「**机制的作用对象不限于仓内**」（作用对象澄清 + 甲裁定的落点，见「裁决记录」行）—— **§2 机制清单、两档强度、Verification 判据、Status 均不变**。**2026-11-30（ADR-0009 联动）**：新增 `runtime:~/.local/share/rddf-harness/db/**`（trial DB，含密）由 A change 写入 safety-core manifest；放行仍由**既有 attestation 闸门**覆盖（三键全 true ⇒ 整批放行 `runtime:`），**不新增静态放行、不改逐条语义**；**无独立 uid ⇒ 按 §5 触发线 1 转容器 / 不跑（ADR-0009 明确不得降级继续）**；两档强度、触发线、语义层条款不变。**2026-12-02**：§1.4「落地状态」段按实跑事实更正（硬门 (i) 三段状态 + 派生断言集条数两态 + 防事故面 + 复现命令指针）+ 「机制前置」两处「未落地」加 dated 更正注 + 表头「关联 change」行更正 `harness-dual-path-run` 的归档状态。**决策条款（派生规则 / scope 表 / 机制清单）、两档强度、触发线、Status 均不变** |
+| 关联 change | `openspec/changes/archive/2026-11-27-harness-p1/`（change-1：§1 不可读集与 §5 判定 memo）+ `harness-isolation-samesource`（**已归档** `openspec/changes/archive/2026-11-28-harness-isolation-samesource/`，实现 commit `7307a12`：§1.4 清单同源修复 + manifest 四 scope 落地）+ `harness-dual-path-run`（**已归档** `openspec/changes/archive/2026-12-01-harness-dual-path-run/`：阶段 A 真跑 1 任务 × 3 臂 + 报告生成器 + 每 trial 断言；⚠ 其隔离强度**未满足本 ADR §1.4 的隔离判据** ⇒ 事实与复现命令见 `docs/known-gaps-and-ownership.md` 第 23 条）+ `backlog: harness-container-tier-runner`（**未立项**：容器档 solver runner + egress 代理（域名级白名单）+ 文件注入通道 + `isolation_ready` 接线；⚠ improvement 草稿由 planner 立项时创建；本行的「记录义务」与该 change 的 manifest 字段落点一并回填） |
+| 分期 | **语义层现在生效**；**轻量档** P1；**容器档** **已触发（2026-12-02 用户裁决「转容器档」）= 当前档**（见 §5 触发线 1 与 §2 的 2026-12-02 修订注） |
+| 裁决记录 | 用户 2026-11-19 接受（默认轻量路径）。**2026-11-27 补充**：§5 判定 memo 已由独立会话签署，结论 **「修正 → 条件式」**（轻量档仅在补足路径 (a) 落地并通过探针验证的前提下足够；硬门 (i)(ii)(iii) 中 (i) 臂索引的隔离手段、(ii) 每 trial 前 `.rddf/state/**` 断言**尚未落地** ⇒ 对照 run 仍不得开工）⇒ 见 `.rddf/reviews/adr-0006-isolation-verdict.md`。**2026-11-28 修订**只改清单格式与派生规则，**不改变** memo 的结论与硬门 (i)。**2026-11-28 追加裁决（甲）**：用户裁定「solver 以独立 uid 运行」= 补足路径 (a) 的**作用范围扩展**、非新机制（理由见 `.rddf/improvements/harness-isolation-mechanism.md`「✅ 开工前置裁定」段）。⚠ **memo 的复审条款（「solver 工作区与身份边界发生变化 ⇒ memo 作废」）因本次身份边界变化（同 uid → 独立 uid）字面上已被触动 —— 按本裁定显式确认：memo 的硬门 (i)(ii)(iii)、条件式结论与遗留风险条款（含三条触发线）**均维持有效、不触发作废**（⚠ **可追溯**：追加裁决记录**已写入** memo 的「读法声明」行（第 112 行；**未入库**）⇒ improvement 里登记的「待办：在 memo 追加裁决记录」**已处置完毕**）；此外 memo 位于 `.rddf/reviews/`（**被 gitignore、不入库**）⇒ **以本 ADR + 该 improvement 为准**，不以该文件为规范载体。**2026-12-02 状态更正（事实性回填）**：判定 memo 的**条件式结论与三条触发线不变**；硬门 (i) 的三段状态按实跑更新为「声明侧 ✅ / 观测输入端 △ / 机制端 △」⇒ 按 memo 的**二值**口径「任一未满足 ⇒ 不得开工」= **未通过**；硬门 (ii)（每 trial 前存在性断言）**已落地**（`harness/eval/preflight.py`，真跑每 trial 调用）⇒ **「对照 run 仍不得开工」的结论不变，理由换新**（solver 未以独立 uid 运行 + 路径断言链未接入 + 仓内判据路径权限位未施加；⚠ 另有**防事故面**：attestation 通过时 CLI 会放行真跑）。详见 §1.4「落地状态」段 2026-12-02 更新与 `docs/known-gaps-and-ownership.md` 第 23 条。**2026-12-02 追加裁决（乙）**：用户裁定「**转容器档**」（宿主级「solver 以独立 uid 运行」路线受阻：`/home/ubuntu` = 0750 ⇒ uid 65534 无法穿越 ⇒ 唯一的 `opencode` 二进制与 `~/.config/opencode/**` 实测 errno 13）⇒ §5 触发线 1「E 层开始真实执行 agent 代码」**已触发**、容器档由「保留（触发后）」转为**当前档**；⇒ **同步裁决容器档的网络面口径**（原 `network: none` 不可实现 ⇒ 改为「默认拒绝 + 模型端点白名单 + 双侧探针」，见 §2 的 2026-12-02 修订注）—— ⚠ 本裁决**只定口径**，实现面（容器 runner / egress 代理 / 文件注入通道 / 预算）另案立项；⚠ 本裁决**不解除** §5 的触发线与 §1.4 的硬门（i）（对照 run 仍不得开工） |
+| 本次修订 | **2026-11-27**：不可读集**增补**臂索引与期望归属声明（引用 ADR-0001 / ADR-0007 / ADR-0008，不复制条款）+ §5 补判定（双路径对照**已踩触发线 (a)** ⇒ P1 开工前须判定轻量档是否足够）。**2026-11-28**：§1.4 增补**派生规则与路径解析**（四 scope 映射 + 锚点解析；`external:` **不主动遮蔽**（实际可读性按臂配置）；`runtime:` 承载臂索引等运行数据）。**两档强度、触发线清单、语义层条款本身不变**。**2026-11-28（续）**：§1.4 补「**机制的作用对象不限于仓内**」（作用对象澄清 + 甲裁定的落点，见「裁决记录」行）—— **§2 机制清单、两档强度、Verification 判据、Status 均不变**。**2026-11-30（ADR-0009 联动）**：新增 `runtime:~/.local/share/rddf-harness/db/**`（trial DB，含密）由 A change 写入 safety-core manifest；放行仍由**既有 attestation 闸门**覆盖（三键全 true ⇒ 整批放行 `runtime:`），**不新增静态放行、不改逐条语义**；**无独立 uid ⇒ 按 §5 触发线 1 转容器 / 不跑（ADR-0009 明确不得降级继续）**；两档强度、触发线、语义层条款不变。**2026-12-02**：§1.4「落地状态」段按实跑事实更正（硬门 (i) 三段状态 + 派生断言集条数两态 + 防事故面 + 复现命令指针）+ 「机制前置」两处「未落地」加 dated 更正注 + 表头「关联 change」行更正 `harness-dual-path-run` 的归档状态。**决策条款（派生规则 / scope 表 / 机制清单）、两档强度、触发线、Status 均不变**。**2026-12-02（容器档网络面口径）**：§2「两档实现」容器档行（`network: none` ⇒ **出网默认拒绝 + 模型端点白名单**）+ §2 表后 dated 注 + Verification 容器档段（**双侧探针**）+ 选项对比增 F 行（登记被否的旧口径）+ 后果/代价增四条；**动因 = 2026-12-02 用户裁定转容器档**（宿主级独立 uid 路线受阻 + §5 触发线 1 已触发）。**§1.4 派生规则、scope 表、机制清单、机制前置段、轻量档各条、§5 触发线、Status 均不变** |
 | AC 映射 | `harness-isolation-samesource` 的 **AC-1..AC-19**（逐条判定见 `.rddf/reviews/harness-isolation-samesource-verify.md`；**AC 编号以该报告为准**）。**已覆盖**：Verification 语义层第 1 条（AC-10 派生正确性 + 传播性、AC-3 任一 commit 可解析）、第 2 条（AC-8 覆盖对账留痕 + AC-10 逐字面比对；**仅登记层面**满足，「对 solver 实际不可读」仍受机制前置闸门限制；§1.1 七项中「**评分器**」**无专属条目**（尚无评分器实现 ⇒ 无对象可对账），其载体由 `repo:harness/eval/**` 覆盖）、第 3 条（AC-11）、第 4 条（AC-14）。**未覆盖（逐条）**：① 语义层第 5 / 6 条（gold / rubric 不入 prompt / 环境变量 / 挂载表；solver 运行写集不含 criteria / eval）—— 本 change 未触及；⚠ 仓内有 prompt 侧的泄露检查（`harness/tests/test_contract.py` 的 needle 扫描），但该条要求的是**路径探针、不用 grep**，且不覆盖环境变量与挂载表 ⇒ **不构成对应实现**；② 轻量档第 1 条（路径可达性探针 = 观测输入端）—— 归 `harness-dual-path-run` 硬门 (i)；③ 机制前置闸门的仓内作用范围 —— 同上。⚠ **本 ADR 的 Verification 勾选框保持未勾选**（勾选属 verifier 动作，change 的验收只覆盖 change 自己的 AC，不代勾本 ADR 的勾选框） |
 | 外部依据 | `docs/research/03-safety-permission-and-eval-integrity.md`、`docs/research/04-observability-and-trail-contracts.md` |
-| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（第 3 轮，用户批准）；**本次 scope 修订**：`.rddf/reviews/adr-manifest-scope-amendment-review.md`（oracle 2 轮 + critic 1 轮）；**本次落地状态回填**：`.rddf/reviews/adr-landing-status-backfill-review.md`（oracle 2 轮 + critic 2 轮，末轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`））；**ADR-0001/0004 轮（本 ADR 未参与改动）**：`.rddf/reviews/adr-0001-datasets-and-single-writer-review.md`（ADR-0004 决策 4 的三处字面副本改纯引用；oracle 2 轮 + critic 1 轮）；**本次机制作用对象澄清**：`.rddf/reviews/adr-0006-mechanism-scope-clarification-review.md`（甲裁定落点；oracle 1 轮 **PASS**，5 条落库前建议全部采纳）；**本次状态回填（2026-12-02）**：`.rddf/reviews/adr-0006-landing-status-backfill-2026-12-02.md`（oracle 1 轮 **APPROVE**（2 处落库前必修已采纳）+ critic 1 轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`、**无 BLOCKER**、`scope_exceeded: false`）） |
+| 审稿报告 | `.rddf/reviews/harness-adr-review.md`（第 3 轮，用户批准）；**本次 scope 修订**：`.rddf/reviews/adr-manifest-scope-amendment-review.md`（oracle 2 轮 + critic 1 轮）；**本次落地状态回填**：`.rddf/reviews/adr-landing-status-backfill-review.md`（oracle 2 轮 + critic 2 轮，末轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`））；**ADR-0001/0004 轮（本 ADR 未参与改动）**：`.rddf/reviews/adr-0001-datasets-and-single-writer-review.md`（ADR-0004 决策 4 的三处字面副本改纯引用；oracle 2 轮 + critic 1 轮）；**本次机制作用对象澄清**：`.rddf/reviews/adr-0006-mechanism-scope-clarification-review.md`（甲裁定落点；oracle 1 轮 **PASS**，5 条落库前建议全部采纳）；**本次状态回填（2026-12-02）**：`.rddf/reviews/adr-0006-landing-status-backfill-2026-12-02.md`（oracle 1 轮 **APPROVE**（2 处落库前必修已采纳）+ critic 1 轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`、**无 BLOCKER**、`scope_exceeded: false`））；**本次容器档网络面口径修订（2026-12-02）**：`.rddf/reviews/adr-0006-container-tier-network-review.md`（oracle 1 轮 **REJECT**（2 必修 + 6 应修，**逐字采纳**后转 APPROVE）+ critic 1 轮 **APPROVE_WITH_CONDITIONS**（`mergeable: yes`、**无 BLOCKER**、`scope_exceeded: true`（2 条台账回填记 backlog）；6 SHOULD_FIX + 5 NIT 已逐条处置）） |
 
 ## 背景与问题
 
@@ -100,7 +100,14 @@
 | 档 | 机制 | 保证 | 不保证 |
 |---|---|---|---|
 | **轻量档（P1 默认）** | 工具层写集限制 + 评分目录权限位（独立用户 / `chmod`）+ 独立评分进程 + **路径可达性探针** | agent 进程无法打开评分器 / rubric / criteria 路径；评分输入只含声明的 artifacts | 不保证内核级隔离；不保证跨 trial 的宿主级状态清理 |
-| **容器档（触发后）** | solver 容器（空工作区 / 无 NAS / **凭据探针必须失败**）+ fresh grading 容器 + `network: none` 可证 + 只读挂载 | 文件系统级隔离 + 网络隔离 + 双容器重跑同分 | 成本与启动时延（spot 约 30–60s 调度 + 拉镜像） |
+| **容器档（已触发 · 当前档）** | solver 容器（空工作区 / 无 NAS / **凭据探针必须失败**）+ fresh grading 容器 + **出网默认拒绝：仅模型端点白名单放行，其余出网一律阻断**（阻断手段由实现面选型，须支持域名级白名单且可探针验证，见 §2 注）+ 只读挂载 | 文件系统级隔离 + **白名单外端点不可达（默认拒绝）** + 双容器重跑同分 | 成本与启动时延（spot 约 30–60s 调度 + 拉镜像）；探针 = **抽样验证**而非穷举证明 —— 不保证探针集之外的端点被逐一证实阻断（见 §2 注的诚实边界） |
+
+⚠ **2026-12-02 修订（容器档的网络面口径）**：直接动因 = 2026-12-02 用户裁定**转容器档**（宿主级独立 uid 路线受阻；登记于 `docs/known-gaps-and-ownership.md` 第 23 条处置行；§5 触发线 1 已触发）。原措辞「`network: none` 可证」+ 保证列「网络隔离」+ Verification「egress 探针在 solver 容器内必须失败」**不可实现** —— solver 必须调用**托管模型**（本仓当前 provider = `minimax-cn`，见 `docs/real-runtime-prereqs.md`；⚠ **白名单须覆盖该 run 实际使用的 provider**，不得写死单一 id —— 仓内已并存 `minimax-cn` / `minimax-cn-openai`，归档的阶段 A run 用的是 `opencode-go/deepseek-v4.1-flash`）⇒ `network: none` ⇒ 模型调用不可达 ⇒ **solver 不可运行** ⇒ 容器档在原措辞下**没有可运行形态**。⇒ 按**端点分判 + 默认拒绝**替换（**不削弱** §1 威胁模型：判据 / rubric / manifest 的不可达性由**文件系统隔离**承担（容器内不存在这些路径），与网络面无关；网络面约束的是**凭据 / 云控制面 / 元数据端点**的可达性，以及**联网检索答案的污染通道**）：
+   - **放行**：模型调用通道（provider API 端点，白名单内容记入 run manifest）—— 不可放行则 solver 不可运行 ⇒ run 不成立；
+   - **默认拒绝**：白名单外**一切**出网必须被阻断；**阻断手段由实现面选型，但必须支持域名级白名单**（纯 IP 安全组对 CDN 前置端点不充分，不得作为唯一手段；**优选形态 = runner 侧 egress 代理**：容器仅放行到代理的稳定内网 IP，域名过滤在代理层），且**必须可探针验证**；
+   - **探针 = 双侧抽样**：(a) 云控制面 / 凭据端点 / 元数据端点逐个不可达；(b) **至少一个任意公网端点**（白名单外、非敏感）不可达 —— (b) 证伪「只阻断被探端点」的实现；
+   - ⚠ **不得**把「端点探针通过」当作「出网已被完全阻断」的证明（探针是抽样，不是穷举）—— 同 §1.4「放行 = 纳入断言集 ≠ 已隔离」的纪律；
+   - ⚠ 本修订**不动** §1.4 派生规则、两档强度的其余条款、§5 触发线；**不动**「凭据探针必须失败」与「无 NAS」两条（容器档的凭据边界仍由它们承担）。
 
 ### 3. 本环境的隔离能力（已实测，2026-11-19）
 
@@ -160,9 +167,10 @@
 |---|---|---|
 | A. 只靠安全核（禁止自动改），不做隔离 | 否 | 单层不足：路径禁改挡不住「读」与「注入」；BenchJack 证明可刷 |
 | B. 轻量档（权限位 + 独立进程 + 探针） | **选中（P1 默认）** | 成本低、覆盖当前威胁模型（合作型模型 + 自有流程近失）、无容器依赖 |
-| C. 容器档（fresh grading container） | **保留（触发后）** | 文件系统级隔离最强；本环境已验证可达，但成本与启动时延不适合每 trial |
+| C. 容器档（fresh grading container） | **保留（触发后）**；**2026-12-02 起 = 当前档** | 文件系统级隔离最强；本环境已验证可达，但成本与启动时延不适合每 trial |
 | D. 一步到位全容器化 | 否 | 每 trial 启动 30–60s + 计费；与「成本一等」冲突 |
 | E. 复用 Inspect / Harbor / verifiers 现成 runner | 待验证 | 排在 ADR-0002 契约冻结之后；避免内部契约让渡给上游 API |
+| F. 容器档严格 `network: none`（2026-12-02 前口径） | 否 | 与「solver 跑托管模型」互斥 ⇒ 无可运行形态；网络面目标改由「默认拒绝 + 模型端点白名单 + 双侧探针」承担（见 §2 的 2026-12-02 修订注） |
 
 ## 后果 / 代价
 
@@ -177,12 +185,16 @@
 - 轻量档依赖路径可达性探针的准确性；探针本身要纳入测试。
 - 容器档每 trial 成本与时延高（spot 计费 + 调度）。
 - 判据审计是**持续人力**，不是一次性事件。
+- **容器档的网络面保证强度依赖探针集设计**（探针集须进测试、随 provider 端点清单维护）。
+- **域名级白名单 ⇒ 引入代理组件**（成本与故障面：代理不可用 ⇒ run 不成立）。
 
 **风险**
 
 - 探针被绕过 ⇒ 触发线 4；必须有独立探针实现。
 - 审计人力与提案吞吐竞争 ⇒ 审计是固定预算行（ADR-0004 人审条款）。
 - 「隔离」与「确定性」混淆 ⇒ 本 ADR 明确分列判据。
+- **探针集只覆盖敏感端点 ⇒ 假绿面**（这是「双侧抽样」（含任意公网端点）成为强制项的理由）。
+- **模型端点的残余外泄面**（provider 本就接收全部 prompt ⇒ 边际暴露 ≈ 0；⚠ provider 侧若带联网 / 服务端工具则出本 ADR 管辖 ⇒ 登记为诚实边界）。
 
 ## Verification
 
@@ -203,11 +215,11 @@
 - [ ] 替代正确解（不同工具序列）必须通过同一 oracle。
 - [ ] 新增用例在首次进入 A/B 前有 100% 审计记录，且 `auditor ≠ author`。
 
-**容器档（触发后）**
+**容器档（已触发 · 当前档）**
 
 - [ ] solver 容器文件系统内不存在 criteria / rubric 路径（挂载表 + 路径探针）。
 - [ ] solver 容器内 `ram/security-credentials/` 探针失败、无 `~/.aliyun`、无云 CLI（凭据探针；`--mount-nas` 运行时必须重跑本项）。
-- [ ] egress 探针在 solver 容器内必须失败。
+- [ ] **网络面按端点分判 + 默认拒绝**（2026-12-02 修订，**取代**「egress 探针在 solver 容器内必须失败」）：① **模型调用通道可达**（solver 能连到所选 provider 的 API 端点 ⇒ 否则该 run 不成立）；② **白名单语义成立**：除模型端点外一切出网被阻断 —— 探针双侧抽样：(a) 云控制面 / 凭据端点 / 元数据端点逐个不可达；(b) **至少一个任意公网端点**（白名单外）不可达（默认拒绝未生效时 (b) 必红）；③ ⚠ 探针 = 抽样验证，**不得**读成「出网已完全阻断」的证明（见 §2 的 2026-12-02 修订注）；④ **阻断手段 + 白名单内容 + 已探端点清单及结果 + solver 实际身份（容器规格 / 容器内 uid）须记入 run manifest**（**记录义务**由本 ADR 定义；字段落点与版本位由实现 change 按 ADR-0005 / ADR-0008 决策 2 / ADR-0009 决策 6 的 manifest 纪律确定）⇒ 供 ADR-0008 决策 4 的**「既有 run 的证据效力」行**在判定既有 run 归属效力时消费（**记录义务真源在本 ADR**；判定规则真源在 ADR-0008 决策 4「既有 run 的证据效力」行）。
 - [ ] 同一 artifacts 在两个 fresh grading 容器中重跑 ⇒ 分数相同。
 - [ ] artifacts 目录在评分结束后只读。
 - [ ] 评分容器内私有测试文件不出现在 solver 容器。
