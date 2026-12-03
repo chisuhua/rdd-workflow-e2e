@@ -127,6 +127,15 @@ class ImplHashTest(unittest.TestCase):
                                                      encoding="utf-8")
             self.assertEqual(criteria_hash.criteria_version(cases), base)
 
+    def test_stage_gate_map_is_covered(self):
+        """`stage_gate_map.json`（**阶段序唯一真源**）也必须进哈希 ⇒ 改它必跳版本。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = self._tree(Path(tmp))
+            base = criteria_hash.criteria_version(cases)
+            target = Path(tmp) / "stage_gate_map.json"
+            target.write_text(target.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            self.assertNotEqual(criteria_hash.criteria_version(cases), base)
+
     def test_criteria_version_is_machine_independent(self):
         """收集键用**文件名**（不是绝对路径）⇒ 换目录重算得同一值。"""
         with tempfile.TemporaryDirectory() as tmp:
