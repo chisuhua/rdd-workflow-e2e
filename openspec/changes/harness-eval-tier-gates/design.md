@@ -19,13 +19,13 @@
 
 ## D-1 held-out 放置（必决项 2，本设计落锤）
 
-**决定**：held-out 根 = `<state_root>/datasets/held-out/`（运行数据区 `datasets/` 子目录，**不入 git**）。审计记录对 held-out 的引用走**字段白名单**。
+**决定**：held-out 根 = `<state_root>/datasets/held-out/`（运行数据区 `datasets/` 子目录，**不入 git**）。审计记录对 held-out 的引用走**内容键补集守卫**（见下第 4 点；原「字段白名单」措辞已按实现收敛）。
 
 **理由（逐条带据）**：
 1. **git 内放置与提案回路正面冲突**：ADR-0004 决策 2 的 RSI 提案生成器以**仓内上下文**为输入（提案落 `proposals/` 后落地即读仓），held-out 若在 git ⇒ 提案回路可读其内容 = 违背 ADR-0003 决策 5/6「冻结集不回灌候选池」的信息边界初衷。仓内既有的同族判定：`cases.assert_unreachable:367` 要求 case 定义对 solver 工作区不可达 —— 提案回路按同一逻辑对待。
 2. **不新增第八个顶层目录**：`ADR-0001` 决策 2 明文「本列表**穷举**状态根的顶层目录——新增目录须改本决策」。`datasets/` 已在清单（2026-11-28 修订增补，且其定性 = 判据输入缓存、对 solver 不可读），held-out 是其语义子集 ⇒ 用子目录**不动 ADR**。
 3. **P1 前缀硬约束**（improvement 必决项 2 的 2026-12-03 补充）：不得落 `harness/criteria/**`。
-4. **泄露问题（原「vs datasets/」的反项）就地解决**：git 内会留下 held-out 痕迹的载体只有**审计记录**（`harness/eval/audits/pilot-*.json` 入 git，实存 8 帧）。**白名单**：held-out case 的审计记录仅允许出现〔logical id、case 文件 `sha256`、findings 的 check id、审计员/作者、帧号〕；**不得**出现 `task_statement`、oracle 正文、fixture 内容、`datasets/held-out/**` 下的路径明细（路径以 `<HELD_OUT_ROOT>` 占位）。该白名单是**可执行守卫**（D-2 写者枚举断言的一部分），不是文档措辞。
+4. **泄露问题（原「vs datasets/」的反项）就地解决**：git 内会留下 held-out 痕迹的载体只有**审计记录**（`harness/eval/audits/pilot-*.json` 入 git，实存 8 帧）。守卫形态（`heldout.audit_record_violations`，critic SF-4 后与实现一致）：**内容键补集**（`task_statement`/`oracle`/`fixture`/`prompt`/`mutations`/`reference_solution`/`alternative_solution` 在任何层级出现即违规）+ **根路径文本**（绝对与相对 `datasets/held-out` 形态、键与值都扫）+ 任何 `held_out: true`（含嵌套）须以 `case_ref="sha256:<hex>"` 引用。之所以用补集而非逐字段白名单：白名单会拦 B 期合法新增元数据；补集只钉「内容性」这一族泄露面。该守卫是**可执行**的（阳/阴对照测试），不是文档措辞。
 
 ## D-2 门禁模块与「双向集合相等」
 
@@ -44,12 +44,12 @@
 - **步骤 2（capability 静态趋势段）**：`run_nightly_gate(selected_cases(dir,"capability"))`；选集为空 ⇒ 产物含 **`capability_set_size: 0` + `armed: false`**（ADR-0003 空选集语义：**不判红亦不得判绿** —— 空 ⇒ exit 0 但 armed=false，下游不得读作绿）；非空 ⇒ 执行静态准入套件，产出四元组与 `judge_defect_rate` 分母（真模型多次采样 **blocked**，产物中 `real_sampling: "blocked: 依赖容器档"`）。
 - **步骤 3（窗口状态）**：更新 `runs/window-state.json`（D-4）。
 - **行为判据（AC 的形态）**：同一固定快照连跑两次 ⇒ 两次 `metrics.json` **字节一致**（`cmp`），即「夜间门可证形态」的第一锚。⚠ 两次运行的 `generated_at`/run 目录名**必然不同** ⇒ 字节判据只钉在 `metrics.json` 内容上（与 `determinism.json` 机制同对象）；该限定写进测试名与验收报告，不含糊。
-- **退出码契约（必决项 1 遗留的实现细节）**：`0` = 正常（含 armed=false）；`1` = 套件失败/不可复算；`2` = 无数据（已写 nodata 标记）；`3` = 环境/参数错误。crontab 行 `>> ~/.local/share/rddf-harness/nightly.log 2>&1` 的目录 = state_root（**已存在**，装机演练前测试断言其存在，缺 ⇒ 入口自建后再重定向）。
+- **退出码契约（必决项 1 遗留的实现细节）**：`0` = 正常（含 armed=false）；`1` = 套件失败/不可复算；`2` = 无数据（已写 nodata 标记）；`3` = 环境/参数错误。crontab 行 `>> ~/.local/share/rddf-harness/nightly.log 2>&1` 的目录 = state_root。⚠ **修正（critic NIT）**：重定向的目录展开发生在**入口执行之前**（shell 层）⇒ 「缺目录时入口自建再重定向」不成立——**装机前置 = 目录必须已存在**（本仓首次 `harness.run all` / nightly 正常路径都会 `mkdir -p` 状态根，装机前先跑一次入口或手工 `mkdir -p`）；`nightly.py` 内的 `state.mkdir` 只保自身产物，救不了先行的重定向。该前置写入装机验收清单。⚠ `nightly-nodata.json` 落状态根顶层（非七目录内文件；穷举条款只管目录）——文件形态是否收纳进某目录，并入 #26 一并待 architect 裁。
 
 ## D-4 窗口状态文件（ADR-0005 §4 ②）
 
 - 产物：`<state_root>/runs/window-state.json`（**不新增顶层目录**，理由=D-1 第 2 条；`runs/` 写者 = harness 进程，single writer 兼容）。
-- 仓内 schema + 纯函数：`harness/eval/window_state.py`（`SCHEMA_VERSION=1`；字段：`window_id`（UTC ISO 周 `YYYY-Www`）、`run_dir`（`runs/<stamp>`）、`metrics_sha`、`failure_modes_top`（沿用 `metrics.py:310` 的 top-N 列表，N=20）、`prev` 快照、`degraded_vs_prev_top3`（布尔 + 明细）。
+- 仓内 schema + 纯函数：`harness/eval/window_state.py`（`SCHEMA_VERSION=1`；持久形态 = `{"schema_version", "windows": {<window_id>: {window_id, run_dir, metrics_sha, at, failure_counts(全量 key→count，源自 metrics 的 failure_modes top-N 列表)}}}`，滚动上限 8 窗；**退化结论不落盘**——`recompute(path)` 为纯投影，按窗口序取前窗比较 Top 3。此前设计草稿的 `prev`/`degraded_vs_prev_top3` 落盘字段已按实现收敛（critic SF-3）：派生值不入库，杜绝“存量字段与重算结果漂移”的第二真源）。
 - **退化规则（写死，可复算）**：对当前窗口 Top 3 的每个 key，`count > prev.failure_modes_top.get(key, 0)` ⇒ 该 key 退化；`degraded = any(...)`。prev 窗口**无数据** ⇒ `degraded = None`（不可判 ≠ 无退化）。
 - 复算 AC：喂两个 fixture 窗口（构造两份 metrics.json dict）⇒ `compare_windows()` 输出确定结果（测试钉 4 象限：增/平/减/缺 prev）。
 - ⚠ **登记项**：ADR-0005 §4 ② 只说「落运行数据区」，与 ADR-0001 穷举列表的读法歧义（是否允许第八目录 `windows/`）本设计**不解决、只登记**入 known-gaps（D-8 ②）——A 选既有目录合规落点，architect 若要专设目录走 ADR-0001 修订。
@@ -80,7 +80,7 @@
 - `latest_audit_frame(audits_dir)`：取编号最大的 `pilot-*.json`（现状实存 pilot-001..008，键 `freeze_expansion` 实读存在）。
 - `expansion_allowed(new_case_paths, audits_dir) -> Decision`：帧 `freeze_expansion == true` ⇒ 拒绝（rc≠0，输出帧号 + `judge_defect_rate` + 阈值来源指针 ADR-0005 §4/**audit.py:20**，不复抄数字）；无帧文件 ⇒ **fail-closed 拒绝**（有扩量动作却无审计帧 = 未审先扩）。
 - 挂载：`harness/eval/cli.py` 新子命令 `expand-gate`（cli.py **不在**触发清单；`cases.py` 在 ⇒ 不碰）。边界算术测试：构造 `judge_defect_rate = 1/10`（=阈值 ⇒ 不越）与 `2/10`（> ⇒ 冻结）两帧 fixture，断言 allow/deny。
-- CI 接线（`.github/workflows/test.yml`，非触发路径）：单测步骤后加「扩量门」步骤，**仅当** diff 含 `harness/criteria/cases/*.json` 新增文件时运行（PR/push 场景下 base 用 `github.event.before`，取不到 ⇒ 跑 `HEAD~1` 或恒通过——取不到 ⇒ 步骤打印「基线不可得，门跳过，依赖本地纪律」而非误红；该限定如实写进步骤注释）。
+- CI 接线（`.github/workflows/test.yml`，非触发路径）：单测步骤后加「扩量门」步骤，**仅当** diff 含 `harness/criteria/cases/*.json` 新增文件时运行（PR/push 场景下 base 用 `github.event.before`，取不到 ⇒ 跑 `HEAD~1` 或恒通过——取不到 ⇒ 步骤打印「基线不可得，门跳过，依赖本地纪律」而非误红；该限定如实写进步骤注释）。⚠ **critic BLOCKER 修复（2026-12-03）**：主 checkout 必须 `fetch-depth: 0`——默认 depth=1 浅克隆下两个 base 候选**恒不可解析**，门会退化为「恒跳过」=「门存在但不产生机械行为」（与 select_by_tier 无消费者同构）；已加结构断言 `test_main_checkout_is_full_history` 作回归保护。修复后「基线不可得」回退语义只保留给首提交仓库这一真实边缘情形。
 - ⚠ **不实现「case 落盘钩子」**：git 无可靠 pre-receive 且本仓无服务端；消费者 = CLI 门 + CI 步骤 + B 流程指令（improvement 的「挂到扩量动作」= 这三处，验收报告如实注明机制类型）。
 
 ## D-8 known-gaps 登记（A 的两条尾巴显式化）

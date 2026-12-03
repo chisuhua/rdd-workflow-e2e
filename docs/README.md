@@ -40,7 +40,7 @@
 
 | 文档 | 内容 | 什么时候读 |
 |---|---|---|
-| [known-gaps-and-ownership.md](known-gaps-and-ownership.md) | **缺口台账**（24 条）：每条给归属仓、当前判定、可复现命令、是否被本仓间接覆盖 | 想知道「还有什么没闭合 / 该由哪个仓修」 |
+| [known-gaps-and-ownership.md](known-gaps-and-ownership.md) | **缺口台账**（26 条）：每条给归属仓、当前判定、可复现命令、是否被本仓间接覆盖 | 想知道「还有什么没闭合 / 该由哪个仓修」 |
 | [runtime-assertion-discipline.md](runtime-assertion-discipline.md) | 写**运行时用例**的纪律（断言只认事实与结构化字段 / 前提可证伪 / 每条配变红演练）+ CS-1..CS-6 索引 | 写或改 `tests/integration/**` 用例前 |
 | [real-runtime-prereqs.md](real-runtime-prereqs.md) | L2 落地的前置探针（P1–P5）结论与实跑结果、宿主权限实测 | 排查真实运行时用例为何 skip / 被拒 |
 

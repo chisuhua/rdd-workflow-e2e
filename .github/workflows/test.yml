@@ -18,6 +18,12 @@ jobs:
     steps:
       - name: Checkout rdd-workflow-e2e
         uses: actions/checkout@v4
+        with:
+          # ⚠ `fetch-depth: 0`（critic BLOCKER 2026-12-03）：默认 depth=1 浅克隆下
+          #   `github.event.before` 与 `HEAD~1` **都不可解析** ⇒ 扩量门的 diff 基线恒
+          #   「不可得」⇒ 门在 CI 里**永久跳过**（正是本 change 要消除的「门存在但
+          #   不产生机械行为」）。本仓历史浅 ⇒ 全量拉取成本可忽略。
+          fetch-depth: 0
 
       # ⚠ 固定 python 版本：本地开发/验证用的是 3.12；runner 默认的 3.10 **未经验证**
       # ⇒ 固定到已验证版本，避免「CI 因解释器差异红」这种与判据无关的噪声。
@@ -126,6 +132,12 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           command -v rddf
           python3 tests/scripts/run_unit_tests.py
+
+      - name: Expansion gate (freeze consumer; only when new case files)
+        run: |
+          # change A（ADR-0003 决策 4 / design D-7）：新增 case 文件 ⇒ 必须先过最新审计帧；
+          # 冻结或无帧 ⇒ 拒绝。基线不可得 ⇒ 如实打印跳过（首提交仓库），不静默。
+          bash scripts/ci_expand_gate.sh "${{ github.event.before }}"
 
       - name: Install bun（plan-topics CLI 以 bun 运行）
         run: |

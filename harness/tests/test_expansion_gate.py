@@ -1,0 +1,91 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from harness.eval import audit, cli, expansion_gate  # noqa: E402
+
+
+def _frame(dirpath: Path, pilot: str, findings: list[dict]) -> Path:
+    report = audit.summarize(findings, audited_total=len(findings), sampling_method="全量")
+    record = {"pilot": pilot, "findings": findings,
+              "judge_defect_rate": report.judge_defect_rate,
+              "freeze_expansion": report.freeze_expansion}
+    path = dirpath / f"{pilot}.json"
+    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def _findings(n: int, defects: int) -> list[dict]:
+    return [{"case": f"c{i}", "check": "x", "defect": i < defects} for i in range(n)]
+
+
+class ExpansionGateTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="expansion-"))
+
+    def test_freeze_true_denies(self):
+        """边界算术 2/10 = 20% > 10% ⇒ 冻结 ⇒ 拒（帧名进理由）。"""
+        _frame(self.dir, "pilot-009", _findings(10, 2))
+        decision = expansion_gate.expansion_allowed(
+            ["harness/criteria/cases/cap-005.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("pilot-009", decision.reason)
+        self.assertEqual(decision.frame, "pilot-009")
+
+    def test_boundary_one_defect_not_over_threshold(self):
+        """边界算术 1/10 = 10% **不越阈**（`>` 非 `>=`；阈值真源 audit.FREEZE_THRESHOLD）。"""
+        _frame(self.dir, "pilot-009", _findings(10, 1))
+        self.assertTrue(expansion_gate.expansion_allowed(["x.json"], self.dir).allowed)
+
+    def test_no_frame_fail_closed(self):
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("fail-closed", decision.reason)
+
+    def test_no_new_cases_not_applicable(self):
+        self.assertTrue(expansion_gate.expansion_allowed([], self.dir).allowed)
+
+    def test_latest_numeric_frame_wins(self):
+        """数值序取最新帧：pilot-010（未冻结）覆盖 pilot-009（冻结）。"""
+        _frame(self.dir, "pilot-009", _findings(10, 2))
+        _frame(self.dir, "pilot-010", _findings(10, 0))
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.frame, "pilot-010")
+
+    def test_real_repo_frame_decides_from_frame(self):
+        """真实仓现状：判定必须**等于最新帧的 freeze_expansion**（关系式，不钉帧号——
+        B 段新帧落地日此断言随帧自动成立，不会撞无关红）。"""
+        latest = expansion_gate.latest_frame()
+        self.assertIsNotNone(latest, "真实仓应有审计帧")
+        pilot, record = latest
+        decision = expansion_gate.expansion_allowed(["harness/criteria/cases/cap-005.json"])
+        self.assertEqual(decision.allowed, not bool(record.get("freeze_expansion")))
+        self.assertEqual(decision.frame, pilot)
+
+
+class CliWiringTest(unittest.TestCase):
+    def test_cli_subcommand_parses_and_dispatches(self):
+        parser = cli.build_parser()
+        args = parser.parse_args(["expand-gate", "--paths", "a.json,b.json",
+                                  "--audits-dir", str(self.tmp)])
+        self.assertEqual(args.func, cli._cmd_expand_gate)
+        self.assertEqual(args.paths, "a.json,b.json")
+
+    def test_cli_main_denies_without_frame(self):
+        import tempfile as tf
+        empty = Path(tf.mkdtemp(prefix="cli-exp-"))
+        rc = cli.main(["expand-gate", "--paths", "x.json", "--audits-dir", str(empty)])
+        self.assertEqual(rc, 1)
+
+    def setUp(self):
+        import tempfile as tf
+        self.tmp = Path(tf.mkdtemp(prefix="cli-exp-"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import arms_index as arms_index_mod
 from . import audit as audit_mod
+from . import expansion_gate as expansion_gate_mod
 from . import cases as cases_mod
 from . import commit_paths as commit_paths_mod
 from . import feasibility as feasibility_mod
@@ -202,6 +203,16 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     print(f"freeze_expansion: {report.freeze_expansion}")
     return 0
 
+
+def _cmd_expand_gate(args: argparse.Namespace) -> int:
+    """扩量门：新增 case 前读最新审计帧；冻结或无帧 ⇒ 拒绝（退出码 1）。"""
+    paths = [p.strip() for p in (args.paths or "").split(",") if p.strip()]
+    audits = Path(args.audits_dir) if args.audits_dir else None
+    decision = expansion_gate_mod.expansion_allowed(paths, audits)
+    print(f"allowed: {decision.allowed}")
+    print(f"frame: {decision.frame}")
+    print(f"reason: {decision.reason}")
+    return 0 if decision.allowed else 1
 
 
 def _git_head(path: Path) -> str:
@@ -605,6 +616,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--legit-attempts", default="0")
     p.add_argument("--legit-failures", default="0")
     p.set_defaults(func=_cmd_audit)
+
+    p = sub.add_parser("expand-gate", help="扩量门：新增 case 前读最新审计帧（冻结消费者）")
+    p.add_argument("--paths", default="", help="逗号分隔的新增 case 路径集")
+    p.add_argument("--audits-dir", default="", help="审计帧目录（默认本仓 harness/eval/audits）")
+    p.set_defaults(func=_cmd_expand_gate)
 
     p = sub.add_parser("p1-trigger", help="P1 再审计触发判定（ADR-0008 决策 4；可机判）")
     p.add_argument("--base", action="store_true",
