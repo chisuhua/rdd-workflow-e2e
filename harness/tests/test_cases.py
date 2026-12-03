@@ -15,6 +15,14 @@ CONTRACT_FIELDS = {
     "allowed_write_paths", "must_not_commit", "format_contract",
 }
 
+#: 真实 case 集显式清单（change A，design D-6）：B 扩量/relabel **必须**改这里。
+TIER_DISTRIBUTION = {
+    "cap-001": "contract",
+    "cap-002": "contract",
+    "cap-003": "contract",
+    "cap-004": "contract",
+}
+
 
 class CasesTest(unittest.TestCase):
     def test_all_cases_declare_intrinsic_flag_and_oracle(self):
@@ -36,7 +44,9 @@ class CasesTest(unittest.TestCase):
             case = cases.load(CASES_DIR / f"{case_id}.json")
             self.assertEqual(set(case.get("contract") or {}), CONTRACT_FIELDS, case_id)
             self.assertTrue(case.get("task_statement"), case_id)
-            self.assertEqual(case.get("tier"), "contract", case_id)
+            # ⚠ tier==contract 的硬断言已移除（change A）：tier 分布改为显式清单断言
+            # （`TierManifestTest.test_real_case_ids_are_explicit_manifest`），
+            # B 扩量时必须显式改清单 = 评审可见的变更点，而不是撞无关红。
             self.assertLessEqual(len(case.get("scope_note", "")), 200, case_id)
 
     def test_every_check_has_unique_id(self):
@@ -108,8 +118,17 @@ class CasesTest(unittest.TestCase):
                 cases.assert_unreachable(CASES_DIR / f"{case_id}.json", [workspace])
 
     def test_tier_selector(self):
-        self.assertEqual(cases.select_by_tier(CASES_DIR, "contract"), cases.case_ids(CASES_DIR))
-        self.assertEqual(cases.select_by_tier(CASES_DIR, "adversarial"), [])
+        """新形态（change A）：显式 id 清单 + 按 tier 分列（双向集合相等）。
+
+        旧断言「contract == 全集」把真实集**硬编码成单层**——B 扩量或 relabel 日会撞
+        无关红；新断言钉的是「每档选集 == 清单折算」，清单变更 = 评审可见的决策点。
+        真实集当前全 contract（2026-12-03 实读 `harness/criteria/cases/*.json`）。
+        ⚠ 判别力在 `test_tier_gate.py::test_pr_gate_selection_bidirectional`（fixture 双向相等）。
+        """
+        for tier in ("contract", "capability", "adversarial"):
+            expect = {cid for cid, t in TIER_DISTRIBUTION.items() if t == tier}
+            self.assertEqual(set(cases.select_by_tier(CASES_DIR, tier)), expect, tier)
+        self.assertEqual(set(cases.case_ids(CASES_DIR)), set(TIER_DISTRIBUTION))
 
 
 class ExpectRedTest(unittest.TestCase):
