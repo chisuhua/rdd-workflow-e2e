@@ -2,7 +2,9 @@
 
 两个哈希**分开**（混成一个会让「回滚三元组」退化成两项）：
 
-- `criteria_version` = **oracle 集**的内容哈希（每个 case 的 `oracle` 块，含 check `id`）；
+- `criteria_version` = **oracle 集 + 判据实现**的内容哈希（每个 case 的 `oracle` 块，含 check `id`；
+  **外加** `harness/criteria/*.py` 与 `stage_gate_map.json` —— known-gaps #22：改判据实现
+  一字节也必须跳版本，否则「判据改了但基线仍绿」）；
 - `taskset_version` = **用例 + fixture 集**的内容哈希（`id` / `fixture` / `contract` /
   `task_statement` / `tier` / `mutations`，**不含** `oracle`）。
 
@@ -36,6 +38,19 @@ EVAL_DOMAIN_FIELDS: tuple[str, ...] = ("mode", "review_ref", "activated_at")
 #: `eval_domain.mode` 的合法取值。
 EVAL_DOMAIN_MODES: tuple[str, ...] = ("full", "contracted")
 
+#: 判据 case 目录的**默认位置**（`harness/criteria/cases`）。
+DEFAULT_CASES: Path = Path(__file__).resolve().parents[1] / "criteria" / "cases"
+
+#: **判据实现文件**的收集规则（known-gaps #22）—— `criteria_version` 除了 case JSON 的
+#: `oracle` 块，还要覆盖**判据实现本身**（否则改 `.py` 一字节不会跳版本 ⇒ 判据改了但
+#: 基线仍绿 ⇒ 变更不可见）。
+#:
+#: ⚠ **排除 `baseline.json`**（**自引用**：它存的就是 `criteria_version` 本身 ⇒ 纳入即悖论）。
+#: ⚠ 收集键用**文件名**（不是绝对路径）⇒ 哈希**与机器无关**（换台机器重算得同一值）。
+IMPL_SUFFIXES: tuple[str, ...] = (".py",)
+IMPL_EXCLUDE: tuple[str, ...] = ("baseline.json",)
+IMPL_EXTRA_FILES: tuple[str, ...] = ("stage_gate_map.json",)
+
 #: `eval_domain` 的**缺省值**（未激活时；`write_baseline` 必写 ⇒ 否则下一次写基线
 #: 产出的文件过不了自己的校验）。
 EVAL_DOMAIN_DEFAULT: dict = {"mode": "full", "review_ref": None, "activated_at": None}
@@ -51,20 +66,51 @@ def _hash(pairs: list[tuple[str, str]]) -> str:
     return digest.hexdigest()
 
 
-def _collect(cases_dir: Path, keys: tuple[str, ...]) -> list[tuple[str, str]]:
+def _impl_files(criteria_dir: Path) -> list[Path]:
+    """判据**实现文件**集（`harness/criteria/` 下的 `.py` + `stage_gate_map.json`）。
+
+    ⚠ **排除** `baseline.json`（自引用）与**子目录**（`cases/` / `task-prompts/` /
+    `__pycache__/` —— case JSON 由 `_collect` 覆盖，prompt 产物属 `prompt_version` 口径）。
+    """
+    out: list[Path] = []
+    for path in sorted(criteria_dir.glob("*")):
+        if not path.is_file() or path.name in IMPL_EXCLUDE:
+            continue
+        if path.suffix in IMPL_SUFFIXES or path.name in IMPL_EXTRA_FILES:
+            out.append(path)
+    return out
+
+
+def _collect(cases_dir: Path, keys: tuple[str, ...],
+             impl_paths: list[Path] | None = None) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     for path in sorted(cases_dir.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         subset = {key: data.get(key) for key in keys}
         out.append((path.stem, json.dumps(subset, ensure_ascii=False, sort_keys=True)))
+    for path in (impl_paths or []):
+        out.append((f"impl:{path.name}", path.read_text(encoding="utf-8")))
     return out
 
 
-def criteria_version(cases_dir) -> str:
-    return _hash(_collect(Path(cases_dir), CRITERIA_KEYS))
+def criteria_version(cases_dir, *, impl_paths=None) -> str:
+    """**oracle 集 + 判据实现**的内容哈希（known-gaps #22）。
+
+    ⚠ 收集口径 = case JSON 的 `oracle` 块（`CRITERIA_KEYS`）**+ 判据实现文件**。
+    ⚠ `impl_paths=None` ⇒ 从 `cases_dir.parent` **派生**（= `harness/criteria/`）
+    ⇒ 判据实现集与用例集**同根、单一真源**；显式给出 ⇒ 用给定文件集（测试用）。
+    ⚠ 口径变更 ⇒ **跨该变更点的 `criteria_version` 不可比**（ADR-0008 决策 4 同类适用）。
+    """
+    base = Path(cases_dir)
+    files = list(impl_paths) if impl_paths is not None else _impl_files(base.parent)
+    return _hash(_collect(base, CRITERIA_KEYS, files))
 
 
 def taskset_version(cases_dir) -> str:
+    """**用例 + fixture 集**的内容哈希。
+
+    ⚠ **不含**判据实现文件（`oracle` 块归 `criteria_version`）⇒ 改判据实现不动 taskset。
+    """
     return _hash(_collect(Path(cases_dir), TASKSET_KEYS))
 
 

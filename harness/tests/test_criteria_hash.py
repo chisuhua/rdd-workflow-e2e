@@ -54,6 +54,87 @@ class DualHashTest(unittest.TestCase):
         self.assertNotEqual(a, b)
 
 
+class ImplHashTest(unittest.TestCase):
+    """known-gaps #22 的**双向**哈希：判据实现进哈希，改非关键字段不进哈希。
+
+    ⚠ 拷贝范式：case JSON 落 `tmp/cases/`，判据实现落 `tmp/`（= `cases_dir.parent`
+    ⇒ 派生即命中）⇒ 可以在 tmp 里改实现文件而不碰仓内文件。
+    """
+
+    def _tree(self, tmp: Path) -> Path:
+        cases = tmp / "cases"
+        cases.mkdir()
+        for f in CASES.glob("*.json"):
+            (cases / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+        for f in CASES.parent.glob("*.py"):
+            (tmp / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+        (tmp / "stage_gate_map.json").write_text(
+            (CASES.parent / "stage_gate_map.json").read_text(encoding="utf-8"),
+            encoding="utf-8")
+        return cases
+
+    def test_criteria_version_changes_when_impl_file_changes(self):
+        """**正向**：判据实现 `.py` 改一字节 ⇒ `criteria_version` 变。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = self._tree(Path(tmp))
+            base = criteria_hash.criteria_version(cases)
+            impl = Path(tmp) / "oracle.py"
+            impl.write_text(impl.read_text(encoding="utf-8") + "\n# probe\n",
+                            encoding="utf-8")
+            self.assertNotEqual(criteria_hash.criteria_version(cases), base)
+
+    def test_criteria_version_unchanged_when_non_key_field_changes(self):
+        """**反向**：非关键顶层字段（`title` / `source`）改 ⇒ `criteria_version` **不变**。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = self._tree(Path(tmp))
+            base = criteria_hash.criteria_version(cases)
+            target = cases / "cap-001.json"
+            data = json.loads(target.read_text(encoding="utf-8"))
+            data["title"] = "PROBE TITLE"
+            data["source"] = "PROBE SOURCE"
+            target.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(criteria_hash.criteria_version(cases), base)
+
+    def test_taskset_version_unchanged_when_impl_file_changes(self):
+        """实现变更**不动** taskset（用例集与实现集分离）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = self._tree(Path(tmp))
+            base = criteria_hash.taskset_version(cases)
+            impl = Path(tmp) / "oracle.py"
+            impl.write_text(impl.read_text(encoding="utf-8") + "\n# probe\n",
+                            encoding="utf-8")
+            self.assertEqual(criteria_hash.taskset_version(cases), base)
+
+    def test_oracle_sha_unchanged_when_non_key_field_changes(self):
+        """`oracle_sha` 语义**不变**（只吃 `oracle` 块）⇒ 既有审计帧 findings 不失效。"""
+        target = CASES / "cap-001.json"
+        original = target.read_text(encoding="utf-8")
+        try:
+            base = criteria_hash.oracle_sha(target)
+            data = json.loads(original)
+            data["title"] = "PROBE TITLE"
+            target.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(criteria_hash.oracle_sha(target), base)
+        finally:
+            target.write_text(original, encoding="utf-8")
+
+    def test_criteria_version_ignores_baseline_json(self):
+        """`baseline.json` **排除**（自引用：它存的就是 `criteria_version` 本身）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = self._tree(Path(tmp))
+            base = criteria_hash.criteria_version(cases)
+            (Path(tmp) / "baseline.json").write_text('{"criteria_version": "x"}\n',
+                                                     encoding="utf-8")
+            self.assertEqual(criteria_hash.criteria_version(cases), base)
+
+    def test_criteria_version_is_machine_independent(self):
+        """收集键用**文件名**（不是绝对路径）⇒ 换目录重算得同一值。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = self._tree(Path(tmp))
+            self.assertEqual(criteria_hash.criteria_version(cases),
+                             criteria_hash.criteria_version(CASES))
+
+
 class BaselineGateTest(unittest.TestCase):
     def test_gate_green_when_matching_baseline(self):
         with tempfile.TemporaryDirectory() as tmp:

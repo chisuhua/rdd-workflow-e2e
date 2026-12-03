@@ -1,5 +1,5 @@
 {
-  "criteria_version": "b4616cfbb4404c8d5eb57f412de7228447cece86f41b5c1c01e7973a6185a470",
+  "criteria_version": "48c0e2cd0b7b915108d736f8103f111ff66a26cb18d17c9ddef190ea769cc931",
   "eval_domain": {
     "activated_at": "2026-12-01T17:58:26.235854+00:00",
     "mode": "contracted",
@@ -11,5 +11,5 @@
     "red_match_rate": 1.0
   },
   "taskset_version": "c2385eb9a3541c3663303758244084ec3ab12e7dde7379d352d86524681d3a5c",
-  "updated_at": "2026-12-01T17:58:27.070980+00:00"
+  "updated_at": "2026-12-03T12:57:10.589344+00:00"
 }
