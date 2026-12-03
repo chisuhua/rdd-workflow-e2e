@@ -389,6 +389,30 @@ shutil.rmtree(root, ignore_errors=True)
 | **复现命令** | `grep -c "agents\|skills" ~/my-docker-env/Dockerfile.base`（⇒ `0`）；`ls ~/.agents/skills \| wc -l`（⇒ `40`）；`grep -n "非叠加层" .rddf/improvements/harness-dual-path-run.md`（⇒ `68` / `156` 两条既有 AC） |
 | **归属者** | 本仓（容器档 change A 的 AC 面；已登记进 `.rddf/improvements/harness-container-tier-runner.md` 的 What Changes 3 与新 AC「skill 集合非平凡」） |
 
+## 2026-12-03 新发现（change A `harness-eval-tier-gates` 实施中）：第 25、26 条
+
+### 25. `select_by_tier` 的过期自述（A 交付后「无消费者」为假，但修它属 P1 前缀④）
+
+| 项 | 内容 |
+|---|---|
+| **归属** | 本仓（判据面 · `harness/eval/cases.py`；修复批次 = change B 的 P1 搭车清理） |
+| **当前判定** | **未闭合**（A 已给它真实消费者 `tier_gate`，但**未改其自述**——改它即命中 P1 前缀④） |
+| **事实（2026-12-03 实读）** | `harness/eval/cases.py:379` docstring 写「本期**不进任何 gate**（无消费者）」；change A 交付 `harness/eval/tier_gate.py::selected_cases` 转发该函数 + `nightly.py`/PR 门消费 ⇒ 交付后「无消费者」**为假** |
+| **为何 A 不顺手修** | `harness/eval/cases.py` = ADR-0008 决策 4 触发清单**整文件前缀④**（`连注释错字也触发全量 P1`，`ADR-0008:145`「刻意粗糙」）⇒ A 改它即要求同批「既有 case 变红重跑 + 100% 独立再审计 + 分母重算 + 审计记录」。用户 2026-12-03 R1 裁定：A 保持零 P1，docstring 修正**移入 B 的 P1 搭车批次**（B 本就命中前缀①，零额外成本） |
+| **可复现命令** | `grep -n "不进任何 gate" harness/eval/cases.py`（⇒ 命中 `:379`）；`python3 -m harness.eval.cli p1-trigger`（⇒ A 区间 NOT TRIGGERED，佐证 A **未碰**该文件）；`grep -n "select_by_tier" harness/eval/tier_gate.py`（⇒ 消费者 `selected_cases` 转发）∧ `grep -n "run_nightly_gate" harness/nightly.py`（⇒ 夜间门经 tier_gate 间接消费） |
+| **归属者** | change B `harness-contract-expansion`（P1 同批改 docstring + 登记变红重跑） |
+
+### 26. 窗口状态落点「运行数据区」× ADR-0001 顶层穷举的歧义（是否设专用 `windows/` 目录）
+
+| 项 | 内容 |
+|---|---|
+| **归属** | **architect**（ADR-0001 决策 2 目录穷举 vs ADR-0005 §4 ② 落点措辞） |
+| **当前判定** | **A 已取合规落点，歧义待裁**（不阻塞） |
+| **事实** | ADR-0005 §4 ② 要求窗口状态文件「落 `~/.local/share/rddf-harness/` 运行数据区」；ADR-0001 决策 2 明文「本列表**穷举**状态根的顶层目录 —— 新增目录须改本决策」（现七目录：`snapshots/traces/runs/arms/proposals/datasets/db`）。「运行数据区」是否授权第八目录 `windows/` **读法歧义** |
+| **A 的处置** | 取**既有目录内**落点 `<state_root>/runs/window-state.json`（design D-4）⇒ 不触发 ADR-0001 修订、零 P1（`runs/` 属运行数据非 git）；退化判定为纯函数（`harness/eval/window_state.py`） |
+| **可复现命令** | `grep -n "穷举\|新增目录须改" docs/adr/ADR-0001-*.md`（⇒ 决策 2 穷举条款）；`grep -n "运行数据区" docs/adr/ADR-0005-*.md`（⇒ §4 ② 落点措辞） |
+| **归属者** | architect：若要专设 `windows/` 目录，走 ADR-0001 决策 2 修订 + ADR-0004 分期联动；否则维持 `runs/` 内落点并撤本条 |
+
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 
 这 4 条**归属本仓的 L2 harness**（探针脚本 + 测试骨架），不进上面的跨仓表；
