@@ -127,6 +127,12 @@ jobs:
           command -v rddf
           python3 tests/scripts/run_unit_tests.py
 
+      - name: Expansion gate (freeze consumer; only when new case files)
+        run: |
+          # change A（ADR-0003 决策 4 / design D-7）：新增 case 文件 ⇒ 必须先过最新审计帧；
+          # 冻结或无帧 ⇒ 拒绝。基线不可得 ⇒ 如实打印跳过（首提交仓库），不静默。
+          bash scripts/ci_expand_gate.sh "${{ github.event.before }}"
+
       - name: Install bun（plan-topics CLI 以 bun 运行）
         run: |
           sudo npm install -g bun
