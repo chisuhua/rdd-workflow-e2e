@@ -1,0 +1,20 @@
+schema: spec-driven
+created: 2026-12-03
+goal: contract 集扩量 4→10 + 100% 审计 + P1 搭车清理（#22 双向哈希 + check_exit_nonzero 处置 + schema_version 配对拒绝）
+affected_areas:
+  - harness/criteria/cases
+  - harness/criteria/task-prompts
+  - harness/criteria/oracle.py
+  - harness/criteria/baseline.json
+  - harness/eval/criteria_hash.py
+  - harness/eval/report.py
+  - harness/eval/projection.py
+  - harness/eval/expansion_gate.py
+  - harness/eval/audit.py
+  - harness/eval/audits
+  - harness/tests/test_cases.py
+  - harness/tests/test_criteria_hash.py
+  - harness/tests/test_report.py
+  - harness/tests/test_expansion_gate.py
+  - harness/tests/test_audit_evidence.py
+skip_specs: true
