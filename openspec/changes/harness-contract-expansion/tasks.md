@@ -40,4 +40,4 @@
 - [x] **T4.2** `ruff` 干净。→ **AC-F2**
 - [x] **T4.3** `p1-trigger` 实测 **TRIGGERED**（本 change 主动付这一次 P1 ⇒ 再审计义务已由 pilot-009 履行）。→ **AC-F3**
 - [x] **T4.4** design.md §3 的**中途冻结剧本**与批次 ①②③④ 的对应关系已复核（**不随扩量失败回滚**）。→ **AC-D6**
-- [ ] **T4.5** 验收报告落 `.rddf/reviews/harness-contract-expansion-verify.md`（逐条 AC + 工具证据）。
+- [x] **T4.5** 验收报告落 `.rddf/reviews/harness-contract-expansion-verify.md`（逐条 AC + 工具证据）。
