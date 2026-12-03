@@ -87,6 +87,13 @@ FIXTURE_EXACT_KEYS: dict[str, set[str]] = {
     "trial.process_layer": {"host_enforced", "prompt_driven", "stage_artifacts"},
 }
 
+#: 输入 run 的**版本标记字段**（落在 fixture 的 `taskset` 段）。
+#:
+#: ⚠ **跨版本配对一律拒绝**（此前只是文档约束 ⇒ 「不得采用」无强制力）：
+#: 同一报告的各输入 run 的这两个标记必须**两两相等**。
+#: ⚠ **不与仓内当前哈希比较**（那会让历史 fixture 全红）⇒ 只做**输入之间**的比对。
+VERSION_FIELDS: tuple[str, ...] = ("schema_version", "taskset_version")
+
 #: 报告（默认产物）的闭集 key 集。
 REPORT_EXACT_KEYS: dict[str, set[str]] = {
     "": {
@@ -164,7 +171,6 @@ def validate_fixture(fixture: dict) -> None:
     run = fixture["run"]
     _exact_key_check(run, FIXTURE_EXACT_KEYS["run"], "fixture.run")
     _exact_key_check(run["cost"], FIXTURE_EXACT_KEYS["run.cost"], "fixture.run.cost")
-
     if not isinstance(run["partial"], bool):
         raise ReportError("fixture.run.partial 必须是 bool")
 
@@ -277,6 +283,49 @@ def validate_fixture(fixture: dict) -> None:
 
 
 # ── 归一化 ────────────────────────────────────────────────────────────────
+
+
+def _declared_versions(fixtures: list[dict], field: str) -> list:
+    """各输入 fixture 声明的版本值（`None` = 未声明）。"""
+    return [(f.get("taskset") or {}).get(field) for f in fixtures]
+
+
+def check_version_pairing(fixtures: list[dict]) -> list[str]:
+    """跨版本配对**自动拒绝**（fail-closed）—— 返回问题串列表（空 = 通过）。
+
+    规则（两个字段各自独立判定）：
+
+    1. **全部未声明** ⇒ 放行（不是「混读」）⇒ 但 `limitations.cross_boundary` 须
+       如实写明「本报告的输入未携带版本标记 ⇒ 跨版本配对未被机判」（**不冒充已强制**）；
+    2. **部分声明** ⇒ 判红（有声明的 run 与没声明的 run 混在一起 ⇒ 无法判定可比）；
+    3. **全部声明但取值不全相等** ⇒ 判红（这才是真正的「跨版本混读」）。
+
+    ⚠ **不与仓内当前哈希比较**（那会让历史 fixture 全红）⇒ 只做**输入之间**的比对。
+    """
+    problems: list[str] = []
+    for field in VERSION_FIELDS:
+        declared = _declared_versions(fixtures, field)
+        present = [v for v in declared if v is not None]
+        if not present:
+            continue
+        if len(present) != len(declared):
+            missing = [f.get("run", {}).get("run_id", "?")
+                       for f, v in zip(fixtures, declared) if v is None]
+            problems.append(
+                f"taskset.{field}: 部分输入 run 未声明版本（run_id={missing}）"
+                "⇒ 与已声明版本的 run 混读 ⇒ 拒绝")
+            continue
+        if len({str(v) for v in present}) > 1:
+            problems.append(
+                f"taskset.{field}: 输入 run 版本不一致 {sorted({str(v) for v in present})}"
+                " ⇒ 跨版本配对一律拒绝")
+    return problems
+
+
+def version_declared(fixtures: list[dict]) -> bool:
+    """本报告的输入是否**携带**了版本标记（用于 `cross_boundary` 的如实声明）。"""
+    return any(v is not None for field in VERSION_FIELDS
+               for v in _declared_versions(fixtures, field))
 
 
 def _normalize_path(p: str) -> str:
@@ -504,6 +553,12 @@ def build(fixtures, *, generated_at: str, reveal: dict | None = None, sections=N
     for fixture in fixtures:
         validate_fixture(fixture)
 
+    # ⚠ **跨版本配对自动拒绝**（此前只是文档约束 ⇒「不得采用」无强制力）：
+    # 各输入 run 的版本标记必须两两相等，不等即**不产出半成品报告**。
+    version_problems = check_version_pairing(fixtures)
+    if version_problems:
+        raise ReportError("跨版本配对拒绝：" + "；".join(version_problems))
+
     # ── 冲突检测：(task_id, arm) 在不同 run 中结果必须一致 ──
     seen: dict[tuple[str, str], tuple[str, tuple]] = {}
     for fixture in fixtures:
@@ -624,8 +679,13 @@ def build(fixtures, *, generated_at: str, reveal: dict | None = None, sections=N
             "⚠ 本声明**不是** ④b 的证据替代物"
         ),
         "cross_boundary": (
-            "跨 `schema_version` 的配对**一律不得采用**（**规范约束**，非自动拒绝）；"
-            "本 run 的口径边界以 `taskset_version`（判据/用例集指纹）为**可核对标记**"
+            "跨 `schema_version` / `taskset_version` 的配对**一律拒绝**"
+            "（**机判**：同一报告的各输入 run 版本标记必须两两相等，不等即 `ReportError`）；"
+            "本 run 的口径边界以 `taskset_version`（判据/用例集指纹）为**可核对标记**；"
+            "⚠ **两个跳变成因**须同时点名：① 扩量（case 增删 ⇒ `taskset_version` 跳变）"
+            "② 判据实现纳入哈希（known-gaps #22 ⇒ `criteria_version` 跳变）"
+            + ("" if version_declared(fixtures) else
+               "；⚠ 本报告的输入**未携带**版本标记 ⇒ 跨版本配对**未被机判**")
         ),
     }
 

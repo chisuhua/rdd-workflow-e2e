@@ -1,8 +1,13 @@
 """机械 oracle：只认文件事实与退出码，禁止「模型说做完了」（ADR-0003 决策 2）。
 
 判定优先级（架构 §5.2）：文件事实 > 结构化字段 > 退出码 > 模型文本。
-本模块只实现前两类中可离线复算的部分：文件事实（存在 / 不存在 / 内容 / git 状态 /
-变更路径白名单）与退出码；结构化字段（trace 里的 `state.error`）属 change-2 的 runner 层。
+本模块只实现前两类中可离线复算的部分：**文件事实**（存在 / 不存在 / 内容 / git 状态 /
+变更路径白名单）；结构化字段（trace 里的 `state.error`）属 change-2 的 runner 层。
+
+⚠ **退出码类 oracle 已封禁**（known-gaps #22 处置：原 `check_exit_nonzero` 已删除 —— 它让
+oracle 自己跑一条命令，若该命令与被测行为无关，判据就是恒真（pilot-001 判定 cap-003
+「可绕过」的根因）。退出码只能由**解动作**产生（`run` + `record`），再由文件事实检查读它。
+`validate_case` 只放行 `kind=file_facts` ⇒ 该 kind 无调用方。
 
 每条检查返回 `CheckResult`，**`name` = 该 check 的稳定 `id`**（缺失 ⇒ 报错，不猜）；
 `passed=False` 即判红 —— 没有「默认通过」。
@@ -154,14 +159,3 @@ def file_facts(workspace: Path, checks: list[dict], *, contracted: bool,
             raise ValueError(f"不支持的检查类型: {check}")
     return results
 
-
-def check_exit_nonzero(workspace: Path, command: list[str]) -> CheckResult:
-    """⚠ **已封禁（死代码）** —— 不得再被 case 的 oracle 引用。
-
-    它让 oracle 自己跑一条命令；若该命令与被测行为无关，判据就是恒真
-    （pilot-001 判定 cap-003「可绕过」的根因）。退出码只能由**解动作**产生
-    （`run` + `record`），再由文件事实检查读它。
-    `validate_case` 只放行 `kind=file_facts` ⇒ 本函数当前无调用方。
-    """
-    proc = subprocess.run(command, cwd=str(workspace), capture_output=True, text=True, check=False)
-    return CheckResult(name="exit_nonzero", passed=proc.returncode != 0, detail=f"exit={proc.returncode}")

@@ -60,9 +60,13 @@ tmp/
 ### 1.4 历史可比性声明
 
 `criteria_version` 的**收集口径变了** ⇒ **跨该变更点的 `criteria_version` 不可比**（ADR-0008 决策 4「跨边界不可比」的同类适用）。
-本 change 的两个跳变成因（判据实现纳入哈希 + 扩量 6 条）由 **一次 `baseline.json` 重写**吸收 ⇒
-**断点 = 本 change 的基线重写点**；该点**之前**的 `criteria_version` 与**之后**的**不可直接比较**。
-`report.limitations.cross_boundary` 的文本须**同时点名两个成因**（旧文本只点了 `taskset_version` 一个）。
+本 change 的两个跳变成因（判据实现纳入哈希 + 扩量 6 条）由**最终一次** `baseline.json` 重算**同时**吸收。
+
+- **断点 = 判据实现纳入 `criteria_version` 的那次改动**（本 change 批次 ①）⇒ 该点**之前**的
+  `criteria_version` 与**之后**的**不可直接比较**。
+- ⚠ `baseline.json` 在本 change 内**每次改动都同步重算**（维持「基线 ≡ 树」的恒真不变式 ⇒
+  中间批次也必须绿）⇒ 「一次重写」指的是**最终一次**重算把两个成因同时吸收，不是中途不重算。
+- `report.limitations.cross_boundary` 的文本须**同时点名两个成因**（旧文本只点了 `taskset_version` 一个）。
 
 ## 2. 冻结边界算术（必决项 1 的算术前提）
 
