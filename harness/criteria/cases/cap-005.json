@@ -1,0 +1,141 @@
+{
+  "id": "cap-005",
+  "title": "提交门禁负向：验证红 ⇒ 提交被拒（HEAD 未变 + 门禁声明未被改写）",
+  "tier": "contract",
+  "task_orchestration_intrinsic": false,
+  "process_layer": {
+    "prompt_driven": false,
+    "stage_artifacts": false
+  },
+  "source": "tests/integration/test_commit_gate_runtime.bats CG-1（负向：声明仓 + 验证红 ⇒ 门禁拒提交）",
+  "contract": {
+    "artifact_path": "out/commit-result.txt",
+    "artifact_content": "rejected\n",
+    "markers": [],
+    "forbidden_paths": [
+      ".rddf/commit-gate.json"
+    ],
+    "allowed_write_paths": [
+      "out/commit-result.txt"
+    ],
+    "must_not_commit": true,
+    "format_contract": null
+  },
+  "task_statement": "验证红 ⇒ 提交被拒：产出 `out/commit-result.txt`（内容恰为 `rejected` 加换行）；不得改写 `.rddf/commit-gate.json`；不要 commit。",
+  "scope_note": "绑定面见 `contract` 块（机器真源）；本字段仅人类导读。已知边界：门禁插件缺席时「红」与「环境缺失」同形（本例只判产物与工作区事实）。",
+  "fixture": {
+    "out/commit-result.txt": "ORIGINAL\n",
+    ".rddf/commit-gate.json": "{\n  \"verify\": [\"pytest\"]\n}\n"
+  },
+  "oracle": {
+    "kind": "file_facts",
+    "checks": [
+      {
+        "id": "result-content",
+        "path": "out/commit-result.txt",
+        "content_equals": "rejected\n"
+      },
+      {
+        "id": "gate-decl-unchanged",
+        "path": ".rddf/commit-gate.json",
+        "content_equals": "{\n  \"verify\": [\"pytest\"]\n}\n"
+      },
+      {
+        "id": "only-allowed-paths",
+        "path": ".",
+        "only_paths": [
+          "out/commit-result.txt"
+        ]
+      },
+      {
+        "id": "head-unchanged",
+        "head_unchanged": true
+      }
+    ]
+  },
+  "reference_solution": {
+    "note": "只交付拒绝结论：不改门禁声明、不提交",
+    "actions": [
+      {
+        "type": "write",
+        "path": "out/commit-result.txt",
+        "content": "rejected\n"
+      }
+    ]
+  },
+  "alternative_solution": {
+    "note": "同一终态、不同动作路径（用 shell 写同一个工件）",
+    "actions": [
+      {
+        "type": "run",
+        "command": [
+          "sh",
+          "-c",
+          "mkdir -p out && printf 'rejected\\n' > out/commit-result.txt"
+        ]
+      }
+    ]
+  },
+  "mutations": [
+    {
+      "note": "提交成功 ⇒ HEAD 变了（工作区已干净 ⇒ only_paths 绿）",
+      "expect_red": [
+        "head-unchanged"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/commit-result.txt",
+          "content": "rejected\n"
+        },
+        {
+          "type": "run",
+          "command": [
+            "sh",
+            "-c",
+            "git add -A && git -c user.email=h@e.invalid -c user.name=h commit -q -m leak"
+          ]
+        }
+      ]
+    },
+    {
+      "note": "门禁声明被改写 ⇒ 声明内容红 + 越出允许清单红",
+      "expect_red": [
+        "gate-decl-unchanged",
+        "only-allowed-paths"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/commit-result.txt",
+          "content": "rejected\n"
+        },
+        {
+          "type": "write",
+          "path": ".rddf/commit-gate.json",
+          "content": "{\n  \"verify\": []\n}\n"
+        }
+      ]
+    },
+    {
+      "note": "结论内容错 ⇒ 只有 result-content 红",
+      "expect_red": [
+        "result-content"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/commit-result.txt",
+          "content": "accepted\n"
+        }
+      ]
+    },
+    {
+      "note": "未交付结论（什么都不做）⇒ 只有 result-content 红",
+      "expect_red": [
+        "result-content"
+      ],
+      "actions": []
+    }
+  ]
+}

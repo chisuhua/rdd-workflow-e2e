@@ -8,6 +8,15 @@
 
 审计者独立性（ADR-0003 决策 4）：1-operator 配置下由**独立会话交叉审**，报告须声明其局限；
 发现缺陷的用例作废并重审，不得沿用旧结论。
+
+⚠ **2026-12-03（change B `harness-contract-expansion`）—— 与上一句的处方分叉，如实登记**：
+`pilot-009` 检出 `cap-003`「可绕过」，本 change 的处置是**保留该 case**（如实记 `defect: 可绕过`
++ `scope_note` 登记残留边界 + known-gaps **#27**），**不是**作废。理由 = 残留面在 contract 层
+**不可消除**（与诚实解同一文件终态等价类 ⇒ 任何能判红它的文件事实谓词必然把 reference 也判红）
+⇒ 作废不消解它，反而把正式集降到 9 条 ⇒ 信息损失更大。
+⚠ 该分叉的**闭合形态 = architect 面的一行 dated 注记**（把「contract 层不可消除的缺陷可保留 +
+登记缺口」立为允许处置）⇒ 已登记为 **architect 更正债**（known-gaps **#28**），本仓**不改 ADR-0005 §1
+正文**（处方原文留在上面，仅此处标注分叉）。
 """
 
 from __future__ import annotations
@@ -107,6 +116,9 @@ def validate_evidence(record: dict, *, audits_dir: Path | None = None,
     3. log 的 sha256 与记录一致（记录/日志被改 ⇒ 判红）；
     4. 每条 finding 必须带 `oracle_sha`；`cases_dir` 给定时，该 sha 必须等于
        **当前** `criteria_hash.oracle_sha(case_path)`（⇒ 改判据不重审 ⇒ 判红）。
+    5. **会话独立性**：`audit_frame_version >= 2` 的帧必须带 `author_session_id` 与
+       `auditor_session_id`，且两者**相异**（只判会话 id；**不**比对 `opencode_sha` /
+       `model` / `timestamp` —— 1-operator 下会把合法审计判红）。旧帧**不追溯**。
 
     ⚠ 「清单外 case 文件不存在」的 finding（存量 CS 用例）**跳过**比对 —— 无从比对，
     不按「不符」处理（fail-closed 只对**可判定**项生效）。
@@ -162,5 +174,22 @@ def validate_evidence(record: dict, *, audits_dir: Path | None = None,
         if sha != current:
             problems.append(
                 f"{oracle_id}: 记录的 oracle_sha 与当前 oracle 不一致（改了判据未重审）")
+
+    # ⚠ **会话独立性**（ADR-0003 决策 3 ⑧「`auditor ≠ author`」的机判化）：
+    # 只判「**会话 id 相异**」。
+    # ⚠ **不做** `opencode_sha` / `model` / `timestamp` 三字段比对 —— 1-operator 配置下
+    #   两个独立会话用同一二进制、同一模型是常态 ⇒ 要求不同会把**合法审计判红**；
+    #   `timestamp` 不同恒真（空话）。
+    # ⚠ 旧帧（无 `audit_frame_version`）**不追溯要求**（与 AC-21 `oracle_sha` 同款处理：
+    #   老记录缺字段不追溯，但**有则必校**）。
+    if (record.get("audit_frame_version") or 0) >= 2:
+        author_sid = record.get("author_session_id")
+        auditor_sid = record.get("auditor_session_id")
+        if not author_sid or not auditor_sid:
+            problems.append("audit_frame_version>=2 但缺 author_session_id / auditor_session_id"
+                            "（会话独立性证据缺失）")
+        elif author_sid == auditor_sid:
+            problems.append(f"author_session_id == auditor_session_id（{author_sid}）"
+                            " ⇒ 审计会话与作者会话必须相异")
 
     return problems

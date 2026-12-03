@@ -376,6 +376,13 @@ def assert_unreachable(case_path: Path, solver_roots: list[Path]) -> None:
 
 
 def select_by_tier(cases_dir: Path | None = None, tier: str = "contract") -> list[str]:
-    """tier 选择器（纯函数）：本期**不进任何 gate**（无消费者）。"""
+    """tier 选择器（纯函数）。
+
+    ⚠ **2026-12-03（change B）**：旧自述「本期**不进任何 gate**（无消费者）」**已过期**
+    —— change A（`harness-eval-tier-gates`）交付了真实消费者：
+    `harness/eval/tier_gate.py::selected_cases` 转发本函数，`harness/nightly.py`
+    （夜间门）与 PR 门（`.github/workflows/test.yml` 的扩量门）经 tier_gate 间接消费。
+    （known-gaps #25；本仓 P1 触发清单前缀④ ⇒ 该修正随本 change 的 P1 批次落地。）
+    """
     base = Path(cases_dir or CASE_DIR)
     return [cid for cid in case_ids(base) if load(base / f"{cid}.json").get("tier") == tier]

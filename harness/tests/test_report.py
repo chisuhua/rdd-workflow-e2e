@@ -552,3 +552,90 @@ class ProcessVerdictTest(unittest.TestCase):
         self.assertEqual(report_mod._aggregate_process_verdicts(set()), "unknown")
         self.assertEqual(report_mod._aggregate_process_verdicts({"不适用"}), "不适用")
         self.assertEqual(report_mod._aggregate_process_verdicts({"pass", "缺产出"}), "缺产出")
+
+
+class CrossVersionPairingTest(unittest.TestCase):
+    """跨 `schema_version` / `taskset_version` 的配对**自动拒绝**（原为纯文档约束）。"""
+
+    def _fx(self, *, run_id: str = "run-1", schema_version=None, taskset_version=None) -> dict:
+        fx = valid_fixture()
+        fx["run"]["run_id"] = run_id
+        if schema_version is not None:
+            fx["taskset"]["schema_version"] = schema_version
+        if taskset_version is not None:
+            fx["taskset"]["taskset_version"] = taskset_version
+        return fx
+
+    def test_mixed_schema_version_is_refused(self):
+        a = self._fx(run_id="run-a", schema_version=3)
+        b = self._fx(run_id="run-b", schema_version=2)
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.build([a, b], generated_at=TS)
+        self.assertIn("schema_version", str(ctx.exception))
+
+    def test_mixed_taskset_version_is_refused(self):
+        a = self._fx(run_id="run-a", taskset_version="a" * 64)
+        b = self._fx(run_id="run-b", taskset_version="b" * 64)
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.build([a, b], generated_at=TS)
+        self.assertIn("taskset_version", str(ctx.exception))
+
+    def test_same_version_is_allowed(self):
+        a = self._fx(run_id="run-a", schema_version=3, taskset_version="a" * 64)
+        b = self._fx(run_id="run-b", schema_version=3, taskset_version="a" * 64)
+        rep = report_mod.build([a, b], generated_at=TS)
+        self.assertEqual(len(rep["runs"]), 2)
+
+    def test_partially_declared_is_refused(self):
+        """一个声明、一个不声明 ⇒ 无法判定可比 ⇒ 拒绝（fail-closed）。"""
+        a = self._fx(run_id="run-a", schema_version=3)
+        b = self._fx(run_id="run-b")
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.build([a, b], generated_at=TS)
+        self.assertIn("未声明版本", str(ctx.exception))
+
+    def test_incomplete_version_declaration_is_refused(self):
+        """`taskset` 段**非空**却缺版本键 ⇒ 声明不完整（键名拼错？）⇒ 拒绝。
+
+        ⚠ 防「键名打错 ⇒ 静默落入未声明分支 ⇒ 放行」。
+        ⚠ 注意：`taskset` 段**整体为空** ⇒ 才是「未声明」（历史 fixture 形态）⇒ 放行。
+        """
+        fx = self._fx(run_id="run-a", schema_version=3)
+        fx["taskset"] = {"schema_version": 3, "typo_taskset_version": "x" * 64}
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.build([fx], generated_at=TS)
+        self.assertIn("版本声明不完整", str(ctx.exception))
+
+    def test_null_version_value_is_refused(self):
+        """`taskset` 段里的 **null 值**与缺键同等对待 ⇒ 拒绝。
+
+        ⚠ 否则 `{"schema_version": 3, "taskset_version": null}` 会「声明齐全」地混过去
+        （null 永不参与比对 ⇒ 被读成「未声明」⇒ 报告却隐含声称配对已机判）。
+        """
+        fx = self._fx(run_id="run-a", schema_version=3)
+        fx["taskset"]["taskset_version"] = None
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.build([fx], generated_at=TS)
+        self.assertIn("版本声明不完整", str(ctx.exception))
+
+    def test_undeclared_is_allowed_and_declared_as_unverified(self):
+        """全部未声明 ⇒ 放行（不是混读），但 `cross_boundary` 须**如实**声明未被机判。"""
+        rep = report_mod.build([valid_fixture()], generated_at=TS)
+        text = rep["limitations"]["cross_boundary"]
+        self.assertIn("未被机判", text)
+
+    def test_cross_boundary_names_both_jump_causes(self):
+        """两个跳变成因（扩量 + 判据实现纳入哈希）须**同时**点名。"""
+        rep = report_mod.build([valid_fixture()], generated_at=TS)
+        text = rep["limitations"]["cross_boundary"]
+        self.assertIn("taskset_version", text)
+        self.assertIn("criteria_version", text)
+
+    def test_historical_disk_fixtures_still_build(self):
+        """历史 fixture（`taskset: {}`）**不得**因本改动全红。"""
+        for path in sorted(FIXTURES.glob("*.json")):
+            if path.name == "conflicting.json":
+                continue
+            with self.subTest(fixture=path.name):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                report_mod.build(data, generated_at=TS)
