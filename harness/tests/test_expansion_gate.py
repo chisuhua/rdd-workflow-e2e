@@ -13,6 +13,7 @@ def _frame(dirpath: Path, pilot: str, findings: list[dict]) -> Path:
     report = audit.summarize(findings, audited_total=len(findings), sampling_method="全量")
     record = {"pilot": pilot, "findings": findings,
               "judge_defect_rate": report.judge_defect_rate,
+              "audit_coverage": report.audit_coverage,
               "freeze_expansion": report.freeze_expansion}
     path = dirpath / f"{pilot}.json"
     path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
@@ -82,7 +83,8 @@ class FrameSelfConsistencyTest(unittest.TestCase):
     def test_hand_written_rate_is_refused(self):
         """帧自报 `judge_defect_rate=0.2` 但 findings 里 0 缺陷 ⇒ 拒绝（不自洽）。"""
         self._raw("pilot-009", {"findings": _findings(10, 0),
-                                "judge_defect_rate": 0.2, "freeze_expansion": False})
+                                "judge_defect_rate": 0.2, "audit_coverage": 1.0,
+                                "freeze_expansion": False})
         decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
         self.assertFalse(decision.allowed)
         self.assertIn("不自洽", decision.reason)
@@ -90,7 +92,8 @@ class FrameSelfConsistencyTest(unittest.TestCase):
     def test_inconsistent_freeze_boolean_is_refused(self):
         """`freeze_expansion=false` 但重算越阈 ⇒ 拒绝。"""
         self._raw("pilot-009", {"findings": _findings(10, 2),
-                                "judge_defect_rate": 0.2, "freeze_expansion": False})
+                                "judge_defect_rate": 0.2, "audit_coverage": 1.0,
+                                "freeze_expansion": False})
         decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
         self.assertFalse(decision.allowed)
         self.assertIn("不自洽", decision.reason)
@@ -98,10 +101,30 @@ class FrameSelfConsistencyTest(unittest.TestCase):
     def test_empty_findings_frame_cannot_unfreeze(self):
         """**空 findings 帧不得作为解冻证据**（无审计 ⇒ 不得放行扩量）。"""
         self._raw("pilot-009", {"findings": [], "judge_defect_rate": 0.0,
-                                "freeze_expansion": False})
+                                "audit_coverage": 1.0, "freeze_expansion": False})
         decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
         self.assertFalse(decision.allowed)
         self.assertIn("无审计证据", decision.reason)
+
+    def test_partial_audit_frame_cannot_unfreeze(self):
+        """**部分审计帧不得解冻**（ADR-0003 决策 4：进入 A/B 前须 **100% 审计**）。
+
+        ⚠ 只审了「没缺陷的那一半」（coverage 0.5）的帧**不得**授权扩量。
+        """
+        self._raw("pilot-009", {"findings": _findings(5, 0),
+                                "judge_defect_rate": 0.0, "audit_coverage": 0.5,
+                                "freeze_expansion": False})
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("非 100% 审计", decision.reason)
+
+    def test_missing_audit_coverage_cannot_unfreeze(self):
+        """缺 `audit_coverage` ⇒ 覆盖率**不可判定** ⇒ fail-closed（不得放行）。"""
+        self._raw("pilot-009", {"findings": _findings(10, 0),
+                                "judge_defect_rate": 0.0, "freeze_expansion": False})
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("覆盖率不可判定", decision.reason)
 
     def test_consistent_frame_allows_expansion(self):
         """自洽帧 ⇒ 放行（不回归 change A 的放行路径）。"""

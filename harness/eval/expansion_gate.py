@@ -52,12 +52,24 @@ def frame_self_consistent(record: dict) -> tuple[bool, str]:
     或**空 findings 帧**即可解冻（fail-open）。
     ⚠ 阈值**不复制**到本模块（唯一真源 = `audit.FREEZE_THRESHOLD`）。
     ⚠ **空 findings 帧不得作为解冻证据**（无审计 ⇒ 不得放行扩量）。
+    ⚠ **部分审计帧同样不得解冻**（ADR-0003 决策 4「新增用例在首次进入 A/B 前 **100% 审计**」）
+    ⇒ 只审了「没缺陷的那一半」的帧**不得**授权扩量。
     """
     from harness.eval import audit
 
     findings = record.get("findings") or []
     if not findings:
         return False, "帧内无 findings ⇒ 无审计证据 ⇒ 不得作为解冻依据"
+    coverage = record.get("audit_coverage")
+    if coverage is None:
+        return False, "帧内缺 audit_coverage ⇒ 审计覆盖率不可判定 ⇒ 不得作为解冻依据"
+    try:
+        coverage_value = float(coverage)
+    except (TypeError, ValueError):
+        return False, f"帧自报 audit_coverage={coverage!r} 不可解析 ⇒ 不得作为解冻依据"
+    if abs(coverage_value - 1.0) > 1e-9:
+        return False, (f"帧 audit_coverage={coverage_value} < 1 ⇒ 非 100% 审计"
+                       "（ADR-0003 决策 4）⇒ 不得作为解冻依据")
     defects = sum(1 for f in findings if f.get("defect"))
     rate = defects / len(findings)
     declared = record.get("judge_defect_rate")

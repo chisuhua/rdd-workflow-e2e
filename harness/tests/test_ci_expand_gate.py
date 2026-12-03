@@ -35,6 +35,7 @@ def _scratch_repo(freeze: bool | None = None, new_case: bool = True) -> tuple[Pa
                  "findings": [{"oracle_id": f"cap-{i:03d}", "defect": i < defects}
                               for i in range(10)],
                  "judge_defect_rate": defects / 10,
+                 "audit_coverage": 1.0,
                  "freeze_expansion": freeze}
         (root / "harness" / "eval" / "audits" / "pilot-099.json").write_text(
             json.dumps(frame), encoding="utf-8")

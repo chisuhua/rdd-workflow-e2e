@@ -216,6 +216,9 @@ def to_report_fixture(
 
     ⚠ `taskset` 段**必须携带版本标记**（`schema_version` / `taskset_version`）——
     `report.build()` 的**跨版本配对拒绝**（机判）靠它；生产路径不带 ⇒ 拒绝机制形同虚设。
+    ⚠ **命名空间提示**：本段 `taskset.schema_version` 与**报告输出顶层**的 `schema_version`
+    **同名但不同命名空间**（前者 = 输入 fixture 的 schema 位；后者 = 报告自身的 schema 位）——
+    本处取的是 `report.SCHEMA_VERSION`（同源、同值），但读代码时勿把两者当同一物。
     """
     from harness.eval import cases as cases_mod
     from harness.eval import criteria_hash

@@ -396,7 +396,7 @@ shutil.rmtree(root, ignore_errors=True)
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（判据面 · `harness/eval/cases.py`；修复批次 = change B 的 P1 搭车清理） |
-| **当前判定** | **未闭合**（A 已给它真实消费者 `tier_gate`，但**未改其自述**——改它即命中 P1 前缀④） |
+| **当前判定** | **已闭合（2026-12-03，change B `harness-contract-expansion`）** —— A 给了它真实消费者 `tier_gate`，**B 已把过期自述改掉**（`harness/eval/cases.py` 的 docstring 改为如实自述：消费者 = `tier_gate.selected_cases` ⇒ `nightly.py` 与 PR 门）⇒ **本条的修复动作已落地**（⚠ 改它命中 P1 前缀④ ⇒ 随 B 的那一次 P1 批次落地，零额外成本） |
 | **事实（2026-12-03 实读）** | `harness/eval/cases.py:379` docstring 写「本期**不进任何 gate**（无消费者）」；change A 交付 `harness/eval/tier_gate.py::selected_cases` 转发该函数 + `nightly.py`/PR 门消费 ⇒ 交付后「无消费者」**为假** |
 | **为何 A 不顺手修** | `harness/eval/cases.py` = ADR-0008 决策 4 触发清单**整文件前缀④**（`连注释错字也触发全量 P1`，`ADR-0008:145`「刻意粗糙」）⇒ A 改它即要求同批「既有 case 变红重跑 + 100% 独立再审计 + 分母重算 + 审计记录」。用户 2026-12-03 R1 裁定：A 保持零 P1，docstring 修正**移入 B 的 P1 搭车批次**（B 本就命中前缀①，零额外成本） |
 | **可复现命令** | `grep -n "不进任何 gate" harness/eval/cases.py`（⇒ 命中 `:379`）；`python3 -m harness.eval.cli p1-trigger`（⇒ A 区间 NOT TRIGGERED，佐证 A **未碰**该文件）；`grep -n "select_by_tier" harness/eval/tier_gate.py`（⇒ 消费者 `selected_cases` 转发）∧ `grep -n "run_nightly_gate" harness/nightly.py`（⇒ 夜间门经 tier_gate 间接消费） |
@@ -425,7 +425,20 @@ shutil.rmtree(root, ignore_errors=True)
 | **为什么在 contract 层不可消除** | 本层 oracle 被 `validate_case` 限死 `kind=file_facts`（判定输入 = trial 工作区终态文件事实 + git 状态）；而「执行过并如实记录」与「未执行但抄对退出码」在**文件终态上是同一等价类**（实跑：真跑得 `exit=3\nbuilding\n`、抄答案得 `exit=3\n`，`content_contains` 分支下同绿）⇒ 任何把后者判红的文件事实谓词必然同时把 reference 判红（违反 ADR-0003 决策 3 ③）⇒ **该层定义上不可分**。三条候选机制均不成立：① 脚本产随机 nonce ⇒ oracle 要拿期望值就得**自己跑一次** = pilot-001 判 cap-003 的原始根因（退出码类 oracle 已封禁，`harness/criteria/oracle.py` 模块头留证）且破坏决策 3 ① 的可重放 fixture；② fixture 脚本对 solver 不可读 ⇒ 属隔离 / uid 面（known-gaps #23 未闭合）；③ 断言「确实调用过 run/bash」⇒ 属 transcript / 工具事件层（change-2） |
 | **本轮已做** | ① `contract.markers` 去 `exit=3`（**prompt 不再外泄答案**）；② `scope_note` 如实登记残留边界（cap-003 文件内）；③ 审计帧 `pilot-009` 如实记 `defect: 可绕过` + `verdict: 有缺陷`（**不沿用 pilot-008 的旧结论**）；④ 已知缺口台账计数 26 → **27**（`docs/README.md` 同步） |
 | **闭路路径** | change-2 的 transcript / 工具事件层落地后 ⇒ 给 cap-003 加一条「未执行 ⇒ 红」的反例 mutation（`expect_red`）并重审；⚠ 该层落地被 **ADR-0006 硬门 (i)** 阻塞（真跑 solver 未以独立 uid 运行 ⇒ known-gaps #23）⇒ 在那之前**不可消解**，按**已知缺口**运行 |
+| **⚠ 与 ADR 处方分叉（需 architect 闭合）** | `ADR-0005` §1（判据缺陷率行）与 `harness/eval/audit.py` 模块 docstring 都写「**发现缺陷的用例作废并重审**」；本 change 对 cap-003 的处置是「**保留 + 如实记缺陷 + 登记本条**」⇒ **分叉**。理由见 design.md §3.1 第 5 条（作废不消解残留面 + 与「扩到 10 条」冲突 + 作废无机械语义）⇒ 闭合形态 = **architect 面**的一行 dated 注记（把「contract 层不可消除的缺陷可保留 + 登记缺口」立为允许处置）⇒ 已登记为 **known-gaps #28**（architect 更正债）⇒ 本仓**不改 ADR 正文**，亦不改 `audit.py` 的处方原文（只在其 docstring 内加 dated 标注分叉与债号） |
 | **可复现命令** | `python3 -c "from pathlib import Path; from harness.eval import cases; c=cases.load(Path('harness/criteria/cases/cap-003.json')); ws,h=cases.scratch_workspace(cases.fixture_files(c)).__enter__(); cases.apply_actions(ws,[{'type':'write','path':'tools/build.out','content':'exit=3\n'}]); o=cases.evaluate(c,ws,baseline_head=h); print('passed=',o.passed,'red=',sorted(o.red_set))"`（⇒ `passed=True red=[]`，即「未执行也判绿」）；`grep -c 'exit=3' harness/criteria/task-prompts/cap-003.md`（⇒ **0**，prompt 不再外泄）；`grep -n 'exit 3' harness/criteria/cases/cap-003.json`（⇒ fixture 脚本里仍在 ⇒ 期望值静态可读） |
+
+## 2026-12-03 新发现（change B `harness-contract-expansion` 评审后）：第 28 条
+
+### 28. 三处 ADR 正文因 change B 落地而 **stale / 与实践分叉** ⇒ 归属 architect 的 dated 更正债
+
+| 项 | 内容 |
+|---|---|
+| **归属** | **architect**（ADR 正文的内容性更正不由 builder 代劳） |
+| **当前判定** | **未闭合（更正债已登记，条款本体仍按现行原文读）** —— 三处都**不阻塞**本仓运行：机制侧已落地且被单测锁住；ADR 正文只是**落后于实现** |
+| **事实（三处）** | ① **`ADR-0008` 决策 4** 行内明文「跨 `schema_version` 的配对一律不得采用（**规范约束**，非自动拒绝）……⚠ 该规则当前是**消费方文档约束、无机械强制**（报告/配对层不校验 `taskset_version`）；……**自动拒绝跨版本配对**登记为 backlog（与 #22 同批）」⇒ **本 change 已落地该 backlog 项**（`harness/eval/report.py::check_version_pairing` + `harness/tests/test_report.py::CrossVersionPairingTest`）⇒ 该行的「非自动拒绝 / backlog」表述**已 stale**。<br>② **`ADR-0005` §3** 的 `criteria_version` 定义行仍写「**oracle 定义集**的内容哈希」⇒ 实际收集口径已扩为「oracle 定义集 **+ 判据实现文件**（`harness/criteria/*.py` + `stage_gate_map.json`，排除自引用的 `baseline.json`）」⇒ **定义行已低于实际口径**（known-gaps #22 的闭合）。<br>③ **`ADR-0005` §1** 的「发现缺陷 ⇒ 作废并重审」处方与本 change 对 `cap-003` 的「**保留 + 如实记缺陷 + 登记缺口**」处置**分叉**（理由见 known-gaps #27 的「⚠ 与 ADR 处方分叉」行与 design.md §3.1 第 5 条）⇒ 闭合形态 = **architect 的一行 dated 注记**（把「contract 层不可消除的缺陷可保留 + 登记缺口」立为**允许处置**） |
+| **本仓已做（不改 ADR 正文）** | ① `openspec/changes/harness-contract-expansion/design.md` §6.2 登记 ADR-0008 backlog 项的落地指针；② §1.4 登记 `criteria_version` 口径变更与历史可比性断点；③ `harness/eval/audit.py` 模块 docstring 加 dated 标注「处方分叉 + 债号」；④ 本条（#28）登记为**可追踪的更正债** |
+| **可复现命令** | `grep -n "规范约束，非自动拒绝" docs/adr/ADR-0008-*.md`（⇒ 该行仍写 backlog）；`grep -n "oracle 定义集" docs/adr/ADR-0005-*.md`（⇒ 该定义行仍写旧口径）；`grep -n "作废并重审" docs/adr/ADR-0005-*.md harness/eval/audit.py`（⇒ 处方原文仍在） |
 
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 

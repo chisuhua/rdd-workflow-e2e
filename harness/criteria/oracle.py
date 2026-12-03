@@ -4,10 +4,12 @@
 本模块只实现前两类中可离线复算的部分：**文件事实**（存在 / 不存在 / 内容 / git 状态 /
 变更路径白名单）；结构化字段（trace 里的 `state.error`）属 change-2 的 runner 层。
 
-⚠ **退出码类 oracle 已封禁**（known-gaps #22 处置：原 `check_exit_nonzero` 已删除 —— 它让
-oracle 自己跑一条命令，若该命令与被测行为无关，判据就是恒真（pilot-001 判定 cap-003
-「可绕过」的根因）。退出码只能由**解动作**产生（`run` + `record`），再由文件事实检查读它。
+⚠ **退出码类 oracle 已封禁**（本 change 的 proposal ③ 处置：原 `check_exit_nonzero` 已删除 —— 它让
+oracle 自己跑一条命令，若该命令与被测行为无关，判据就是恒真（**pilot-001 判 cap-003
+「可绕过」的根因**）。退出码只能由**解动作**产生（`run` + `record`），再由文件事实检查读它。
 `validate_case` 只放行 `kind=file_facts` ⇒ 该 kind 无调用方。
+⚠ 归因澄清：本条**不是** known-gaps #22（#22 = 判据实现的哈希缺口，已由 change B 的 ① 闭合）；
+删本函数对应的是 **proposal ③（P1 搭车清理）** + pilot-001 的根因。
 
 每条检查返回 `CheckResult`，**`name` = 该 check 的稳定 `id`**（缺失 ⇒ 报错，不猜）；
 `passed=False` 即判红 —— 没有「默认通过」。

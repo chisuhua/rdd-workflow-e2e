@@ -8,6 +8,15 @@
 
 审计者独立性（ADR-0003 决策 4）：1-operator 配置下由**独立会话交叉审**，报告须声明其局限；
 发现缺陷的用例作废并重审，不得沿用旧结论。
+
+⚠ **2026-12-03（change B `harness-contract-expansion`）—— 与上一句的处方分叉，如实登记**：
+`pilot-009` 检出 `cap-003`「可绕过」，本 change 的处置是**保留该 case**（如实记 `defect: 可绕过`
++ `scope_note` 登记残留边界 + known-gaps **#27**），**不是**作废。理由 = 残留面在 contract 层
+**不可消除**（与诚实解同一文件终态等价类 ⇒ 任何能判红它的文件事实谓词必然把 reference 也判红）
+⇒ 作废不消解它，反而把正式集降到 9 条 ⇒ 信息损失更大。
+⚠ 该分叉的**闭合形态 = architect 面的一行 dated 注记**（把「contract 层不可消除的缺陷可保留 +
+登记缺口」立为允许处置）⇒ 已登记为 **architect 更正债**（known-gaps **#28**），本仓**不改 ADR-0005 §1
+正文**（处方原文留在上面，仅此处标注分叉）。
 """
 
 from __future__ import annotations

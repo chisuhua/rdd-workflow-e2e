@@ -594,6 +594,18 @@ class CrossVersionPairingTest(unittest.TestCase):
             report_mod.build([a, b], generated_at=TS)
         self.assertIn("未声明版本", str(ctx.exception))
 
+    def test_incomplete_version_declaration_is_refused(self):
+        """`taskset` 段**非空**却缺版本键 ⇒ 声明不完整（键名拼错？）⇒ 拒绝。
+
+        ⚠ 防「键名打错 ⇒ 静默落入未声明分支 ⇒ 放行」。
+        ⚠ 注意：`taskset` 段**整体为空** ⇒ 才是「未声明」（历史 fixture 形态）⇒ 放行。
+        """
+        fx = self._fx(run_id="run-a", schema_version=3)
+        fx["taskset"] = {"schema_version": 3, "typo_taskset_version": "x" * 64}
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.build([fx], generated_at=TS)
+        self.assertIn("版本声明不完整", str(ctx.exception))
+
     def test_undeclared_is_allowed_and_declared_as_unverified(self):
         """全部未声明 ⇒ 放行（不是混读），但 `cross_boundary` 须**如实**声明未被机判。"""
         rep = report_mod.build([valid_fixture()], generated_at=TS)
