@@ -38,9 +38,6 @@ EVAL_DOMAIN_FIELDS: tuple[str, ...] = ("mode", "review_ref", "activated_at")
 #: `eval_domain.mode` 的合法取值。
 EVAL_DOMAIN_MODES: tuple[str, ...] = ("full", "contracted")
 
-#: 判据 case 目录的**默认位置**（`harness/criteria/cases`）。
-DEFAULT_CASES: Path = Path(__file__).resolve().parents[1] / "criteria" / "cases"
-
 #: **判据实现文件**的收集规则（known-gaps #22）—— `criteria_version` 除了 case JSON 的
 #: `oracle` 块，还要覆盖**判据实现本身**（否则改 `.py` 一字节不会跳版本 ⇒ 判据改了但
 #: 基线仍绿 ⇒ 变更不可见）。

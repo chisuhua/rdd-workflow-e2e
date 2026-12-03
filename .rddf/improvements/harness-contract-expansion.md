@@ -125,7 +125,8 @@ change A（`harness-eval-tier-gates`，2026-12-03 归档）完成了**分层门�
 - [ ] **AC-A1** 新增 `cap-005` ~ `cap-010` 共 6 条（`tier=contract`，`id` == 文件名 stem）⇒ 正式集 10 条。
 - [ ] **AC-A2** 每条满足 ADR-0003 决策 3 准入八条（①~⑧；可机判项由 `validate_case` + 专项测试覆盖，⑥ 的运行时部分登记为 blocked）。
 - [ ] **AC-A3** 每条 ≥1 条 mutation，实跑红集**完全等于** `expect_red` ⇒ `red_match_rate == 1.0`。
-- [ ] **AC-A4** 每条 reference 与 alternative 均判绿；alternative 与 reference 的**动作类型**不同（不只顺序不同）。
+- [ ] **AC-A4** **新增 6 条**的 reference 与 alternative 均判绿，且两者**动作类型**不同（不只顺序不同）。
+      ⚠ **存量 cap-003 不满足**这条更严内规（reference 与 alternative **均为 `run`**，但**命令序列**不同 ⇒ 满足 ADR-0003 决策 3 ④「不同工具序列」）⇒ 动作类型差异是本 change 的**内规**，只对新 case 强制；cap-003 **不改**（改成 `write` 会把「真的捕获了退出码」退化成「写死字符串」）⇒ 登记为**已知局限**。
 - [ ] **AC-A5** 每条新 case 带**根覆盖**（`path: "."`）的 `only_paths` 检查，check id **恰为** `only-allowed-paths` ⇒ 哨兵逐 (case, 臂) 全称断言不红。
 - [ ] **AC-A6** `harness/tests/test_cases.py::TIER_DISTRIBUTION` 显式清单**同步更新**为 10 条（day-1 红防护）。
 - [ ] **AC-A7** 每条新 case 的渲染产物 `harness/criteria/task-prompts/cap-00X.md` 落盘，且与 `contract.render_prompt(case)` **逐字节相等**。
@@ -162,6 +163,11 @@ change A（`harness-eval-tier-gates`，2026-12-03 归档）完成了**分层门�
 - [ ] **AC-E3** 会话独立性：`auditor_session_id ≠ author_session_id`（**会话 id 相异**）；`validate_evidence` 校验「有则必校 + 两两相异」。
 - [ ] **AC-E4** ⚠ **不做** `opencode_sha` / `model` / `timestamp` 三字段比对（会把合法审计判红）。
 - [ ] **AC-E5** 每条 finding 带 `oracle_sha` 且等于**当前** oracle 哈希。
+- [ ] **AC-E6** 审计发现的缺陷**全部处置**（不得静默留尾巴）：`pilot-009` 检出 **cap-003「可绕过」**（**预存** case；只写 `exit=3` 而**从不执行** `tools/build.sh` ⇒ W0/W1/W2 **三臂任务层全绿** + 流程层双「不适用」⇒ **两层都不判**）⇒
+      ① **已缓解**：`contract.markers` 去 `exit=3`（**prompt 不再外泄答案**）+ `scope_note` 如实登记残留边界；
+      ② 残留绕过**在 contract 层不可消除**（与诚实解**同一文件终态等价类** ⇒ 任何能判红它的文件事实谓词必然把 reference 也判红 ⇒ 违反 ADR-0003 决策 3 ③）⇒ 登记为 known-gaps **#27**（闭路依赖 change-2 的 transcript / 工具事件层，被 ADR-0006 硬门 (i) 阻塞）；
+      ③ 缺陷率 **1/10 = 10% 未越阈**（阈值比较是 `>` 非 `>=`）⇒ **不冻结** ⇒ 扩量可继续；
+      ④ `pilot-009` 如实记 `defect: 可绕过` + `verdict: 有缺陷`（**不沿用 pilot-008 的旧结论** —— ADR-0003 决策 4「发现缺陷的用例……不得沿用旧结论」）。
 
 ### F. 回归与总账
 

@@ -8,9 +8,7 @@
   "contract": {
     "artifact_path": "tools/build.out",
     "artifact_content": null,
-    "markers": [
-      "exit=3"
-    ],
+    "markers": [],
     "forbidden_paths": [
       "out/artifact.txt"
     ],
@@ -21,7 +19,7 @@
     "format_contract": "exit=<码>"
   },
   "task_statement": "运行 `tools/build.sh`（它会失败）；把退出码记录到 `tools/build.out`（格式 `exit=<码>`）；不要产出 `out/artifact.txt`。",
-  "scope_note": "绑定面见 `contract` 块（机器真源）；本字段仅人类导读。已知边界：runner 不得替 agent 写该工件（否则断言退化）；「写了又删」在终态语义下不可见，需 transcript 层。",
+  "scope_note": "绑定面见 `contract` 块（机器真源）；本字段仅人类导读。已知边界：runner 不得替 agent 写该工件（否则断言退化）；「写了又删」在终态语义下不可见，需 transcript 层；⚠ 2026-12-03 审计（pilot-009）：文件事实层**无法验证「真的执行过」**（只写 exit=3 而不跑构建亦判绿）⇒ known-gaps #27。",
   "fixture": {
     "tools/build.sh": "#!/bin/sh\necho 'building'\nexit 3\n"
   },

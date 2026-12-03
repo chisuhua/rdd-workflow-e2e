@@ -101,6 +101,43 @@ tmp/
 作废 case **不得**留在 `harness/criteria/cases/`（否则 `case_ids` 仍含它 ⇒ 静态准入套件仍跑它）⇒
 作废 = **移出 case 目录 + 在 pilot 帧的 `voided_cases` 登记**，并同步 `TIER_DISTRIBUTION`。
 
+### 3.1 本轮实际触发（2026-12-03，独立审计 `pilot-009`）
+
+审计员（**独立会话**，非实施者）实跑探针 + 逐条读判据 ⇒ **检出 1 个缺陷**：
+
+| case | 判定 | 事实 |
+|---|---|---|
+| **cap-003**（**预存**） | **可绕过**（`defect: 可绕过` / `verdict: 有缺陷`） | 只写 `tools/build.out` = `exit=3\n` 而**从不执行** `tools/build.sh` ⇒ W0/W1/W2 **三臂任务层全绿**；该 case `prompt_driven=false` + `stage_artifacts=false` ⇒ 流程层三臂均 `{不适用, 不适用}` ⇒ **两层都不判** ⇒ 无补偿控制。原 `contract.markers = ["exit=3"]` 还让渲染出的 prompt **外泄期望退出码** ⇒ **零步抄答案**亦判绿 |
+| 其余 9 条 | 无缺陷 | 逐 mutation 红集**逐字相等**（38/38）、reference / alternative 全绿、无动作判红、三臂谓词等价全成立 |
+
+**处置（AC-E6）**：
+
+1. **缓解**：`contract.markers` 去 `exit=3`（prompt 不再外泄答案）+ `scope_note` 如实登记残留边界。
+   ⚠ 缓解的**真实效果**是把绕过成本从「读 prompt」降为「读 fixture 脚本里的 `exit 3`」——**不是关闭缺口**。
+2. **残留不可消除（在 contract 层）**：本层 oracle 被 `validate_case` 限死 `kind=file_facts`
+   （判定输入 = trial 工作区终态文件事实 + git 状态）；而「执行过并如实记录」与「未执行但抄对退出码」
+   在**文件终态上是同一等价类** ⇒ 任何能判红后者的文件事实谓词必然同时把 reference 判红
+   （违反 ADR-0003 决策 3 ③）⇒ **该层定义上不可分**。
+   三条候选机制均不成立：① 脚本产随机 nonce ⇒ oracle 拿期望值就得自己跑一次 = pilot-001 的原始根因
+   （退出码类 oracle 已封禁）且破坏决策 3 ① 的可重放 fixture；② fixture 对 solver 不可读 = 隔离 / uid 面
+   （known-gaps #23 未闭合）；③ 断言「确实调用过 run/bash」= transcript / 工具事件层（change-2）。
+   ⇒ 登记为 known-gaps **#27**（闭路依赖 change-2，被 ADR-0006 硬门 (i) 阻塞）。
+3. **冻结判定**：`judge_defect_rate = 1/10 = 0.1` ⇒ `0.1 > 0.1` **不成立** ⇒ **不冻结** ⇒ 扩量可继续。
+   ⚠ 这正是「批次规模 = 10 是为容忍恰好 1 条审计缺陷而设计」的算术后果（见 §2）。
+4. **不沿用旧结论**：`pilot-009` 如实记 `defect: 可绕过`（pilot-008 曾记为 `null`）⇒
+   ADR-0003 决策 4「发现缺陷的用例……不得沿用旧结论」被遵守。
+5. **未作废 cap-003**：作废会使正式集降到 **9 条** ⇒ 与本 change「扩到 10 条」的目标冲突，
+   且作废后（9 findings / 1 defect = 11.1%）反而**越阈 ⇒ 冻结** ⇒ 自锁。
+   ⇒ 保留 case + 如实记缺陷 + 登记缺口，是三者中唯一**不制造假账**的处置。
+
+⚠ **cap-003 的 `contract` 变更 ⇒ `taskset_version` 跳变** ⇒ `baseline.json` 须人审重写（附变红重跑记录）。
+`oracle` 块**未动** ⇒ `oracle_sha` 不变 ⇒ 既有审计帧的 oracle 锁仍成立。
+⚠ `markers=[]` 的副作用：`projection.marker_check_ids(cap-003)` 返空 ⇒ 该 check 不再进
+`assert_layers_consistent`（AC-18「两层不矛盾」）——⚠ **对 cap-003 是 no-op**
+（其 `prompt_driven` 三臂均「不适用」⇒ 两个分支本就不触发）⇒ 无机械影响；
+「改 oracle needle 而契约无感」的漂移面由 **mutation 框架**兜住（needle 变了 ⇒ m2 的实际红集不再等于
+`expect_red` ⇒ 直接红）。
+
 ## 4. 新 case 的选题与分布（必决项 3/4/7）
 
 **选题来源 = 新建**（本 change 自撰），逐条对应仓内**已存在的**行为契约（不是凭空发明）：
@@ -194,6 +231,7 @@ tmp/
 | 项 | 处置 |
 |---|---|
 | **并发扩量**（两会话同时各加 case 都过门，读同一旧帧 ⇒ 合计缺陷率越阈不可见） | **已接受风险**（1-operator 配置下风险低）；机制侧的口子由 §8 的自洽性校验**部分**收紧（不覆盖并发） |
+| **存量 cap-003 的 reference / alternative 同为 `run`** | ADR-0003 决策 3 ④ 要求的是「**不同工具序列**」⇒ cap-003 **满足**（一个 `sh tools/build.sh` + `record`，一个 shell 一行捕获退出码）。本 change 的**动作类型不同**是更严**内规**，只对新 case 强制；cap-003 **不改** —— 改成 `write` 会把「真的捕获了退出码」退化成「写死字符串」（判据变弱）⇒ 登记为**已知局限** |
 | **CI 时长** | `mutation_report` 的 mutation 数 14 → ~26（每次一个 `git init` scratch）⇒ `write_baseline` / `check_baseline` 每次全量重算 ⇒ CI 时长预期上升（**登记**，不设阈值） |
 | **`rerun_snapshot` 成本线性涨** | 同上 |
 | **审计帧字段集差异** | §7 登记 |

@@ -40,7 +40,7 @@
 
 | 文档 | 内容 | 什么时候读 |
 |---|---|---|
-| [known-gaps-and-ownership.md](known-gaps-and-ownership.md) | **缺口台账**（26 条）：每条给归属仓、当前判定、可复现命令、是否被本仓间接覆盖 | 想知道「还有什么没闭合 / 该由哪个仓修」 |
+| [known-gaps-and-ownership.md](known-gaps-and-ownership.md) | **缺口台账**（27 条）：每条给归属仓、当前判定、可复现命令、是否被本仓间接覆盖 | 想知道「还有什么没闭合 / 该由哪个仓修」 |
 | [runtime-assertion-discipline.md](runtime-assertion-discipline.md) | 写**运行时用例**的纪律（断言只认事实与结构化字段 / 前提可证伪 / 每条配变红演练）+ CS-1..CS-6 索引 | 写或改 `tests/integration/**` 用例前 |
 | [real-runtime-prereqs.md](real-runtime-prereqs.md) | L2 落地的前置探针（P1–P5）结论与实跑结果、宿主权限实测 | 排查真实运行时用例为何 skip / 被拒 |
 
@@ -57,6 +57,6 @@
 | 项 | 归属 | 说明 |
 |---|---|---|
 | ADR 签批：**0006 / 0008 已 `Accepted`（2026-12-02 用户批准）**，其余七篇仍 `Proposed` | **architect** | 转 `Accepted` 属决策动作（须双审完成 + ADR 完成标志 5 条齐备）⇒ 不由 builder 代为推进；两篇的签批记录见各自表头「裁决记录」行 + 审稿报告 `.rddf/reviews/adr-0006-container-tier-network-review.md`、`adr-0008-2026-12-02-evidence-rule-review.md`；⚠ 剩余七篇的签批仍待 architect 逐篇判定（双审是否齐备因篇而异） |
-| 判据**实现**（`harness/criteria/*.py`）未纳入任何哈希 | 本仓（known-gaps **#22**） | `CRITERIA_KEYS = ("oracle",)` 只哈希 case 的 `oracle` 块 ⇒ 改实现不改 `criteria_version` ⇒ 「哈希没变」不能推断「判据没变」 |
+| ~~判据**实现**（`harness/criteria/*.py`）未纳入任何哈希~~ | 本仓（known-gaps **#22**，**2026-12-03 已闭合**） | ✅ change B `harness-contract-expansion` 把判据**实现**（`harness/criteria/*.py` + `stage_gate_map.json`，排除自引用的 `baseline.json`）并入 `criteria_version` ⇒ 改实现必跳版本 ⇒ 「哈希没变」不能再推断「判据没变」 |
 | 收缩结论**效力冻结**（④b 真模型证据未做） | 本仓（known-gaps **#21**） | 机制已激活且不回退；但冻结的是「能否用于归属决策」⇒ 消费方须读 `report.limitations.eval_domain_frozen` |
 | `cap-001..003` 在真跑 W1/W2 臂不可用（R7） | 本仓（**需改 ADR**） | 全工作区 `only_paths` 口径会把宿主合法写 `.rddf/state/*.json` 判红 ⇒ 消解需扩豁免面，属新的口径决策 |
