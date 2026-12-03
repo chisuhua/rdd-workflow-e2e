@@ -1,0 +1,11 @@
+schema: spec-driven
+created: 2026-12-03
+goal: 分层门禁接线（change A）—— tier 真实选择子 + 夜间入口（行为判据）+ 窗口状态 + P2 引用 checker + 扩量冻结消费者 + held-out 按写目标守卫（13 条 AC，零 P1）
+affected_areas:
+  - harness/eval
+  - harness/tests
+  - harness/nightly.py
+  - scripts/
+  - .github/workflows/test.yml
+  - docs/known-gaps-and-ownership.md
+skip_specs: true
