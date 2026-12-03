@@ -65,7 +65,7 @@
 - [ ] **A 不触碰 P1 触发前缀（可机判）**：change A 的提交区间路径集与 `P1_TRIGGER_PREFIXES` 五前缀**零交集**；验收判据 = `python3 -m harness.eval.cli p1-trigger` ⇒ NOT TRIGGERED（该命令即本 AC 的红样例——实现若顺手改了 `cases.py`，验收当场判红）。A 交付后 `cases.py:379` 的「本期不进任何 gate（无消费者）」即**已登记的过期自述**：known-gaps 新增一条（事实 + 可复现命令 + 修复批次 = B 的 P1 同批）⇒ **留不符自述而不登记 = 未交付**。
 - [ ] **held-out 按写目标可证**：枚举的真实写者入口（`write_baseline` / 审计写入 / prompt 渲染 / `write_ndjson`）默认写集**均不含** held-out 根；测试**不得**以 grep 源码为判据（ADR-0003:87）。
 - [ ] **冻结消费者真起作用**：构造「最新审计帧 `freeze_expansion = true`」⇒ 新增 case 的门禁**拒绝**；边界算术：frame=10 时 1 条缺陷 = 10% **不越阈**、2 条 = 20% 越阈（阈值唯一真源 ADR-0005 §4）。
-- [ ] **夜间门的无模型可证形态**：夜间任务按 `tier=capability` 选集、执行**静态准入套件**（reference / alt / mutation / no-op / sentinel）、产出四元组与 `judge_defect_rate` 分母；「真模型多次采样」**单列为 blocked**，不得用「门存在」冒充「门会跑真跑」。
+- [ ] **夜间门的无模型可证形态**：夜间任务按 `tier=capability` 选集、执行**静态准入套件**（reference / alt / mutation / no-op / **case 定义不可达**；⚠ 不用「sentinel」一词——本仓该术语指求值域哨兵族 `test_eval_domain_sentinel.py` 等，2026-12-03 critic 后更正）、产出四元组与 `judge_defect_rate` 分母；「真模型多次采样」**单列为 blocked**，不得用「门存在」冒充「门会跑真跑」。
 - [ ] **夜间入口的行为判据**（`ADR-0005` §4 ①）：同一**固定快照**两次运行产出**字节一致**（复用既有 `determinism.json` 机制）；无 `opencode.db` 时**非零退出 + 写「无数据」标记** ⇒ 空报告不得算通过。
 - [ ] **空选集语义可断言**（`ADR-0003` 决策 1）：fixture 中 capability 成员 = 0 ⇒ 夜间产物含 `capability_set_size: 0` **+「未武装」标记**；既不得判红，**亦不得判绿**。
 - [ ] **窗口状态文件可复算**（`ADR-0005` §4 ②）：喂两个 fixture 窗口 ⇒「较上一窗口 Top 3 退化」产出确定结果；schema 在仓内、产物落运行数据区。

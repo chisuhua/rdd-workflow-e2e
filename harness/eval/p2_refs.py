@@ -71,7 +71,9 @@ def parse_ref(line: str, entered_week: str) -> Ref | None:
 def check(refs: list[Ref], *, reports_root: Path, now: str,
           entry_exists: bool = True, first_report_exists: bool = True) -> Result:
     """纯函数判定。`now` = ISO8601 字符串；周比较用 `YYYY-Www` 零填充字典序（跨年安全）。"""
-    if not refs or not entry_exists or not first_report_exists:
+    if not entry_exists or not first_report_exists:
+        # 冻结态只对应 ADR-0004 的**计时起点**条件（入口缺失 ∨ 首报告缺失）；
+        # 起点已到时 refs 为空 ⇒ 走正常判定得 `satisfied=False`（条件未满足），**不是**冻结。
         return Result(
             satisfied=None,
             state="计时起点前（夜间入口或首个报告产物缺失）⇒ 按『本 ADR 决定保持冻结』读")

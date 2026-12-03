@@ -89,6 +89,13 @@ class P2RefsTest(unittest.TestCase):
         self.assertIsNone(r.satisfied)
         self.assertIn("保持冻结", r.state)
 
+    def test_zero_refs_after_origin_is_unsatisfied_not_frozen(self):
+        """起点已到而引用为 0 ⇒ **不满足**（False），不得误标冻结态（critic SF-5）。"""
+        r = p2_refs.check([], reports_root=self.reports, now=self.now,
+                          entry_exists=True, first_report_exists=True)
+        self.assertIs(r.satisfied, False)
+        self.assertNotIn("保持冻结", r.state)
+
     def test_parse_ref_format_locked(self):
         """格式钉：偏离固定格式的行一律 parse 失败（堵「写一句即满足」）。"""
         good = f"夜间引用: runs/20261128T020000Z metrics_sha={'ab' * 32}"
@@ -99,23 +106,32 @@ class P2RefsTest(unittest.TestCase):
                     f"夜间引用: run-manifest 20261128T020000Z metrics_sha={'ab'*32}"):
             self.assertIsNone(p2_refs.parse_ref(bad, "2026-W48"), bad)
 
-    def test_committer_date_is_the_only_source(self):
-        """日期源分叉：author 周早、committer 周晚 ⇒ `git log -S` 判定按 **committer**（%ct）。"""
-        repo = Path(tempfile.mkdtemp(prefix="p2git-"))
+    def _commit_forked(self, repo: Path, line: str, author_date: str, committer_date: str):
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        for k in ("user.name", "user.email"):
-            subprocess.run(["git", "config", k, "t" if k == "user.name" else "t@t"],
-                           cwd=repo, check=True)
-        note = repo / "note.md"
-        line = f"夜间引用: runs/20261128T020000Z metrics_sha={'ab' * 32}"
-        note.write_text(line + "\n", encoding="utf-8")
+        subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "t@t"], cwd=repo, check=True)
+        (repo / "note.md").write_text(line + "\n", encoding="utf-8")
         subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
-        env = dict(os.environ,
-                   GIT_AUTHOR_DATE="2026-11-22T10:00:00+0000",      # author = 2026-W47
-                   GIT_COMMITTER_DATE="2026-12-05T10:00:00+0000")   # committer = 2026-W49
+        env = dict(os.environ, GIT_AUTHOR_DATE=author_date, GIT_COMMITTER_DATE=committer_date)
         subprocess.run(["git", "commit", "-qm", "quote"], cwd=repo, check=True, env=env)
-        weeks = p2_refs.collect_entered_weeks(repo, line)
-        self.assertEqual(weeks, ["2026-W49"])   # 若误用 author date ⇒ W47 ⇒ 判红
+
+    def test_committer_date_is_the_only_source(self):
+        """分叉正向：author 周早、committer 周晚 ⇒ `git log -S --format=%ct` 判按 **committer**。"""
+        repo = Path(tempfile.mkdtemp(prefix="p2git-"))
+        line = f"夜间引用: runs/20261128T020000Z metrics_sha={'ab' * 32}"
+        self._commit_forked(repo, line,
+                            author_date="2026-11-22T10:00:00+0000",      # author = 2026-W47
+                            committer_date="2026-12-05T10:00:00+0000")   # committer = 2026-W49
+        self.assertEqual(p2_refs.collect_entered_weeks(repo, line), ["2026-W49"])
+
+    def test_committer_date_is_the_only_source_reverse(self):
+        """分叉反向：author 周晚、committer 周早 ⇒ 仍判 **committer**（AC「两种取值各验一次」的另一向）。"""
+        repo = Path(tempfile.mkdtemp(prefix="p2git-r-"))
+        line = f"夜间引用: runs/20261205T020000Z metrics_sha={'ab' * 32}"
+        self._commit_forked(repo, line,
+                            author_date="2026-12-05T10:00:00+0000",      # author = 2026-W49
+                            committer_date="2026-11-22T10:00:00+0000")   # committer = 2026-W47
+        self.assertEqual(p2_refs.collect_entered_weeks(repo, line), ["2026-W47"])
 
 
 if __name__ == "__main__":

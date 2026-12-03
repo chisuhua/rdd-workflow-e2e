@@ -8,7 +8,8 @@
 set -euo pipefail
 cd "${REPO_ROOT:-$(dirname "$0")/..}"
 
-BASE="${1:-${GITHUB_EVENT_BEFORE:-}}"
+BASE="${1:-${GITHUB_EVENT_BEFORE:-}}"   # ⚠ GITHUB_EVENT_BEFORE 在 Actions 里**不会被注入**
+# （`github.event.before` 只存在于 expression 上下文）——该回退仅供本地手工调试；CI 走实参。
 if [ -z "$BASE" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
     # ⚠ `--verify --quiet`：`git rev-parse HEAD~1` 失败时仍**回显输入**（非零退出但 stdout 非空），
     #   裸 `|| echo ''` 会被污染成 BASE="HEAD~1" ⇒ 后续 git diff 以 128 崩。

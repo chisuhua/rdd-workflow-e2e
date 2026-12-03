@@ -23,7 +23,8 @@ _SHA_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 def state_root() -> Path:
-    """运行数据区（与 `harness/run.py` / `trial_db.py` 同一锚点；测试可注入）。"""
+    """运行数据区（默认路径与 `harness/run.py` / `trial_db.py` 一致；⚠ 那两处不读本
+    环境变量——它们用各自的字面默认值，本模块与 nightly/window 链路支持测试注入）。"""
     return Path(os.environ.get(
         "HARNESS_STATE_ROOT", str(Path.home() / ".local" / "share" / "rddf-harness"))).expanduser()
 
@@ -32,16 +33,17 @@ def held_out_root() -> Path:
     return state_root() / "datasets" / "held-out"
 
 
-#: 不导出模块级路径快照（env 注入后快照会失真）——一律经 `held_out_root()` 取现值。
+#: 相对形态（D-1：审计记录不得出现 `datasets/held-out/**` 的路径明细——相对写法同为泄露）。
+RELATIVE_FORMS = ("datasets/held-out", "datasets/held_out")
 
 
 def audit_record_violations(record: dict) -> list[str]:
     """审计记录对 held-out 的泄露检查（**按键与文本**，不 grep 源码；ADR-0003:87）。
 
-    返回违规清单（空 = 干净）。两类违规：
+    违规类型：
     1. 内容键泄露（`task_statement` / `oracle` / …出现在任何层级）；
-    2. held-out 根路径文本泄露（绝对路径入 git = 暴露存在性与位置）。
-    `held_out: true` 的记录必须以 `case_ref = "sha256:<hex>"` 引用 case，否则违规。
+    2. 根路径文本泄露——绝对路径**与相对形态 `datasets/held-out`** 都扫（值与键）；
+    3. 任何带 `held_out: true` 的记录（含嵌套）必须以 `case_ref = "sha256:<hex>"` 引用 case。
     """
     root_text = str(held_out_root())
     violations: list[str] = []
@@ -49,17 +51,18 @@ def audit_record_violations(record: dict) -> list[str]:
     while stack:
         node = stack.pop()
         if isinstance(node, dict):
+            if node.get("held_out") is True:
+                ref = node.get("case_ref", "")
+                if not (isinstance(ref, str) and _SHA_RE.match(ref)):
+                    violations.append(f"held_out 记录须以 case_ref=sha256:<hex> 引用，现为: {ref!r}")
             for key, value in node.items():
                 if key in CONTENT_KEYS:
                     violations.append(f"内容键泄露: {key}")
+                if isinstance(key, str) and (root_text in key or any(f in key for f in RELATIVE_FORMS)):
+                    violations.append(f"根路径文本泄露(键): {key[:40]}")
                 stack.append(value)
         elif isinstance(node, list):
             stack.extend(node)
-        elif isinstance(node, str) and root_text in node:
+        elif isinstance(node, str) and (root_text in node or any(f in node for f in RELATIVE_FORMS)):
             violations.append(f"根路径文本泄露: {node[:40]}")
-    if record.get("held_out") is True:
-        ref = record.get("case_ref", "")
-        if not (isinstance(ref, str) and _SHA_RE.match(ref)):
-            violations.append(f"held_out 记录须以 case_ref=sha256:<hex> 引用，现为: {ref!r}")
-    # 路径文本泄露也要扫 dict 的键（如 "path": "<root>/cap-x.json" 的**值**已被上面覆盖）
     return sorted(set(violations))

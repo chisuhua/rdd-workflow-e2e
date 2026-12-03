@@ -57,12 +57,15 @@ class ExpansionGateTest(unittest.TestCase):
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.frame, "pilot-010")
 
-    def test_real_repo_frame_allows(self):
-        """真实仓当前态：pilot-008 未冻结 ⇒ 对扩量放行（现状复核，不是恒真——帧变了它会跟着变）。"""
-        decision = expansion_gate.expansion_allowed(
-            ["harness/criteria/cases/cap-005.json"])
-        self.assertEqual(decision.frame, "pilot-008")
-        self.assertTrue(decision.allowed)
+    def test_real_repo_frame_decides_from_frame(self):
+        """真实仓现状：判定必须**等于最新帧的 freeze_expansion**（关系式，不钉帧号——
+        B 段新帧落地日此断言随帧自动成立，不会撞无关红）。"""
+        latest = expansion_gate.latest_frame()
+        self.assertIsNotNone(latest, "真实仓应有审计帧")
+        pilot, record = latest
+        decision = expansion_gate.expansion_allowed(["harness/criteria/cases/cap-005.json"])
+        self.assertEqual(decision.allowed, not bool(record.get("freeze_expansion")))
+        self.assertEqual(decision.frame, pilot)
 
 
 class CliWiringTest(unittest.TestCase):

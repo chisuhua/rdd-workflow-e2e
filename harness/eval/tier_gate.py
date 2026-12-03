@@ -100,9 +100,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.tier == "contract":
         result = run_pr_gate(Path(args.cases_dir))
+    elif args.tier == "capability":
+        result = run_nightly_gate(Path(args.cases_dir))
     else:
-        result = _run_gate(Path(args.cases_dir), args.tier,
-                           empty_is_red=(args.tier != "capability"))
+        result = _run_gate(Path(args.cases_dir), args.tier, empty_is_red=True)
     print(f"tier: {result['tier']}")
     if "capability_set_size" in result:
         print(f"capability_set_size: {result['capability_set_size']}")

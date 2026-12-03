@@ -97,16 +97,21 @@ class NightlyTest(unittest.TestCase):
         self.assertEqual(m1[0].read_bytes(), m2[0].read_bytes(),
                          "固定快照两次运行 metrics.json 必须字节一致")
 
-    def test_empty_capability_unarmed(self):
-        """真实集 capability 成员 = 0 ⇒ 产物含 capability_set_size:0 + armed:false + blocked 字样。"""
+    def test_unarmed_follows_real_capability_selection(self):
+        """关系式（不钉集大小——B/容器期首条 capability case 落地日自动随动）：
+        夜间产物的 size == `select_by_tier(真实集, capability)` ∧ armed == (size>0) ∧
+        real_sampling 恒 blocked（不得用「门存在」冒充「门会跑真跑」）。"""
+        sys.path.insert(0, str(REPO))
+        from harness.eval import cases as cases_mod  # noqa: E402
         db = self.tmp / "opencode.db"
         _synthetic_db(db)
         proc = self._run({"OPENCODE_DB": str(db)})
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         run = self._runs()[-1].parent
         cap = json.loads((run / "nightly-capability.json").read_text())
-        self.assertEqual(cap["capability_set_size"], 0)
-        self.assertFalse(cap["armed"])
+        expect = set(cases_mod.select_by_tier(REPO / "harness" / "criteria" / "cases", "capability"))
+        self.assertEqual(cap["capability_set_size"], len(expect))
+        self.assertEqual(cap["armed"], bool(expect))
         self.assertTrue(cap["real_sampling"].startswith("blocked"))
         self.assertFalse(cap["failed_ids"])
 

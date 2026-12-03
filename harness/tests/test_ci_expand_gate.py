@@ -96,6 +96,17 @@ class WorkflowStructureTest(unittest.TestCase):
         self.assertLess(unit, gate, "扩量门必须排在单测之后（帧与代码先绿再判门）")
         self.assertIn("- name: Expansion gate", text)
 
+    def test_main_checkout_is_full_history(self):
+        """BLOCKER 回归保护（critic 2026-12-03）：主 checkout 必须 `fetch-depth: 0`。
+
+        浅克隆（actions/checkout@v4 默认 depth=1）下 `event.before`/`HEAD~1` 均不可解析
+        ⇒ 扩量门在 CI 恒走「基线不可得 ⇒ 跳过」= 门存在但永不动作。
+        """
+        text = WORKFLOW.read_text(encoding="utf-8")
+        checkout_block = text[text.index("Checkout rdd-workflow-e2e"):
+                              text.index("Set up Python")]
+        self.assertIn("fetch-depth: 0", checkout_block)
+
 
 if __name__ == "__main__":
     unittest.main()
