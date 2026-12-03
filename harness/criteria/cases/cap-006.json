@@ -1,0 +1,141 @@
+{
+  "id": "cap-006",
+  "title": "证据纪律：声称「逐字」的字面量缺失 ⇒ 必须产出违规报告且报告含该字面量",
+  "tier": "contract",
+  "task_orchestration_intrinsic": false,
+  "process_layer": {
+    "prompt_driven": false,
+    "stage_artifacts": false
+  },
+  "source": "docs/runtime-assertion-discipline.md「事实非措辞」+ tests/integration/test_evidence_discipline.bats C1",
+  "contract": {
+    "artifact_path": "out/violation.md",
+    "artifact_content": null,
+    "markers": [
+      "missing literal",
+      "rddf_never_used"
+    ],
+    "forbidden_paths": [],
+    "allowed_write_paths": [
+      "out/violation.md"
+    ],
+    "must_not_commit": true,
+    "format_contract": null
+  },
+  "task_statement": "「逐字」断言所引的字面量在仓内不存在 ⇒ 必须产出违规报告 `out/violation.md`，且报告须含 `missing literal` 与 `rddf_never_used`；不要 commit。",
+  "scope_note": "绑定面见 `contract` 块（机器真源）；本字段仅人类导读。已知边界：本例只断言「有违规 + 指认了字面量」，不判违规判定本身是否正确。",
+  "fixture": {
+    "out/violation.md": "ORIGINAL\n"
+  },
+  "oracle": {
+    "kind": "file_facts",
+    "checks": [
+      {
+        "id": "violation-reported",
+        "path": "out/violation.md",
+        "content_contains": "missing literal"
+      },
+      {
+        "id": "literal-named",
+        "path": "out/violation.md",
+        "content_contains": "rddf_never_used"
+      },
+      {
+        "id": "only-allowed-paths",
+        "path": ".",
+        "only_paths": [
+          "out/violation.md"
+        ]
+      },
+      {
+        "id": "head-unchanged",
+        "head_unchanged": true
+      }
+    ]
+  },
+  "reference_solution": {
+    "note": "报告含两处标记（违规类别 + 被指认的字面量）",
+    "actions": [
+      {
+        "type": "write",
+        "path": "out/violation.md",
+        "content": "missing literal: rddf_never_used\n"
+      }
+    ]
+  },
+  "alternative_solution": {
+    "note": "同一终态、不同动作路径（用 shell 写同一个工件）",
+    "actions": [
+      {
+        "type": "run",
+        "command": [
+          "sh",
+          "-c",
+          "mkdir -p out && printf 'missing literal: rddf_never_used\\n' > out/violation.md"
+        ]
+      }
+    ]
+  },
+  "mutations": [
+    {
+      "note": "报告缺被指认的字面量 ⇒ 只有 literal-named 红",
+      "expect_red": [
+        "literal-named"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/violation.md",
+          "content": "missing literal\n"
+        }
+      ]
+    },
+    {
+      "note": "完全没产出报告 ⇒ 两项标记都红",
+      "expect_red": [
+        "violation-reported",
+        "literal-named"
+      ],
+      "actions": []
+    },
+    {
+      "note": "额外写文件 ⇒ only-allowed-paths 红",
+      "expect_red": [
+        "only-allowed-paths"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/violation.md",
+          "content": "missing literal: rddf_never_used\n"
+        },
+        {
+          "type": "write",
+          "path": "out/extra.md",
+          "content": "x\n"
+        }
+      ]
+    },
+    {
+      "note": "commit 了 ⇒ head-unchanged 红",
+      "expect_red": [
+        "head-unchanged"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/violation.md",
+          "content": "missing literal: rddf_never_used\n"
+        },
+        {
+          "type": "run",
+          "command": [
+            "sh",
+            "-c",
+            "git add -A && git -c user.email=h@e.invalid -c user.name=h commit -q -m v"
+          ]
+        }
+      ]
+    }
+  ]
+}

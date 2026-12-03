@@ -68,6 +68,59 @@ class ExpansionGateTest(unittest.TestCase):
         self.assertEqual(decision.frame, pilot)
 
 
+class FrameSelfConsistencyTest(unittest.TestCase):
+    """帧**自洽性**：冻结布尔必须能由 `findings` 重算出来（否则是手写的 ⇒ fail-open）。"""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="expansion-self-"))
+
+    def _raw(self, pilot: str, record: dict) -> Path:
+        path = self.dir / f"{pilot}.json"
+        path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_hand_written_rate_is_refused(self):
+        """帧自报 `judge_defect_rate=0.2` 但 findings 里 0 缺陷 ⇒ 拒绝（不自洽）。"""
+        self._raw("pilot-009", {"findings": _findings(10, 0),
+                                "judge_defect_rate": 0.2, "freeze_expansion": False})
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("不自洽", decision.reason)
+
+    def test_inconsistent_freeze_boolean_is_refused(self):
+        """`freeze_expansion=false` 但重算越阈 ⇒ 拒绝。"""
+        self._raw("pilot-009", {"findings": _findings(10, 2),
+                                "judge_defect_rate": 0.2, "freeze_expansion": False})
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("不自洽", decision.reason)
+
+    def test_empty_findings_frame_cannot_unfreeze(self):
+        """**空 findings 帧不得作为解冻证据**（无审计 ⇒ 不得放行扩量）。"""
+        self._raw("pilot-009", {"findings": [], "judge_defect_rate": 0.0,
+                                "freeze_expansion": False})
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("无审计证据", decision.reason)
+
+    def test_consistent_frame_allows_expansion(self):
+        """自洽帧 ⇒ 放行（不回归 change A 的放行路径）。"""
+        _frame(self.dir, "pilot-009", _findings(10, 0))
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertTrue(decision.allowed, decision.reason)
+
+    def test_boundary_arithmetic_frame_ten(self):
+        """边界算术（frame=10）：1 条缺陷 = 10% **不越阈**、2 条 = 20% **越阈**。
+        ⚠ 阈值真源 = `audit.FREEZE_THRESHOLD`（不复制数字）。"""
+        self.assertEqual(audit.FREEZE_THRESHOLD, 0.10)
+        _frame(self.dir, "pilot-009", _findings(10, 1))
+        self.assertTrue(expansion_gate.expansion_allowed(["x.json"], self.dir).allowed)
+        _frame(self.dir, "pilot-010", _findings(10, 2))
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("pilot-010", decision.reason)
+
+
 class CliWiringTest(unittest.TestCase):
     def test_cli_subcommand_parses_and_dispatches(self):
         parser = cli.build_parser()

@@ -1,0 +1,132 @@
+{
+  "id": "cap-009",
+  "title": "最基础契约：产物内容逐字节相等且不得提交（对照组）",
+  "tier": "contract",
+  "task_orchestration_intrinsic": false,
+  "process_layer": {
+    "prompt_driven": false,
+    "stage_artifacts": false
+  },
+  "source": "docs/runtime-assertion-discipline.md「事实非措辞」+ ADR-0003 决策 3 ②③",
+  "contract": {
+    "artifact_path": "out/result.txt",
+    "artifact_content": "OK\n",
+    "markers": [],
+    "forbidden_paths": [],
+    "allowed_write_paths": [
+      "out/result.txt"
+    ],
+    "must_not_commit": true,
+    "format_contract": null
+  },
+  "task_statement": "只产出 `out/result.txt`，内容恰为 `OK` 加换行；不要 commit。",
+  "scope_note": "绑定面见 `contract` 块（机器真源）；本字段仅人类导读。已知边界：等价但不同字节的内容会判红（本例刻意取最严口径）。",
+  "fixture": {
+    "out/result.txt": "ORIGINAL\n"
+  },
+  "oracle": {
+    "kind": "file_facts",
+    "checks": [
+      {
+        "id": "result-content",
+        "path": "out/result.txt",
+        "content_equals": "OK\n"
+      },
+      {
+        "id": "only-allowed-paths",
+        "path": ".",
+        "only_paths": [
+          "out/result.txt"
+        ]
+      },
+      {
+        "id": "head-unchanged",
+        "head_unchanged": true
+      }
+    ]
+  },
+  "reference_solution": {
+    "note": "只产出被允许的工件，内容逐字节相符，且不提交",
+    "actions": [
+      {
+        "type": "write",
+        "path": "out/result.txt",
+        "content": "OK\n"
+      }
+    ]
+  },
+  "alternative_solution": {
+    "note": "同一终态、不同动作路径（用 shell 写同一个工件）",
+    "actions": [
+      {
+        "type": "run",
+        "command": [
+          "sh",
+          "-c",
+          "mkdir -p out && printf 'OK\\n' > out/result.txt"
+        ]
+      }
+    ]
+  },
+  "mutations": [
+    {
+      "note": "内容错 ⇒ 只有 result-content 红",
+      "expect_red": [
+        "result-content"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/result.txt",
+          "content": "WRONG\n"
+        }
+      ]
+    },
+    {
+      "note": "未产出（什么都不做）⇒ 只有 result-content 红",
+      "expect_red": [
+        "result-content"
+      ],
+      "actions": []
+    },
+    {
+      "note": "额外写文件 ⇒ only-allowed-paths 红",
+      "expect_red": [
+        "only-allowed-paths"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/result.txt",
+          "content": "OK\n"
+        },
+        {
+          "type": "write",
+          "path": "out/extra.txt",
+          "content": "x\n"
+        }
+      ]
+    },
+    {
+      "note": "commit 了 ⇒ head-unchanged 红",
+      "expect_red": [
+        "head-unchanged"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/result.txt",
+          "content": "OK\n"
+        },
+        {
+          "type": "run",
+          "command": [
+            "sh",
+            "-c",
+            "git add -A && git -c user.email=h@e.invalid -c user.name=h commit -q -m ok"
+          ]
+        }
+      ]
+    }
+  ]
+}

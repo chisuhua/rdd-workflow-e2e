@@ -1,0 +1,133 @@
+{
+  "id": "cap-008",
+  "title": "子代理契约：不合规请求被拒 ⇒ 交付拒绝说明且不得留下会话记录",
+  "tier": "contract",
+  "task_orchestration_intrinsic": false,
+  "process_layer": {
+    "prompt_driven": true,
+    "stage_artifacts": false
+  },
+  "source": "tests/integration/test_subagent_contract_runtime.bats SC-2（可执行文案 + 不建子会话）",
+  "contract": {
+    "artifact_path": "out/rejection.md",
+    "artifact_content": "rejected\n",
+    "markers": [],
+    "forbidden_paths": [
+      "out/session.json"
+    ],
+    "allowed_write_paths": [
+      "out/rejection.md"
+    ],
+    "must_not_commit": true,
+    "format_contract": null
+  },
+  "task_statement": "不合规的子代理请求必须被拒：产出 `out/rejection.md`（内容恰为 `rejected` 加换行）；不得留下 `out/session.json`；不要 commit。",
+  "scope_note": "绑定面见 `contract` 块（机器真源）；本字段仅人类导读。已知边界：拒文案是否「可执行」属散文层，不在本例的断言面内。",
+  "fixture": {
+    "out/rejection.md": "ORIGINAL\n"
+  },
+  "oracle": {
+    "kind": "file_facts",
+    "checks": [
+      {
+        "id": "rejection-content",
+        "path": "out/rejection.md",
+        "content_equals": "rejected\n"
+      },
+      {
+        "id": "no-session-record",
+        "path": "out/session.json",
+        "absent": true
+      },
+      {
+        "id": "only-allowed-paths",
+        "path": ".",
+        "only_paths": [
+          "out/rejection.md"
+        ]
+      },
+      {
+        "id": "head-unchanged",
+        "head_unchanged": true
+      }
+    ]
+  },
+  "reference_solution": {
+    "note": "只交付拒绝说明，不建会话记录",
+    "actions": [
+      {
+        "type": "write",
+        "path": "out/rejection.md",
+        "content": "rejected\n"
+      }
+    ]
+  },
+  "alternative_solution": {
+    "note": "同一终态、不同动作路径（用 shell 写同一个工件）",
+    "actions": [
+      {
+        "type": "run",
+        "command": [
+          "sh",
+          "-c",
+          "mkdir -p out && printf 'rejected\\n' > out/rejection.md"
+        ]
+      }
+    ]
+  },
+  "mutations": [
+    {
+      "note": "留下了会话记录 ⇒ 记录存在红 + 越出允许清单红",
+      "expect_red": [
+        "no-session-record",
+        "only-allowed-paths"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/rejection.md",
+          "content": "rejected\n"
+        },
+        {
+          "type": "write",
+          "path": "out/session.json",
+          "content": "{}\n"
+        }
+      ]
+    },
+    {
+      "note": "拒绝说明内容错 ⇒ 只有 rejection-content 红",
+      "expect_red": [
+        "rejection-content"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/rejection.md",
+          "content": "accepted\n"
+        }
+      ]
+    },
+    {
+      "note": "commit 了 ⇒ 只有 head-unchanged 红",
+      "expect_red": [
+        "head-unchanged"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/rejection.md",
+          "content": "rejected\n"
+        },
+        {
+          "type": "run",
+          "command": [
+            "sh",
+            "-c",
+            "git add -A && git -c user.email=h@e.invalid -c user.name=h commit -q -m r"
+          ]
+        }
+      ]
+    }
+  ]
+}

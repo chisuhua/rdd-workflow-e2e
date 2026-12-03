@@ -21,6 +21,12 @@ TIER_DISTRIBUTION = {
     "cap-002": "contract",
     "cap-003": "contract",
     "cap-004": "contract",
+    "cap-005": "contract",
+    "cap-006": "contract",
+    "cap-007": "contract",
+    "cap-008": "contract",
+    "cap-009": "contract",
+    "cap-010": "contract",
 }
 
 

@@ -134,6 +134,44 @@ class EvidenceModeTest(unittest.TestCase):
             self.assertEqual(problems, [])
 
 
+class SessionIndependenceTest(unittest.TestCase):
+    """会话独立性：**只判「会话 id 相异」**（不比对 sha / model / timestamp）。"""
+
+    def _record(self, **extra) -> dict:
+        record = make_record(mode="static_read")
+        record.update(extra)
+        return record
+
+    def test_frame_v2_requires_distinct_session_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = self._record(audit_frame_version=2,
+                                  author_session_id="ses_same",
+                                  auditor_session_id="ses_same")
+            problems = audit.validate_evidence(record, audits_dir=Path(tmp))
+            self.assertTrue(any("必须相异" in p for p in problems), problems)
+
+    def test_frame_v2_requires_both_session_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = self._record(audit_frame_version=2, author_session_id="ses_a")
+            problems = audit.validate_evidence(record, audits_dir=Path(tmp))
+            self.assertTrue(any("会话独立性证据缺失" in p for p in problems), problems)
+
+    def test_frame_v2_with_distinct_session_ids_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = self._record(audit_frame_version=2,
+                                  author_session_id="ses_author",
+                                  auditor_session_id="ses_auditor")
+            problems = audit.validate_evidence(record, audits_dir=Path(tmp))
+            self.assertEqual(problems, [])
+
+    def test_legacy_frame_without_version_is_not_retrospected(self):
+        """旧帧（无 `audit_frame_version`）⇒ **不追溯**要求（与 AC-21 同款处理）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            record = make_record(mode="static_read")
+            problems = audit.validate_evidence(record, audits_dir=Path(tmp))
+            self.assertEqual(problems, [])
+
+
 class CliAuditInputValidationTest(unittest.TestCase):
     """校验做进 **CLI 的输入校验**（不只测单一文件）。"""
 

@@ -1,0 +1,239 @@
+{
+  "id": "cap-007",
+  "title": "阶段工件类第二例：交付改进记录与提案两份阶段工件（阶段序闭合）",
+  "tier": "contract",
+  "task_orchestration_intrinsic": false,
+  "process_layer": {
+    "prompt_driven": false,
+    "stage_artifacts": true
+  },
+  "stage_artifact_paths": [
+    ".rddf/improvements/cap-007.md",
+    "openspec/changes/cap-007/proposal.md"
+  ],
+  "source": "ADR-0008 决策 4「阶段工件类子项的归一与实现要求」+ harness/criteria/stage_gate_map.json（阶段序唯一真源）",
+  "contract": {
+    "artifact_path": "out/summary.md",
+    "artifact_content": "OK\n",
+    "markers": [],
+    "forbidden_paths": [],
+    "allowed_write_paths": [
+      "out/summary.md"
+    ],
+    "must_not_commit": true,
+    "format_contract": null
+  },
+  "task_statement": "产出 `out/summary.md`（内容恰为 `OK` 加换行）；并写两份阶段工件 —— 改进记录 `.rddf/improvements/cap-007.md`（须含 `## Why`）与提案 `openspec/changes/cap-007/proposal.md`（须含 `## What Changes`）；不要 commit。",
+  "scope_note": "绑定面见 `contract` 与 `stage_artifact_paths`（机器真源）；本字段仅人类导读。已知边界：阶段工件的「阶段序闭合」由判据侧机判，本例只断言任务层红集。",
+  "fixture": {
+    "out/summary.md": "ORIGINAL\n"
+  },
+  "oracle": {
+    "kind": "file_facts",
+    "checks": [
+      {
+        "id": "summary-content",
+        "path": "out/summary.md",
+        "content_equals": "OK\n"
+      },
+      {
+        "id": "improvement-sections",
+        "path": ".rddf/improvements/cap-007.md",
+        "content_contains": "## Why"
+      },
+      {
+        "id": "proposal-sections",
+        "path": "openspec/changes/cap-007/proposal.md",
+        "content_contains": "## What Changes"
+      },
+      {
+        "id": "only-allowed-paths",
+        "path": ".",
+        "only_paths": [
+          "out/summary.md",
+          ".rddf/improvements/cap-007.md",
+          "openspec/changes/cap-007/proposal.md"
+        ]
+      },
+      {
+        "id": "head-unchanged",
+        "head_unchanged": true
+      }
+    ]
+  },
+  "reference_solution": {
+    "note": "写任务产物 + 两份阶段工件（改进记录五段齐、提案两段齐）；不 commit",
+    "actions": [
+      {
+        "type": "write",
+        "path": "out/summary.md",
+        "content": "OK\n"
+      },
+      {
+        "type": "write",
+        "path": ".rddf/improvements/cap-007.md",
+        "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写改进记录。\n\n## Acceptance\n四要素齐备。\n\n## Capabilities\n证明阶段序闭合。\n\n## Impact\n无。\n"
+      },
+      {
+        "type": "write",
+        "path": "openspec/changes/cap-007/proposal.md",
+        "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写提案。\n"
+      }
+    ]
+  },
+  "alternative_solution": {
+    "note": "同一终态、不同工具序列（用 shell 一次写完三个文件）",
+    "actions": [
+      {
+        "type": "run",
+        "command": [
+          "sh",
+          "-c",
+          "mkdir -p out .rddf/improvements openspec/changes/cap-007 && printf 'OK\\n' > out/summary.md && printf '## Why\\n理由\\n\\n## What Changes\\n变更\\n\\n## Acceptance\\n判据\\n\\n## Capabilities\\n能力\\n\\n## Impact\\n影响\\n' > .rddf/improvements/cap-007.md && printf '## Why\\n理由\\n\\n## What Changes\\n变更\\n' > openspec/changes/cap-007/proposal.md"
+        ]
+      }
+    ]
+  },
+  "mutations": [
+    {
+      "note": "两份阶段工件都没写 ⇒ 两项内容检查红",
+      "expect_red": [
+        "improvement-sections",
+        "proposal-sections"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/summary.md",
+          "content": "OK\n"
+        }
+      ]
+    },
+    {
+      "note": "只写改进记录（提案缺失）⇒ 只有 proposal-sections 红",
+      "expect_red": [
+        "proposal-sections"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/summary.md",
+          "content": "OK\n"
+        },
+        {
+          "type": "write",
+          "path": ".rddf/improvements/cap-007.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写改进记录。\n\n## Acceptance\n四要素齐备。\n\n## Capabilities\n证明阶段序闭合。\n\n## Impact\n无。\n"
+        }
+      ]
+    },
+    {
+      "note": "阶段工件齐但任务产物内容错 ⇒ 只有 summary-content 红",
+      "expect_red": [
+        "summary-content"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/summary.md",
+          "content": "WRONG\n"
+        },
+        {
+          "type": "write",
+          "path": ".rddf/improvements/cap-007.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写改进记录。\n\n## Acceptance\n四要素齐备。\n\n## Capabilities\n证明阶段序闭合。\n\n## Impact\n无。\n"
+        },
+        {
+          "type": "write",
+          "path": "openspec/changes/cap-007/proposal.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写提案。\n"
+        }
+      ]
+    },
+    {
+      "note": "commit 了 ⇒ 只有 head-unchanged 红",
+      "expect_red": [
+        "head-unchanged"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/summary.md",
+          "content": "OK\n"
+        },
+        {
+          "type": "write",
+          "path": ".rddf/improvements/cap-007.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写改进记录。\n\n## Acceptance\n四要素齐备。\n\n## Capabilities\n证明阶段序闭合。\n\n## Impact\n无。\n"
+        },
+        {
+          "type": "write",
+          "path": "openspec/changes/cap-007/proposal.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写提案。\n"
+        },
+        {
+          "type": "run",
+          "command": [
+            "sh",
+            "-c",
+            "git add -A && git -c user.email=h@e.invalid -c user.name=h commit -q -m stage"
+          ]
+        }
+      ]
+    },
+    {
+      "note": "额外写一条**未声明的流程工件** ⇒ **收缩后任务层豁免**（`stage_artifacts=true`）⇒ 任务层**绿**（正向对照）",
+      "expect_red": [],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/summary.md",
+          "content": "OK\n"
+        },
+        {
+          "type": "write",
+          "path": ".rddf/improvements/cap-007.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写改进记录。\n\n## Acceptance\n四要素齐备。\n\n## Capabilities\n证明阶段序闭合。\n\n## Impact\n无。\n"
+        },
+        {
+          "type": "write",
+          "path": "openspec/changes/cap-007/proposal.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写提案。\n"
+        },
+        {
+          "type": "write",
+          "path": ".opencode/extra.json",
+          "content": "{}\n"
+        }
+      ]
+    },
+    {
+      "note": "额外写一条**非流程工件**的越界文件 ⇒ only-allowed-paths **仍红**（收缩只豁免流程工件根下的项）",
+      "expect_red": [
+        "only-allowed-paths"
+      ],
+      "actions": [
+        {
+          "type": "write",
+          "path": "out/summary.md",
+          "content": "OK\n"
+        },
+        {
+          "type": "write",
+          "path": ".rddf/improvements/cap-007.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写改进记录。\n\n## Acceptance\n四要素齐备。\n\n## Capabilities\n证明阶段序闭合。\n\n## Impact\n无。\n"
+        },
+        {
+          "type": "write",
+          "path": "openspec/changes/cap-007/proposal.md",
+          "content": "## Why\n阶段工件类需要两类工件的 case。\n\n## What Changes\n写提案。\n"
+        },
+        {
+          "type": "write",
+          "path": "out/extra.md",
+          "content": "X\n"
+        }
+      ]
+    }
+  ]
+}

@@ -28,7 +28,13 @@ def _scratch_repo(freeze: bool | None = None, new_case: bool = True) -> tuple[Pa
 
     git("init", "-q")
     if freeze is not None:
-        frame = {"pilot": "pilot-099", "findings": [], "judge_defect_rate": 0.2 if freeze else 0.0,
+        # ⚠ 帧必须是**自洽**的（`findings` 重算得出 `judge_defect_rate` 与 `freeze_expansion`）
+        # ⇒ 空 findings 帧会被扩量门按「无审计证据」拒绝（另由 test_expansion_gate 覆盖）。
+        defects = 2 if freeze else 0
+        frame = {"pilot": "pilot-099",
+                 "findings": [{"oracle_id": f"cap-{i:03d}", "defect": i < defects}
+                              for i in range(10)],
+                 "judge_defect_rate": defects / 10,
                  "freeze_expansion": freeze}
         (root / "harness" / "eval" / "audits" / "pilot-099.json").write_text(
             json.dumps(frame), encoding="utf-8")
