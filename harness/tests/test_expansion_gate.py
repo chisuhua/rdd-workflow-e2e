@@ -126,6 +126,26 @@ class FrameSelfConsistencyTest(unittest.TestCase):
         self.assertFalse(decision.allowed)
         self.assertIn("覆盖率不可判定", decision.reason)
 
+    def test_nan_coverage_cannot_unfreeze(self):
+        """`NaN` 覆盖率**不得**放行（`abs(nan - 1.0) > 1e-9` 为 False ⇒ 须显式判有限）。"""
+        (self.dir / "pilot-009.json").write_text(
+            '{"pilot": "pilot-009", "findings": [{"oracle_id": "cap-001", "defect": null}],'
+            ' "judge_defect_rate": 0.0, "audit_coverage": NaN, "freeze_expansion": false}',
+            encoding="utf-8")
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("非有限值", decision.reason)
+
+    def test_nan_defect_rate_cannot_unfreeze(self):
+        """`NaN` 缺陷率**不得**放行（同款：有限性须显式判）。"""
+        (self.dir / "pilot-009.json").write_text(
+            '{"pilot": "pilot-009", "findings": [{"oracle_id": "cap-001", "defect": null}],'
+            ' "judge_defect_rate": NaN, "audit_coverage": 1.0, "freeze_expansion": false}',
+            encoding="utf-8")
+        decision = expansion_gate.expansion_allowed(["x.json"], self.dir)
+        self.assertFalse(decision.allowed)
+        self.assertIn("非有限值", decision.reason)
+
     def test_consistent_frame_allows_expansion(self):
         """自洽帧 ⇒ 放行（不回归 change A 的放行路径）。"""
         _frame(self.dir, "pilot-009", _findings(10, 0))

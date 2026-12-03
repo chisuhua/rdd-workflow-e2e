@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,8 +68,11 @@ def frame_self_consistent(record: dict) -> tuple[bool, str]:
         coverage_value = float(coverage)
     except (TypeError, ValueError):
         return False, f"帧自报 audit_coverage={coverage!r} 不可解析 ⇒ 不得作为解冻依据"
+    if not math.isfinite(coverage_value):
+        # ⚠ `NaN` / `inf`：`abs(nan - 1.0) > 1e-9` 为 False ⇒ 不加此判会被**放行**。
+        return False, f"帧自报 audit_coverage={coverage!r} 非有限值 ⇒ 不得作为解冻依据"
     if abs(coverage_value - 1.0) > 1e-9:
-        return False, (f"帧 audit_coverage={coverage_value} < 1 ⇒ 非 100% 审计"
+        return False, (f"帧 audit_coverage={coverage_value} ≠ 1 ⇒ 非 100% 审计"
                        "（ADR-0003 决策 4）⇒ 不得作为解冻依据")
     defects = sum(1 for f in findings if f.get("defect"))
     rate = defects / len(findings)
@@ -78,6 +82,8 @@ def frame_self_consistent(record: dict) -> tuple[bool, str]:
             declared_value = float(declared)
         except (TypeError, ValueError):
             return False, f"帧自报 judge_defect_rate={declared!r} 不可解析 ⇒ 帧不自洽"
+        if not math.isfinite(declared_value):
+            return False, f"帧自报 judge_defect_rate={declared!r} 非有限值 ⇒ 帧不自洽"
         if abs(declared_value - rate) > 1e-9:
             return False, (f"帧自报 judge_defect_rate={declared_value} 与 findings 重算 {rate} "
                            "不符 ⇒ 帧不自洽")

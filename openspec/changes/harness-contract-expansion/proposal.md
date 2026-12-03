@@ -82,7 +82,7 @@ change A（`harness-eval-tier-gates`，2026-12-03 归档）完成了**分层门�
 - [ ] **AC-C2** 跨版本配对**自动拒绝**：同一报告的多个输入 run 的 `taskset.schema_version` / `taskset.taskset_version` 两两相等，否则 `report.build` 抛 `ReportError`。
 - [ ] **AC-C3** 拒绝**只做输入之间的两两比对**，**不得**与仓内当前哈希比较（否则历史 fixture 全红）。
 - [ ] **AC-C4** 生产路径产出的 fixture **必须携带**版本标记（`projection.to_report_fixture` 写入 `taskset` 段）。
-- [ ] **AC-C5** `taskset` 段**非空**却缺版本键（键名拼错 / 声明残缺）⇒ **拒绝**；`taskset` 段**整体为空**才是「未声明」（历史 fixture 形态）⇒ 放行且 `cross_boundary` 如实声明「未被机判」。
+- [ ] **AC-C5** `taskset` 段**非空**却缺版本键或版本键的值为 **null**（键名拼错 / 声明残缺）⇒ **拒绝**；`taskset` 段**整体为空**才是「未声明」（历史 fixture 形态）⇒ 放行且 `cross_boundary` 如实声明「未被机判」。
 
 ### D. baseline 迁移 + 冻结消费者
 
@@ -92,7 +92,7 @@ change A（`harness-eval-tier-gates`，2026-12-03 归档）完成了**分层门�
 - [ ] **AC-D4** 审计帧**自洽性**：`expansion_gate` 必须由 `findings` **重算** `judge_defect_rate` 与 `freeze_expansion`；与帧内自报值不一致 ⇒ **拒绝**（fail-closed，不得只读自报布尔）。
 - [ ] **AC-D5** **空 findings 帧不得作为解冻证据**（无审计 ⇒ 不得放行扩量）。
 - [ ] **AC-D6** 中途冻结剧本写入 design.md（分批发案策略 + ①② 不随扩量失败回滚）。
-- [ ] **AC-D7** 授权扩量的帧必须是 **100% 审计**（ADR-0003 决策 4「进入 A/B 前 100% 审计」）：`audit_coverage` 缺失 ⇒ **拒绝**（覆盖率不可判定）；`audit_coverage < 1` ⇒ **拒绝** ⇒ 「只审了没缺陷的那一半」的帧**不得**放行扩量。
+- [ ] **AC-D7** 授权扩量的帧必须是 **100% 审计**（ADR-0003 决策 4「进入 A/B 前 100% 审计」）：`audit_coverage` 缺失 ⇒ **拒绝**（覆盖率不可判定）；`audit_coverage` **不可解析或非有限**（如 `NaN` / `inf`）⇒ **拒绝**；`audit_coverage ≠ 1` ⇒ **拒绝** ⇒ 「只审了没缺陷的那一半」的帧**不得**放行扩量。（`judge_defect_rate` 同款：非有限 ⇒ 拒绝。）
 
 ### E. 100% 审计 + 会话独立性
 

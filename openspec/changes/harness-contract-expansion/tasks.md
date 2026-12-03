@@ -36,6 +36,7 @@
 - [x] **T3.14** **critic 第 1 轮处置**（APPROVE_WITH_CONDITIONS / mergeable / **无 BLOCKER**）：① 修我自己的事实错误 —— design.md §3.1 第 5 条的「作废 ⇒ 自锁」算术**不成立**（冻结判定只读最新帧）⇒ 该论据删除，结论改由三条独立理由支撑；② `audit.py` 模块 docstring 加 dated 标注（处方分叉 + 债号）；③ `oracle.py` 的 #22 归因更正（NIT）；④ `projection.py` 补命名空间提示（NIT）；⑤ known-gaps #25 状态同步「已闭合」（NIT）。
 - [x] **T3.15** **两处 fail-closed 缺口补齐**（critic focus #2/#3 引出 + 自查发现）：① 扩量门新增「授权扩量的帧必须是 **100% 审计**」（`audit_coverage` 缺失或 < 1 ⇒ 拒绝；ADR-0003 决策 4）⇒ **AC-D7**；② `report.check_version_pairing` 新增「`taskset` 段非空却缺版本键 ⇒ 拒绝」（防键名拼错静默落入「未声明」）⇒ **AC-C5**。
 - [x] **T3.16** **architect 更正债登记**（critic SHOULD_FIX #2）：`ADR-0008` 决策 4 的 backlog 行、`ADR-0005` §3 的 `criteria_version` 定义行、`ADR-0005` §1 的「作废」处方分叉 ⇒ 三处 stale/分叉登记为 known-gaps **#28**（归属 architect；本仓**不改 ADR 正文**）。
+- [x] **T3.17** **critic 第 2 轮处置**（APPROVE_WITH_CONDITIONS / mergeable / **无 BLOCKER**）：① **被删除的错误论据在审计帧里存活** ⇒ `pilot-009.json` 的 `voided_cases_note` + `pilot-009.md` 改为**三条独立理由**并加 dated 更正标注（findings 本体不动）；② `NaN` / `inf` 放行面 ⇒ 覆盖率与缺陷率均加 `math.isfinite` 判据；③ 拒绝文案「< 1」改为「≠ 1」（校验是 ≠1，文案只断言了一个方向）；④ 版本声明完整性按 **null 值同缺键**处理（null 永不参与比对 ⇒ 放过则报告隐含声称「配对已机判」）；⑤ design.md §3.1 ② 的 `:95` 引用更正（`:95` 是**抽检条款**，非正式集规模下限）。
 
 ## 批次 ④ — 回归与总账（AC-F1..AC-F3 / AC-D6）
 

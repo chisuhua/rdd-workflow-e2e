@@ -18,7 +18,7 @@
   "freeze_expansion": false,
   "freeze_arithmetic_note": "judge_defect_rate = 1/10 = 0.1；阈值比较是 `>` 非 `>=`（audit.FREEZE_THRESHOLD = 0.10）⇒ 0.1 > 0.1 **不成立** ⇒ **不冻结**。⚠ 这正是「批次规模 = 10 是为容忍恰好 1 条审计缺陷而设计」的算术后果（design.md §2）；若帧构成是「新 6 条单独成帧」则 1/6 = 16.7% 会冻结 ⇒ 帧构成钉死单帧。",
   "voided_cases": [],
-  "voided_cases_note": "本轮**未作废**任何 case：cap-003 的缺陷**未消解**但**如实登记**（见 findings）。作废会使正式集降到 9 条（与本 change「扩到 10 条」冲突），且作废后（9 findings / 1 defect = 11.1%）反而**越阈 ⇒ 冻结** ⇒ 自锁 ⇒ 保留 case + 如实记缺陷 + 登记 known-gaps #27。",
+  "voided_cases_note": "本轮**未作废**任何 case：cap-003 的缺陷**未消解**但**如实登记**（见 findings）。未作废的三条**独立**理由：① **作废不消解残留面** —— 绕过源于「文件终态等价类」，换一条 case 覆盖同一行为仍需同样的 fixture ⇒ 同样的绕过面；② **作废与本 change 的目标直接冲突** —— 正式集降到 9 条 ⇒ AC-A1「扩到 10 条」不成立（⚠ ADR-0003 Verification `:95` 要求「对 5 条用例删除其受约束要素 ⇒ 变红」⇒ 10 条满足该**抽检条款**；`:95` **不是**正式集规模下限）；③ **作废无机械语义** —— `voided_cases` 无消费者 ⇒ 真正的作废 = 移出 `harness/criteria/cases/` + 同步 `TIER_DISTRIBUTION` ⇒ 那是删掉一条已审计过的判据，信息损失大于「保留 + 如实记缺陷 + 登记缺口」。⇒ 保留 case + 如实记缺陷 + 登记 known-gaps #27。⚠ **2026-12-03 更正**（critic 第 2 轮指出）：本 note 原写的「作废后（9 findings / 1 defect = 11.1%）反而**越阈 ⇒ 冻结** ⇒ 自锁」**不成立** —— 冻结判定只读**最新帧**（作废不改本帧的 `findings`）⇒ 缺陷率仍是 1/10 = 10% ⇒ 仍**不冻结**；且「把 case 移出分母却把缺陷留在分子」不是合法算术 ⇒ 该论据**已删除**，理由改由 ①②③ 支撑。",
   "prior_defect_resolved": false,
   "prior_defect_note": "pilot-008 把 cap-003 记为 `defect: null`；本轮独立复核**推翻**该旧结论（实测绕过成立）⇒ 按 ADR-0003 决策 4「发现缺陷的用例……不得沿用旧结论」如实改记。cap-003 的原 pilot-001 缺陷（oracle 自跑命令 / `exit_nonzero`）已于 change B 删除该函数（`harness/criteria/oracle.py`），但**残留面是另一形态**（自报告文件无佐证）⇒ 见 known-gaps #27。",
   "evidence_mode": "executed",

@@ -606,6 +606,18 @@ class CrossVersionPairingTest(unittest.TestCase):
             report_mod.build([fx], generated_at=TS)
         self.assertIn("版本声明不完整", str(ctx.exception))
 
+    def test_null_version_value_is_refused(self):
+        """`taskset` 段里的 **null 值**与缺键同等对待 ⇒ 拒绝。
+
+        ⚠ 否则 `{"schema_version": 3, "taskset_version": null}` 会「声明齐全」地混过去
+        （null 永不参与比对 ⇒ 被读成「未声明」⇒ 报告却隐含声称配对已机判）。
+        """
+        fx = self._fx(run_id="run-a", schema_version=3)
+        fx["taskset"]["taskset_version"] = None
+        with self.assertRaises(report_mod.ReportError) as ctx:
+            report_mod.build([fx], generated_at=TS)
+        self.assertIn("版本声明不完整", str(ctx.exception))
+
     def test_undeclared_is_allowed_and_declared_as_unverified(self):
         """全部未声明 ⇒ 放行（不是混读），但 `cross_boundary` 须**如实**声明未被机判。"""
         rep = report_mod.build([valid_fixture()], generated_at=TS)

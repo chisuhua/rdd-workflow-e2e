@@ -320,13 +320,15 @@ def check_version_pairing(fixtures: list[dict]) -> list[str]:
                 f"taskset.{field}: 输入 run 版本不一致 {sorted({str(v) for v in present})}"
                 " ⇒ 跨版本配对一律拒绝")
     # ⚠ **声明不完整 ⇒ 拒绝**（防「键名打错 ⇒ 静默落入未声明分支」）：
-    # `taskset` 段**非空** ⇒ 必须**含**两个版本键（缺任一 = 键名拼错或声明残缺 ⇒ 不可判定）。
+    # `taskset` 段**非空** ⇒ 必须**含**两个版本键且**值非 null**（缺任一 = 键名拼错或声明残缺
+    # ⇒ 不可判定）。⚠ `null` 值与缺键同等对待（null 永不参与比对 ⇒ 会被 `_declared_versions`
+    # 读成「未声明」⇒ 若放过则报告会隐含声称「配对已机判」）。
     # `taskset` 段为空 / 缺 ⇒ **未声明** ⇒ 放行（历史 fixture 形态）＋ `cross_boundary` 如实声明。
     for f in fixtures:
         taskset = f.get("taskset") or {}
         if not taskset:
             continue
-        absent = [field for field in VERSION_FIELDS if field not in taskset]
+        absent = [field for field in VERSION_FIELDS if taskset.get(field) is None]
         if absent:
             problems.append(
                 f"taskset 段非空但缺 {absent}（run_id={f.get('run', {}).get('run_id', '?')}）"
