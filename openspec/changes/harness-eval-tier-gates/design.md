@@ -19,7 +19,7 @@
 
 ## D-1 held-out 放置（必决项 2，本设计落锤）
 
-**决定**：held-out 根 = `<state_root>/datasets/held-out/`（运行数据区 `datasets/` 子目录，**不入 git**）。审计记录对 held-out 的引用走**字段白名单**。
+**决定**：held-out 根 = `<state_root>/datasets/held-out/`（运行数据区 `datasets/` 子目录，**不入 git**）。审计记录对 held-out 的引用走**内容键补集守卫**（见下第 4 点；原「字段白名单」措辞已按实现收敛）。
 
 **理由（逐条带据）**：
 1. **git 内放置与提案回路正面冲突**：ADR-0004 决策 2 的 RSI 提案生成器以**仓内上下文**为输入（提案落 `proposals/` 后落地即读仓），held-out 若在 git ⇒ 提案回路可读其内容 = 违背 ADR-0003 决策 5/6「冻结集不回灌候选池」的信息边界初衷。仓内既有的同族判定：`cases.assert_unreachable:367` 要求 case 定义对 solver 工作区不可达 —— 提案回路按同一逻辑对待。

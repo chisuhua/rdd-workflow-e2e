@@ -101,11 +101,15 @@ class WorkflowStructureTest(unittest.TestCase):
 
         浅克隆（actions/checkout@v4 默认 depth=1）下 `event.before`/`HEAD~1` 均不可解析
         ⇒ 扩量门在 CI 恒走「基线不可得 ⇒ 跳过」= 门存在但永不动作。
+        ⚠ 只认**非注释行**的 yaml 键（第 2 轮 critic：注释里含该字面量会让旧断言
+        「删键留注释」仍绿 = 平凡满足）；自变异演练见任务记录。
         """
         text = WORKFLOW.read_text(encoding="utf-8")
         checkout_block = text[text.index("Checkout rdd-workflow-e2e"):
                               text.index("Set up Python")]
-        self.assertIn("fetch-depth: 0", checkout_block)
+        yaml_lines = [ln for ln in checkout_block.splitlines()
+                      if not ln.strip().startswith("#")]
+        self.assertRegex("\n".join(yaml_lines), r"(?m)^\s+fetch-depth:\s*0\s*$")
 
 
 if __name__ == "__main__":

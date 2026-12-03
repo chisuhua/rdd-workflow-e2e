@@ -101,7 +101,6 @@ class NightlyTest(unittest.TestCase):
         """关系式（不钉集大小——B/容器期首条 capability case 落地日自动随动）：
         夜间产物的 size == `select_by_tier(真实集, capability)` ∧ armed == (size>0) ∧
         real_sampling 恒 blocked（不得用「门存在」冒充「门会跑真跑」）。"""
-        sys.path.insert(0, str(REPO))
         from harness.eval import cases as cases_mod  # noqa: E402
         db = self.tmp / "opencode.db"
         _synthetic_db(db)
