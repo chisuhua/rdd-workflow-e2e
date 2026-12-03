@@ -4,7 +4,7 @@
 阶段: phase-2
 分类: harness
 类型: feature
-状态: pending（待用户批准人审预算后进入 rdd-builder P0）
+状态: A 已获用户批准进 rdd-builder P0（2026-12-03）；B pending（待批人审工时，立项时平移为独立 improvement）
 ---
 
 **优先级**: P1 | **来源**: ADR-0003 / ADR-0004 / harness-p1 §change-2 / roadmap G 项 / known-gaps #21 #22 | **阶段**: phase-2 | **分类**: harness | **类型**: feature
@@ -52,12 +52,14 @@
 
 ### A. 分层门禁接线（零 P1）
 
-1. **tier 成为真实选择子**：新增门禁入口按 `select_by_tier(dir, tier)` 选集执行；PR 门选 `contract`、夜间门选 `capability`；⚠ 判别必须**双向集合相等**（见 AC），否则就是「调了一次、什么都没变」。
-2. **既有断言改形态**（day-1 必红，必须先改）：`test_cases.py:39` 硬断言每条 case `tier == "contract"`、`:110-112` 断言 `select_by_tier(contract) == case_ids()` 全集 ∧ `select_by_tier(adversarial) == []` ⇒ 改为「显式 id 清单 + 按 tier 分列」的新形态。
+1. **tier 成为真实选择子**：新增门禁入口按 `select_by_tier(dir, tier)` 选集执行（⚠ 门禁只 **import 调用**，**不修改** `harness/eval/cases.py` 本身——它 = P1 前缀④，见 AC「A 不触碰 P1 触发前缀」）；PR 门选 `contract`、夜间门选 `capability`；⚠ 判别必须**双向集合相等**（见 AC），否则就是「调了一次、什么都没变」。
+2. **既有断言改形态**（⚠ 2026-12-03 实核更正措辞：**A 内不红**——真实 4 条 case 全 `tier=contract` 且 A 不 relabel、不加真实 case ⇒ `:39` 与 `:110-112` 在 A 交付后仍绿；红发生在 **B 扩量日**，M6 原文即「会被 relabel/扩量打破」。A 仍须提前改形态，使 B 新增 case 不撞无关红）：`test_cases.py:39` 硬断言每条 case `tier == "contract"`、`:110-112` 断言 `select_by_tier(contract) == case_ids()` 全集 ∧ `select_by_tier(adversarial) == []` ⇒ 改为「显式 id 清单 + 按 tier 分列」的新形态。
 3. **held-out 落点**（当前 `harness/` 内零实现）：先定放置再写 AC —— 候选：git 内目录（⚠ 对 RSI 提案回路可见，须论证不违背 ADR-0003 决策 5/6）vs `datasets/`（`runtime:` scope、不入 git；⚠ 入 git 的审计记录会泄露 held-out case 的存在与内容）。写集检查**按写目标**（ADR-0003:87）：枚举真实写者入口（`write_baseline` / 审计记录写入 / task-prompts 渲染 / `write_ndjson`）逐一断言其默认写集不含 held-out 根，**不得**写成 `grep`。
 4. **冻结消费者**：把 `audit.py:63` 已算出的 `freeze_expansion` **挂到扩量动作上**（新增 case 的门禁读最新审计帧）；⚠ 现状是「只算不消费」——`cli.py:202` 打印 + 测试断言，没有任何 gate 据它阻止扩量。
 
 ### B. contract 集扩量（一次 P1，含搭车清理）
+
+> ⚠ **B 的立项路由（2026-12-03，用户批准 R1）**：B 内容暂留本节；立项时平移为 `.rddf/improvements/harness-contract-expansion.md`（独立 metis 在 B 立项时执行，用户批准人审工时为硬前置）。change A 的 proposal **不含**本节的任何条目。
 
 5. **4 → 10 条**（静态可交付部分）：每条走 ADR-0003 决策 3 的准入八条 —— 隔离 fixture 可重放 / 机械 oracle / **reference 通过** / **替代正确解通过** / 变红演练且每次变更后重跑 / 每 trial 干净环境（运行时部分 blocked，见下）/ case 对 solver 不可达（现成 `cases.assert_unreachable:367`）/ 审计记录。
 6. **100% 审计 + 独立性机判**：`auditor ≠ author` 须有**可机判**证据（审计会话 id ≠ 作者会话 id + 报告声明交叉审局限）；⚠ `audit.py::validate_evidence` 只校验 `evidence_mode=executed` ⟺ `reproduce.log` 存在 + exit 0 + sha256，**不校验会话独立性** ⇒ 名字字符串不同不算数。
@@ -71,7 +73,7 @@
 - [ ] **双向集合相等**：fixture `cases_dir` 含 `tier=contract` 与 `tier=capability` 各一条 ⇒ PR 门选集 **==** {contract 那条} 且**排除** capability 那条；夜间门选集 **==** {capability 那条}；并断言「PR 门实际执行的 case 集 == `select_by_tier(contract)`」（集合相等，不是「跑了些什么」）。
 - [ ] **防退化**：新增一条 `tier=capability` 的 fixture case 后，PR 门**不得**执行它 —— 构造该样例 ⇒ 断言它被排除（明天有人加 capability case 时，「恒全执行」的退化会被打红）。
 - [ ] **PR 门空转判红**：PR 门四元组 `executed == 0` ⇒ 判红（**复用** `run_unit_tests.py` 既有纪律，不新造口径）。
-- [ ] **`select_by_tier` 的自述与实现一致**：docstring 不再写「本期不进任何 gate（无消费者）」；改代码同时改注释，留不符注释视为未交付。
+- [ ] **A 不触碰 P1 触发前缀（可机判）**：change A 的提交区间路径集与 `P1_TRIGGER_PREFIXES` 五前缀**零交集**；验收判据 = `python3 -m harness.eval.cli p1-trigger` ⇒ NOT TRIGGERED（该命令即本 AC 的红样例——实现若顺手改了 `cases.py`，验收当场判红）。原「docstring 与实现一致」AC **改期至 B**（用户 2026-12-03 R1 批准）：`select_by_tier` 位于 `harness/eval/cases.py:378` = 整文件前缀④，ADR-0008:145 明文「连注释错字也触发全量 P1——刻意粗糙」⇒ 原措辞与「A 零 P1」自相矛盾（2026-12-03 builder 实读核实）。A 交付后 `cases.py:379` 的「本期不进任何 gate（无消费者）」即**已登记的过期自述**：known-gaps 新增一条（事实 + 可复现命令 + 修复批次 = B 的 P1 同批）⇒ **留不符自述而不登记 = 未交付**。
 - [ ] **held-out 按写目标可证**：枚举的真实写者入口（`write_baseline` / 审计写入 / prompt 渲染 / `write_ndjson`）默认写集**均不含** held-out 根；测试**不得**以 grep 源码为判据（ADR-0003:87）。
 - [ ] **冻结消费者真起作用**：构造「最新审计帧 `freeze_expansion = true`」⇒ 新增 case 的门禁**拒绝**；边界算术：frame=10 时 1 条缺陷 = 10% **不越阈**、2 条 = 20% 越阈（阈值唯一真源 ADR-0005 §4）。
 - [ ] **夜间门的无模型可证形态**：AC = 夜间任务按 `tier=capability` 选集、执行**静态准入套件**（reference / alt / mutation / no-op / sentinel）、产出四元组与 `judge_defect_rate` 分母；⚠ 「真模型多次采样」**单列为 blocked**，不得用「门存在」冒充「门会跑真跑」。
@@ -111,7 +113,7 @@
 
 1. ~~夜间门形态~~ ✅ **已由 architect 定案（2026-12-03，`ADR-0005` §4 + 架构 §5.1，提交 `71cc4ad`）**：**保留「夜间 = 本机 cron（非 Actions）」原句不动**，其后新增「夜间的仓内可证形态」三件产物 —— ① 确定入口 `scripts/nightly.sh`（判据是**行为**：固定快照两次运行字节一致；无 `opencode.db` 时**非零退出 + 写「无数据」标记**，不得产出空报告冒充绿）；② **窗口状态文件**（落 `~/.local/share/rddf-harness/`，schema 定义在仓内）⇒ 使 ADR-0005 Verification「较上一窗口 Top 3 退化」第一次可勾（此前 `metrics.py:316` 的 `window` 只是数据窗口、全仓 Top 3 零实现）；③ crontab 行文档化于架构 §5.1，⚠ **cron 装机属宿主行为、仓内不可证 ⇒ 验收必须显式标注「未证」**。同名冲突已消歧（`test.yml:9` 自称 Nightly 的 schedule 不是本 ADR 的夜间，**不得互相引证**）。第二问也已定：**capability case 的静态检查留 PR**（新句「静态准入套件的执行位置」）⇒ 本 change 的 AC 不得把静态套件挪到夜间。
    - ⚠ 仍开放的**实现层**细节（不需 architect）：入口的退出码契约、窗口状态文件的字段与滚动策略、日志重定向路径的存在性前置。
-2. **held-out 放置**（⚠ 仍未决，A 的 AC 依赖它）：git 内（对 RSI 提案回路可见 ⇒ 须论证不违背 ADR-0003 决策 5/6）vs `datasets/`（`runtime:` scope、不入 git ⇒ 须解「入 git 的审计记录泄露 held-out case 的存在与内容」）；含「审计记录允许出现哪些字段」的定义。写集检查**按写目标**（`:87`）：枚举真实写者入口逐一断言，**不得**写成 grep。
+2. **held-out 放置**（⚠ 仍未决，A 的 AC 依赖它）：git 内（对 RSI 提案回路可见 ⇒ 须论证不违背 ADR-0003 决策 5/6）vs `datasets/`（`runtime:` scope、不入 git ⇒ 须解「入 git 的审计记录泄露 held-out case 的存在与内容」）；含「审计记录允许出现哪些字段」的定义。写集检查**按写目标**（`:87`）：枚举真实写者入口逐一断言，**不得**写成 grep。⚠ **新增硬约束（2026-12-03 builder 实核）**：放置根**不得**落 `harness/criteria/**`（= P1 前缀①，目录内**新建文件**即触发，与 A 零 P1 冲突）；候选实际收敛为「git 内**其它**目录」vs `datasets/`（runtime 区、不入 git）。
 3. ~~R7 × 分层的耦合~~ ✅ **已由 architect 定案（2026-12-03，`ADR-0003` 决策 1 与决策 6）**：**配对是测量维度、tier 是调度维度，二者正交**（原句读作**目标态** = capability ≥30 且 R7 消解后），⇒ 本 change **不 relabel 任何 case**、配对成员由 run 配置表达、**本期不新增元数据键**。P2 分子的成员定义已钉死：`tier=capability` ∧ 通过准入八条 ∧ **不在 known-gaps「真跑不可用」登记内** ⇒ **relabel 不构成员资格，缺口消解才构成**；R7 消解是任何 relabel 的**前置**（`ADR-0004:12` 只引用该定义）。⇒ 本 improvement 的「分层」不再与 R7 互相阻塞。
    - ⚠ 仍开放：新 case 的 `stage_artifacts` 取值分布（全 false ⇒ 求值域收缩仍只有 cap-004 单点适用；有 true ⇒ 连带声明集完整性 + 三子项归一 + 哨兵全称覆盖）。
 4. **扩量的人审工时上限**（⚠ 仍需用户批）：ADR-0003 决策 7 与 ADR-0008 决策 7 明写「配对子集使**审计预算翻倍**，试点规模须按审计工时反推，**不得**按凑数倒推」⇒ 实算口径是「**10 条全审** + 每条双向哈希/哨兵/独立性检查」，**不是** 6 条新增。
@@ -121,7 +123,7 @@
 
 - 模型调用 **$0**（A、B 均不跑真模型；B 的静态准入与哨兵全在单测内）。
 - **人审是主要成本**：10 条 × 准入八条 + 100% 审计（`auditor ≠ author`，须独立会话）+ baseline 人审 `review_ref` + P1 的既有 case 再审计 ⇒ 需按必决项 4 实算后再定 B 的批次，**不得**先承诺 10 条。
-- P1 触发实算：A ⇒ **NOT TRIGGERED**（不碰触发清单前缀）；B ⇒ **TRIGGERED**（前缀①，做 #22 再命中⑥）。
+- P1 触发实算：A ⇒ **NOT TRIGGERED**（前提 = AC「A 不触碰 P1 触发前缀」的修订版；原措辞「改 docstring」会要求改 `cases.py` = 前缀④，与零 P1 矛盾 ⇒ 该修正已移 B 同批，用户 2026-12-03 R1 批准）；B ⇒ **TRIGGERED**（前缀①，做 #22 再命中⑥）。A 验收时以 `python3 -m harness.eval.cli p1-trigger` 机械复核。
 
 ## 推迟与 blocked
 
