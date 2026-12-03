@@ -187,6 +187,12 @@ tmp/
 
 ### 6.2 跨 `schema_version` 配对自动拒绝（必决项 6）
 
+⚠ **这条是 ADR-0008 决策 4 自己登记的 backlog 项**：该决策行明文「**跨 `schema_version` 的配对一律不得采用**（**规范约束**，非自动拒绝）—— ⚠ 该规则当前是**消费方文档约束、无机械强制**（报告/配对层不校验 `taskset_version`）；……**自动拒绝跨版本配对**登记为 backlog（与 #22 同批）」
+⇒ 本 change **正是落地该 backlog 项**（落地证据 = `harness/eval/report.py::check_version_pairing`
++ `harness/tests/test_report.py::CrossVersionPairingTest`）。
+⚠ 该 ADR 行内的 dated 更正（把「非自动拒绝 / backlog」改为「已机判拒绝」）属 **architect** 面
+（ADR 决策内容的改动不由 builder 代劳）⇒ **本 change 不改 ADR 正文**，只在此登记指针。
+
 **落点**：`harness/eval/report.py::build(fixtures)`。
 
 - 输入 fixture 的 `taskset` 段（**当前是空 dict `{}`**）承载 `schema_version` / `taskset_version`；
