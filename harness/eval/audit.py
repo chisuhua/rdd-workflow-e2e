@@ -14,9 +14,16 @@
 + `scope_note` 登记残留边界 + known-gaps **#27**），**不是**作废。理由 = 残留面在 contract 层
 **不可消除**（与诚实解同一文件终态等价类 ⇒ 任何能判红它的文件事实谓词必然把 reference 也判红）
 ⇒ 作废不消解它，反而把正式集降到 9 条 ⇒ 信息损失更大。
-⚠ 该分叉的**闭合形态 = architect 面的一行 dated 注记**（把「contract 层不可消除的缺陷可保留 +
-登记缺口」立为允许处置）⇒ 已登记为 **architect 更正债**（known-gaps **#28**），本仓**不改 ADR-0005 §1
-正文**（处方原文留在上面，仅此处标注分叉）。
+⚠ **2026-12-04（architect 已闭合）—— 上面第 10 行的处方已由 architect 面正式扩充**：
+`ADR-0005` §1 判据缺陷率行（`docs/adr/ADR-0005-metrics-gate-and-version-pinning.md`）已由 dated 注记把
+「作废并重审」由**唯一处置**改为**默认处置**，并新增允许处置：「本层不可消除（判据可观察的证据与
+『未执行但如实记录』落在**同一文件终态等价类**）⇒ **保留该用例 + 如实记缺陷（计入分子）+ 登记
+known-gaps**」⇒ 本模块对 `cap-003` 的处置**已被规范认定**，分叉**已闭合**。
+⚠ 该扩充**不放宽阈值 / 不改分母口径 / 不改冻结判定 / 不豁免「不得沿用旧结论」/ 不豁免 100% 审计** ⇒
+第 10 行原文保留为**默认处置**（处方原文不改）。
+⚠ 审稿记录 `.rddf/reviews/adr-2026-12-04-change-b-stale-correction-review.md`（oracle 1 轮 REJECT →
+逐条修 → critic 1 轮 APPROVE_WITH_CONDITIONS / mergeable / 无 BLOCKER）；台账 known-gaps **#28**
+已翻「已闭合」。
 """
 
 from __future__ import annotations
