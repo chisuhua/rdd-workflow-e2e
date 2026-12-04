@@ -453,6 +453,19 @@ shutil.rmtree(root, ignore_errors=True)
 | **为什么不可消解** | 审计帧 = **归档期历史快照**（与 `ADR-0008` 元数据「2026-11-27 补充：上句是历史快照」同款处置）⇒ 改写它会**伪造**审计记录 ⇒ **不得**为「看起来一致」而回改 |
 | **可复现命令** | `grep -n "按 ADR-0003 决策 4" harness/eval/audits/pilot-009.json`（⇒ 命中 `prior_defect_note`）；`grep -c "不得沿用旧结论" docs/adr/ADR-0003-*.md`（⇒ **0** —— ADR-0003 无此句）；`grep -c "不得沿用旧结论" docs/adr/ADR-0005-*.md`（⇒ **1** —— 短语在 ADR-0005 §1） |
 
+## 2026-12-04 新发现（会话教训挖掘时发现）：第 30 条
+
+### 30. 会话导出器不覆盖本机 schema 的 parts 载体 ⇒ 挖掘结果**静默恒零** ⇒ 归属**上游 rdd-workflow 仓**
+
+| 项 | 内容 |
+|---|---|
+| **归属** | **上游 rdd-workflow 仓**（`skills/session-lesson-mining/scripts/session_export.py` 的 `export_v2`）；本仓**只持有判据**，不代改上游 |
+| **当前判定** | **未闭合（判据已在本仓落地并恒红 ⇒ 上游修好即转绿）** —— ⚠ **不影响本仓任何功能**：仓内测试、判据、ADR 均不依赖该导出器；**只**影响「会话教训挖掘」这条工具链的可信度 |
+| **事实** | 本机 opencode 会话库的 V2 schema 把 assistant 的 parts 拆到 **`session_part`** 表（`session_message.data.content` 实测**内联 parts = 0**，`session_part` = 1748 行〔核对当时，随会话增长〕），而上游 `export_v2` 仍按「parts 内联在 `data.content`」读取 ⇒ **assistant / tool 行被静默丢弃**：实测同会话导出 **11 行**（只剩 user）vs schema-aware 导出 **1709 行**（assistant 819 / tool 867 / reasoning 649 / text 182）⇒ **无报错、无告警** ⇒ 挖掘结果恒零 ⇒ **把「没挖到」误当成「没有教训」**（⇒ 一次真实会话的三类教训差点全部丢失） |
+| **本仓已做** | ① 判据 `tests/integration/test_session_lesson_criteria.bats` 的 **C1 三件套**（反例＝合成 sqlite 把 parts 落 `session_part` ⇒ 必须仍导出 assistant/tool 行；正例＝parts 内联 ⇒ 照常导出 ⇒ 证明判据非恒红；真实库＝真会话库必须导出 assistant 行，CI 无库则 skip 并写明原因）；② 该 2 条用例在上游修好前恒红 ⇒ 登记 `tests/KNOWN_FAILURES.txt`（全仓 bats：已知失败 10 / **新增失败 0**）；③ 会话教训报告 `.rddf/reviews/session-lessons-change-b-2026-12-04.md`（本地，gitignored） |
+| **上游修复方向** | `export_v2` 需同时读 **`session_part`**（按 `message_id` + `ordinal` 关联），把 `type ∈ {text, reasoning, tool}` 三类 part 折成与现有行格式一致的记录；⚠ 建议**同时加一条覆盖度自检**（导出后打印 role 计数，若 assistant/tool = 0 而库里存在 ⇒ 显式告警）⇒ 防「静默降级」复发（本次教训的核心：**静默**比**报错**更贵） |
+| **可复现命令** | `python3 ~/.agents/skills/rdd-workflow/skills/session-lesson-mining/scripts/session_export.py --list`（⇒ 会话列表正常 ⇒ **看不出**降级）；`python3 -c "import sqlite3;con=sqlite3.connect('file:$HOME/.local/share/opencode/opencode.db?mode=ro',uri=True);print(con.execute(\"select count(*) from session_part where session_id='ses_dc6cf3460ffeFdWFCqIqB5ozrj'\").fetchone())"`（⇒ ~1700+ 行 parts 在 `session_part`）；`python3 ~/.agents/skills/rdd-workflow/skills/session-lesson-mining/scripts/session_export.py --session ses_dc6cf3460ffeFdWFCqIqB5ozrj --max-text 0 --out - | wc -l`（⇒ **11**，而真库 assistant 消息 819 条 ⇒ 静默丢弃已发生） |
+
 ## 不是 opencode 仓缺口、但本轮实测踩到并已在本仓消化的 4 个坑
 
 这 4 条**归属本仓的 L2 harness**（探针脚本 + 测试骨架），不进上面的跨仓表；
