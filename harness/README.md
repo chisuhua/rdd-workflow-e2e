@@ -145,6 +145,13 @@ python3 -m harness.eval.cli eval-manifest --out /tmp/run-manifest.json \
 python3 -m harness.eval.cli audit --findings /tmp/findings.json \
   --audited-total 10 --sampling-method "试点 10 条全审"
 
+# 扩量门（冻结消费者）：新增 case 前读**最新审计帧**并重算自洽性（空帧/覆盖率<1/NaN 均拒）
+python3 -m harness.eval.cli expand-gate --paths harness/criteria/cases/cap-011.json
+
+# P1 再审计触发判定（ADR-0008 决策 4；base **自算** = merge-base origin/master HEAD）
+python3 -m harness.eval.cli p1-trigger --base
+# ⚠ --paths 只是调试入口，**不作义务判定**
+
 # 阶段 A 真跑（**花钱**）：cap-001 × 三臂 → 3 trial + 报告
 python3 -m harness.eval.cli dual-path-run --case cap-001 --arms W0,W1,W2 \
   --model opencode-go/deepseek-v4.1-flash \
@@ -156,6 +163,8 @@ python3 -m unittest discover -s harness/tests -t .
 ```
 
 **判红 ⇒ 退出码 1**；用法错 ⇒ 退出码 2。
+
+**tier 门的消费者边界（2026-12-04 核对）**：`tier_gate.selected_cases` 的真消费者 = `harness/nightly.py`（`run_nightly_gate`，选 **capability**）；⚠ `run_pr_gate`（选 contract）**目前无 CI / 生产消费者** —— PR 侧按 `ADR-0003:35` 对**全集**做静态准入，扩量门走 `expand-gate`（`expansion_gate`）**不经 tier_gate**（known-gaps #25 残留项）。
 
 ## 资产清单与判据出处
 

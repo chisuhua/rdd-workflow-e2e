@@ -2,7 +2,10 @@
 
 ⚠ 本模块**只 import 调用** `cases.select_by_tier`——`harness/eval/cases.py` 是 P1 触发
 前缀④（ADR-0008 决策 4 整文件前缀，连注释改动也触发），change A 期一律不改它。
-消费者 = 本模块（`run_pr_gate` / `run_nightly_gate`）+ `harness/nightly.py` + CI。
+消费者 = `harness/nightly.py`（`run_nightly_gate`，选 capability）。
+⚠ **`run_pr_gate`（选 contract）目前无 CI / 生产消费者**：PR 侧按 `ADR-0003:35` 对**全集**
+做静态准入，扩量门（`scripts/ci_expand_gate.sh`）走 `expansion_gate`、**不经本模块**
+⇒ 该函数仍是「待接线」（known-gaps #25 的残留项）。
 
 空选集语义（ADR-0003 决策 1，2026-12-03）：
 - PR 门：contract 选集为空 ⇒ `executed==0` ⇒ **判红**（复用 `run_unit_tests.py` 四元组纪律）；

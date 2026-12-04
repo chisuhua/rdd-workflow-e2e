@@ -396,8 +396,8 @@ shutil.rmtree(root, ignore_errors=True)
 | 项 | 内容 |
 |---|---|
 | **归属** | 本仓（判据面 · `harness/eval/cases.py`；修复批次 = change B 的 P1 搭车清理） |
-| **当前判定** | **已闭合（2026-12-03，change B `harness-contract-expansion`）** —— A 给了它真实消费者 `tier_gate`，**B 已把过期自述改掉**（`harness/eval/cases.py` 的 docstring 改为如实自述：消费者 = `tier_gate.selected_cases` ⇒ `nightly.py` 与 PR 门）⇒ **本条的修复动作已落地**（⚠ 改它命中 P1 前缀④ ⇒ 随 B 的那一次 P1 批次落地，零额外成本） |
-| **事实（2026-12-03 实读）** | `harness/eval/cases.py:379` docstring 写「本期**不进任何 gate**（无消费者）」；change A 交付 `harness/eval/tier_gate.py::selected_cases` 转发该函数 + `nightly.py`/PR 门消费 ⇒ 交付后「无消费者」**为假** |
+| **当前判定** | **部分闭合（2026-12-04 复核）** —— ① **已闭合**：A 给了它真实消费者 `tier_gate`，change B 已把「不进任何 gate（无消费者）」的过期自述改掉（改它命中 P1 前缀④ ⇒ 随 B 的那一次 P1 搭车落地）；② ⚠ **残留一处假账**：改写后的 docstring 仍写「**PR 门**（`.github/workflows/test.yml` 的扩量门）**经 tier_gate 间接消费**」—— **为假**（实测 `run_pr_gate` 的调用点只有 `tests/` 与 `tier_gate.main()`；CI 无 tier_gate 步骤；扩量门走 `expansion_gate`，**不 import tier_gate**；PR 侧按 `ADR-0003:35` 对**全集**做静态准入）。修正同样命中 P1 前缀④ ⇒ **只能随下一次本就付 P1 的 change 搭车**，本批**不改** |
+| **事实（2026-12-03 实读 · 2026-12-04 复核）** | `harness/eval/cases.py:379` 原写「本期**不进任何 gate**（无消费者）」；change A 交付 `harness/eval/tier_gate.py::selected_cases` 转发该函数 ⇒ 交付后「无消费者」**为假**；change B 已把该自述改为如实版，但**含上述 PR 门假账**。另：`harness/eval/tier_gate.py:5` 的 docstring 同日写「消费者 = 本模块 + `nightly.py` + **CI**」⇒ **CI 部分为假**（该文件**不在** P1 前缀清单 ⇒ 2026-12-04 已修） |
 | **为何 A 不顺手修** | `harness/eval/cases.py` = ADR-0008 决策 4 触发清单**整文件前缀④**（`连注释错字也触发全量 P1`，`ADR-0008:145`「刻意粗糙」）⇒ A 改它即要求同批「既有 case 变红重跑 + 100% 独立再审计 + 分母重算 + 审计记录」。用户 2026-12-03 R1 裁定：A 保持零 P1，docstring 修正**移入 B 的 P1 搭车批次**（B 本就命中前缀①，零额外成本） |
 | **可复现命令** | `grep -n "不进任何 gate" harness/eval/cases.py`（⇒ 命中 `:379`）；`python3 -m harness.eval.cli p1-trigger`（⇒ A 区间 NOT TRIGGERED，佐证 A **未碰**该文件）；`grep -n "select_by_tier" harness/eval/tier_gate.py`（⇒ 消费者 `selected_cases` 转发）∧ `grep -n "run_nightly_gate" harness/nightly.py`（⇒ 夜间门经 tier_gate 间接消费） |
 | **归属者** | change B `harness-contract-expansion`（P1 同批改 docstring + 登记变红重跑） |
