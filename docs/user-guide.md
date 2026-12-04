@@ -27,7 +27,7 @@
 |---|---|---|---|
 | **O 层观测** | `python3 -m harness.run all` | `~/.local/share/rddf-harness/`：`snapshots/<sha>.db` · `runs/<UTC>/{metrics.json,run-manifest.json,report.md,determinism.json}` | ADR-0001 / ADR-0005 |
 | **判据集（contract）** | `harness/criteria/cases/*.json`（**10 条**） | 每条 = 文件事实 oracle + 变红演练 + 审计记录 | ADR-0003 决策 3（准入八条） |
-| **tier 门** | `harness/eval/tier_gate.py` → 消费者：**夜间门** + PR 门 | 按 tier 的 pass/fail | ADR-0003 决策 1 |
+| **tier 门** | `harness/eval/tier_gate.py` → 消费者：**夜间门**（`nightly.py`）；⚠ **PR 门尚未接线**（`run_pr_gate` 无 CI 消费者；PR 侧对全集静态准入、扩量门走 `expand-gate`） | 按 tier 的 pass/fail | ADR-0003 决策 1 + known-gaps #25 |
 | **扩量门**（冻结消费者） | `python3 -m harness.eval.cli expand-gate --paths <新增 case 路径,逗号分隔>` | `allowed` + 依据帧 + reason | ADR-0005 §1 + ADR-0003 决策 4 |
 | **P1 义务判定** | `python3 -m harness.eval.cli p1-trigger --base` | `TRIGGERED` / `NOT TRIGGERED`（**可机判，不靠记忆**） | ADR-0008 决策 4 |
 | **双哈希 / 回滚三元组** | `harness/eval/criteria_hash.py` + `harness/criteria/baseline.json` | `criteria_version`（判据面）/ `taskset_version`（用例集） | ADR-0005 §3 |
