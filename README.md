@@ -27,11 +27,12 @@ Catches regressions that in-process tests miss:
 
 ```bash
 # 1. Install rdd-workflow (one of:)
-./install_testbed.sh --clone     # git clone + install.sh --global
-./install_testbed.sh --symlink   # symlink a local checkout (dev loop)
-./install_testbed.sh --status    # show current state
+bash install_testbed.sh --clone     # git clone + install.sh --global
+bash install_testbed.sh --symlink   # symlink a local checkout (dev loop)
+bash install_testbed.sh --status    # show current state
+#   ⚠ 脚本**没有可执行位**（mode 644）⇒ 必须 `bash <脚本>`；写 `./install_testbed.sh` 会 Permission denied
 
-# 2. Run all 36 tests
+# 2. Run the whole e2e suite (158 cases; TAP plan count from the last real run)
 RDD_WORKFLOW_REPO="$HOME/.agents/skills/rdd-workflow" bats -r tests/
 
 # Or single file:
@@ -91,8 +92,9 @@ python3 tests/scripts/run_unit_tests.py    # 本地同款；CI 里在 bats 之�
 | `tests/integration/test_commit_gate_runtime.bats` | 2 | 0 | 2 | 0 | **真实运行时**：commit 验证门的**接线**与**反绕过**（CG-1 红⇒拒且 HEAD 未变 / CG-2 绿⇒放行）|
 | `tests/integration/test_push_gate_runtime.bats` | 2 | 0 | 2 | 0 | **真实运行时**：opencode 仓 `plugins/push-gate.ts` 真被加载且真能阻止 force push（PG-1）/ 非 force 不误拒（PG-2）|
 | `tests/integration/test_plan_topics_runtime.bats` | 1 | 0 | 1 | 0 | **真实运行时**：plan-topics 的真宿主在飞语义（PT-1）|
+| `tests/integration/test_session_lesson_criteria.bats` | 9 | 7 | 1 | 1 | **会话教训固化**（2026-12-04 会话复盘）：C1 工具链覆盖（会话导出器须认 parts 载体，否则静默降级）/ C2 记录自洽（同一 ADR 内同实体状态不得自相矛盾）/ C3 环境卫生（skills 目录不得留悬空软链）。⚠ C1 反例为**已知失败**（上游未修 ⇒ known-gaps #30）；「真实库」用例在合成判据失败时**主动 skip**（上游修好后自动恢复真跑）|
 
-**Total = 149 例**：**70 default-run pass** + **71 real-runtime**（默认 skip）+ **8 known failures**（`tests/KNOWN_FAILURES.txt`）。
+**Total = 158 例**（2026-12-04 实跑 TAP）：**77 default-run pass** + **72 skipped**（71 条需 `E2E_REAL_RUNTIME=1` + 1 条需本机会话库）+ **9 known failures**（`tests/KNOWN_FAILURES.txt`）。
 
 那 71 条 real-runtime 用例需要**真模型 + 真宿主**（`opencode run`），CI 里没有 ⇒ **默认 skip**，只在本地显式开启：
 
@@ -182,7 +184,7 @@ harness/
 │ /workspace/project/rdd-workflow (symlink in dev)                      │
 │ ┌────────────────────────────────────────────────────────────────┐  │
 │ │ _lib/  ←  Python modules (state_vector, builder_handoff, ...)  │  │
-│ │ skills/  ←  27 sub-skills (rdd-arch, rdd-planner, ...)         │  │
+│ │ skills/  ←  26 sub-skills (rdd-arch, rdd-planner, ...)         │  │
 │ │ install.sh  ←  bootstrap entry point                          │  │
 │ │ rddf CLI wrapper  ←  ~/.local/bin/rddf → python3 -m _lib.cli  │  │
 │ └────────────────────────────────────────────────────────────────┘  │
@@ -253,7 +255,7 @@ immediately without re-installing.
 | [`docs/research/`](docs/research/) | 外部调研（harness 工程 / RSI / 安全与评测完整性 / 可观测契约 / 数据集矩阵），入口 `research/README.md` |
 | [`docs/runtime-assertion-discipline.md`](docs/runtime-assertion-discipline.md) | **写运行时用例的纪律**（断言只认事实与结构化字段；前提要可证伪；每条用例配变红演练）+ CS-1..CS-6 索引 |
 | [`docs/real-runtime-prereqs.md`](docs/real-runtime-prereqs.md) | L2 运行时落地的前置探针结论与实跑结果 |
-| [`docs/known-gaps-and-ownership.md`](docs/known-gaps-and-ownership.md) | **缺口台账**（22 条）：跨仓缺口归属 + 本仓未闭合项，每条带可复现命令 |
+| [`docs/known-gaps-and-ownership.md`](docs/known-gaps-and-ownership.md) | **缺口台账**（30 条）：跨仓缺口归属 + 本仓未闭合项，每条带可复现命令 |
 | [`.rddf/roadmap/README.md`](.rddf/roadmap/README.md) | 路线图（phase-1/2/3 + 已收口的 A–F 项） |
 
 ## Troubleshooting

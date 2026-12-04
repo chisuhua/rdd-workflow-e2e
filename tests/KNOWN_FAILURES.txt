@@ -33,8 +33,8 @@ AC-6b: guide_entry in subshell + SIGKILL → stage_guide remains active # 同上
 # ⇒ 挖掘结果恒零 ⇒ 把「没挖到」误当成「没有教训」。
 # 判据：tests/integration/test_session_lesson_criteria.bats 的 C1 三件套
 #   （反例＝parts 落 session_part 必须仍导出；正例＝内联形态照常导出 ⇒ 证明非恒红；
-#     真实库＝本机真会话库必须导出 assistant 行）。
+#     真实库＝真会话库必须导出 assistant 行 —— ⚠ 该用例在「合成判据已失败」时**主动 skip**
+#     ⇒ 上游修好后自动恢复为真跑（防半修），且 CI 上不产生「基线已修复」噪音）。
 # 归属：**上游 rdd-workflow 仓**（本仓只持有判据）⇒ known-gaps 第 30 条。
 # 上游修复方向：export_v2 需同时读 session_part（按 message_id + ordinal 关联）。
 C1 反例：parts 落在 session_part 表时导出器必须仍导出 assistant 行 # 上游 session_export.py 未覆盖 session_part（静默降级，known-gaps #30）
-C1 真实库：本机会话库的 assistant 行必须被导出 # 同上（真库形态：导出只剩 user 行）

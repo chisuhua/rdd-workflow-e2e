@@ -172,7 +172,16 @@ _cn_dangling_symlinks() {
 
 @test "C1 真实库：本机会话库的 assistant 行必须被导出" {
     # 真库形态（若存在）⇒ 与合成库同判据。
+    # ⚠ **只在导出器已满足合成判据时才跑**：否则本用例只是把同一个缺陷再报一遍
+    #   （且在 CI 上会因「无会话库」退化成 skip ⇒ 让 KNOWN_FAILURES 的基线条目
+    #   在 CI 里变成「基线已修复」的噪音）。⇒ 上游修好后本用例自动恢复为
+    #   **真跑**（防「只修合成形态、真库仍坏」的半修）。
     [ -f "$EXPORT_PY" ] || skip "上游未安装 session_export.py（$EXPORT_PY）"
+    local sep="$BATS_TEST_TMPDIR/sep-probe.db"
+    _cn_make_db "$sep" separate
+    local probe
+    probe="$(_cn_export_roles "$sep")"
+    [[ "$probe" == *"assistant="* ]] || skip "导出器连合成形态都未覆盖（已知失败，见 KNOWN_FAILURES）⇒ 真库判定无意义"
     [ -s "$REAL_DB" ] || skip "本机会话库不存在：$REAL_DB（CI 环境无此库）"
     local sid
     sid=$(python3 - "$REAL_DB" <<'PY'
