@@ -5,7 +5,10 @@
 > ⚠ **落点路由规则**（哪个内容写去哪一类）：
 > 决策与取舍 → `adr/`；当前态模型与模块关系 → `architecture/`；
 > 实现步骤与验收判据 → `openspec/changes/*/design.md`；可枚举改动清单 → `tasks.md`；
-> **未闭合缺口与其归属者** → 本目录的 `known-gaps-and-ownership.md`。
+> **未闭合缺口与其归属者** → 本目录的 `known-gaps-and-ownership.md`；
+> **「怎么用」** → 本目录的 `user-guide.md`（上手手册 —— 手册讲**怎么用**，本页讲**东西在哪**）。
+
+> 🚀 **新用户请从 [`user-guide.md`](user-guide.md) 开始**：这是什么 / 能做什么 / **不能**做什么 / 5 分钟上手 / 加一条自己的判据 / 常见坑。本页是**索引**，手册是**上手路径**。
 
 ---
 
@@ -46,6 +49,7 @@
 
 ## 5. 其它
 
+- **上手手册**：[`user-guide.md`](user-guide.md) —— 能力清单 + **能力边界**（不能做什么 + 为什么）+ 5 分钟上手 + 三个场景（加自己的判据 / 改判据的义务链 / 真跑对照）+ 常见坑 + 命令速查（**新用户第一篇**）
 - 路线图（人工维护版）：`../.rddf/roadmap/README.md`
 - 改进提案与验收报告：`../.rddf/improvements/`、`../.rddf/reviews/`
 - 用例计数底账：`../README.md` §Test suite breakdown（以实跑 TAP 为准）

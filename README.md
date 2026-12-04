@@ -21,6 +21,8 @@ Catches regressions that in-process tests miss:
 
 ## Usage
 
+> 🚀 **新用户先读 [`docs/user-guide.md`](docs/user-guide.md)** —— 本仓是什么 / 能做什么 / **不能**做什么 / 5 分钟上手 / 加一条自己的判据 / 常见坑。下面是**测试床维护者**视角的最短路径。
+
 ### Local
 
 ```bash
@@ -244,6 +246,7 @@ immediately without re-installing.
 
 | Doc | What it covers |
 |---|---|
+| [`docs/user-guide.md`](docs/user-guide.md) | **上手手册（用户指南）**：能力清单 + **能力边界**（不能做什么 + 为什么）+ 5 分钟上手 + 三个场景（加自己的判据 / 改判据的义务链 / 真跑对照）+ 常见坑 + 命令速查 —— **新用户第一篇** |
 | [`docs/README.md`](docs/README.md) | **文档索引**（ADR / 架构 / 调研 / 台账四类 + 落点路由规则） |
 | [`docs/adr/`](docs/adr/) | 架构决策记录 ADR-0001 ~ ADR-0009（数据面归属、trace 合同、评测分层与准入、安全核、度量与版本 pin、评测隔离、双路径层属、对照测量契约、trial DB 隔离） |
 | [`docs/architecture/`](docs/architecture/) | 当前态模型：`agent-harness-and-rsi.md`（O/E/R 三层）、`dual-path-model.md`（双路径与三臂） |
