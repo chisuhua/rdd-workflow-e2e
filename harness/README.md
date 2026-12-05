@@ -103,7 +103,38 @@ python3 -m harness.run trace --snapshot ~/.local/share/rddf-harness/snapshots/<s
 
 ---
 
-# E 层就绪资产（change-1，双路径对照开工的前置）
+## 缺陷分诊（O 层侧，`harness-defect-triage`）
+
+把 `state.error` 面与 `metadata.exit != 0` 面合成一份**可执行**的缺陷清单：五分类
+（`design_behavior` / `environment` / `product_defect` / `agent_misuse` / `unknown`）+ 归属 + 修复面 +
+低错优先清单。分类规则是 `harness/defect_triage_rules.json`（带 `rules_version`）。
+
+```bash
+# live 只读（不可复算，只作排序）
+python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db
+
+# 快照口径（可复算）
+python3 -m harness.defect_triage --db ~/.local/share/rddf-harness/snapshots/<sha>.db \
+  --snapshot-window 2026-10-12T00:00:00+00:00 2026-11-19T00:00:00+00:00 --json
+```
+
+口径：
+
+- **错误面**复用 `metrics.compute()` 的 `failure_modes`（`state.error`）；**exit 面**独立只读采集
+  `metadata.exit != 0`，只认 `rddf` CLI / `/skills/rdd-*` / `_lib` / `session_export.py` /
+  `archive.sh` / `run_verification.sh`，并排除 `.rddf` 状态目录、项目名 `rdd-workflow-e2e`
+  与代理自身 inline/scratch 脚本（`File "<stdin>"` / `File "<string>"` / `/tmp/opencode/*.py`）。
+- **非空自检 fail-closed**：无工具调用 ⇒ `blocked`（退出码 2），**不输出「0 缺陷」**
+  （known-gaps #30 式静默恒零风险）。
+- 两个采集面**分母分列**（`errors/calls/roots` 与 `rdd_calls/rdd_nonzero/rdd_sessions`），不混写。
+- `unknown` 占比超过规则表阈值（默认 0.2）⇒ 报告 `needs_review: true`。
+- 输出统一脱敏（路径 / home / token 形态）。
+- 报告含 `rules_sha256`：规则表内容变了但 `rules_version` 没升时仍可区分；
+  **规则变更时**先升 `rules_version`，保留前后两份报告（append 记录），再重跑分诊。
+- ⚠ 1-operator 局限：分类准确率只能抽样复核（记录抽样方法与样本量），
+  **不得**声称「全部分类正确」；复核人 ≠ 规则作者时须登记会话 id。
+
+
 
 本节是 **P1 的第一批交付物**（`openspec/changes/harness-p1`）。它们让双路径对照
 （W0 / W1 / W2 三臂，ADR-0008）**可开工、可审计**。

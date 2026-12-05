@@ -1,0 +1,134 @@
+{
+  "rules_version": "1",
+  "stale_days": 7,
+  "unknown_review_threshold": 0.2,
+  "rules": [
+    {
+      "rule_id": "product.role-gate-parse",
+      "match": {"source": "error", "message_contains": ["role-gate: 无法"]},
+      "class": "product_defect",
+      "owner": "opencode",
+      "fix_surface": "rule",
+      "requires_approval": true
+    },
+    {
+      "rule_id": "product.exit-traceback",
+      "match": {"source": "exit", "signature": "traceback"},
+      "class": "product_defect",
+      "owner": "rdd-workflow",
+      "fix_surface": "rule",
+      "requires_approval": true
+    },
+    {
+      "rule_id": "product.exit-module",
+      "match": {"source": "exit", "signature": "module_error"},
+      "class": "product_defect",
+      "owner": "rdd-workflow",
+      "fix_surface": "rule",
+      "requires_approval": true
+    },
+    {
+      "rule_id": "product.exit-usage",
+      "match": {"source": "exit", "signature": "usage_error"},
+      "class": "product_defect",
+      "owner": "rdd-workflow",
+      "fix_surface": "rule",
+      "requires_approval": true
+    },
+    {
+      "rule_id": "design.permission",
+      "match": {"source": "error", "error_type": "permission.rejected"},
+      "class": "design_behavior",
+      "owner": "—",
+      "fix_surface": "none",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "design.non-interactive",
+      "match": {"source": "error", "message_contains": ["non-interactive run cannot ask"]},
+      "class": "design_behavior",
+      "owner": "—",
+      "fix_surface": "none",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "design.concurrency",
+      "match": {"source": "error", "message_contains": ["并发上限"]},
+      "class": "design_behavior",
+      "owner": "rdd-workflow",
+      "fix_surface": "none",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "env.aborted",
+      "match": {"source": "error", "error_type": "aborted"},
+      "class": "environment",
+      "owner": "—",
+      "fix_surface": "none",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "env.interrupted",
+      "match": {
+        "source": "error",
+        "message_contains": [
+          "request timed out",
+          "command cancelled",
+          "tool execution interrupted",
+          "location shut down"
+        ]
+      },
+      "class": "environment",
+      "owner": "—",
+      "fix_surface": "none",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "misuse.no-tool",
+      "match": {"source": "error", "message_contains": ["no tool named"]},
+      "class": "agent_misuse",
+      "owner": "opencode",
+      "fix_surface": "prompt",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "misuse.invalid-args",
+      "match": {"source": "error", "message_contains": ["invalid arguments for tool"]},
+      "class": "agent_misuse",
+      "owner": "opencode",
+      "fix_surface": "tool_schema",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "misuse.edit-anchor",
+      "match": {
+        "source": "error",
+        "message_contains": [
+          "could not find oldstring",
+          "oldstring and newstring are identical",
+          "found 2 matches for oldstring"
+        ]
+      },
+      "class": "agent_misuse",
+      "owner": "opencode",
+      "fix_surface": "tool_schema",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "misuse.json",
+      "match": {"source": "error", "message_contains": ["could not be parsed as json", "invalid json"]},
+      "class": "agent_misuse",
+      "owner": "opencode",
+      "fix_surface": "tool_schema",
+      "requires_approval": false
+    },
+    {
+      "rule_id": "misuse.commit-form",
+      "match": {"source": "error", "message_contains": ["commit-gate"]},
+      "class": "agent_misuse",
+      "owner": "opencode",
+      "fix_surface": "prompt",
+      "requires_approval": false
+    }
+  ]
+}
