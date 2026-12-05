@@ -21,12 +21,13 @@ import json
 import re
 import sqlite3
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .metrics import compute
+from .metrics import _normalize_error, compute  # 复用同一归一化口径，避免两侧漂移
 from .trace import scrub
 
 CLASSES = ("design_behavior", "environment", "product_defect", "agent_misuse", "unknown")
@@ -34,7 +35,14 @@ OWNERS = ("本仓", "rdd-workflow", "opencode", "—")
 FIX_SURFACES = ("prompt", "tool_schema", "rule", "none")
 MATCH_KEYS = ("source", "tool", "error_type", "message_contains", "command_contains", "signature")
 RULE_KEYS = ("rule_id", "match", "class", "owner", "fix_surface", "requires_approval")
-TOP_KEYS = ("rules_version", "stale_days", "unknown_review_threshold", "rules")
+TOP_KEYS = (
+    "rules_version",
+    "stale_days",
+    "unknown_review_threshold",
+    "recent_window_days",
+    "rules",
+)
+DEFAULT_RECENT_WINDOW_DAYS = 14
 DEFAULT_RULES_PATH = Path(__file__).with_name("defect_triage_rules.json")
 DEFAULT_TOP_N = 20
 DEFAULT_LOW_TOP = 10
@@ -107,6 +115,9 @@ def load_rules(path: str | Path | None = None) -> dict[str, Any]:
     threshold = data.get("unknown_review_threshold", 0.2)
     if not isinstance(threshold, (int, float)) or not (0 <= threshold <= 1):
         raise RulesError("unknown_review_threshold 必须在 [0, 1]")
+    recent_days = data.get("recent_window_days", DEFAULT_RECENT_WINDOW_DAYS)
+    if not isinstance(recent_days, int) or isinstance(recent_days, bool) or recent_days < 0:
+        raise RulesError("recent_window_days 必须是非负整数")
 
     rules = data.get("rules")
     if not isinstance(rules, list) or not rules:
@@ -152,6 +163,7 @@ def load_rules(path: str | Path | None = None) -> dict[str, Any]:
         "rules_version": version,
         "stale_days": stale_days,
         "unknown_review_threshold": float(threshold),
+        "recent_window_days": recent_days,
         "rules": rules,
     }
     return normalized
@@ -263,33 +275,227 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
         return set()
 
 
-def collect_error_face(db_path: str | Path, rules: dict[str, Any], *, top_n: int = DEFAULT_TOP_N) -> dict[str, Any]:
-    """错误面：复用 metrics.compute()，逐失败模式分类。"""
+def _tool_output_text(content: Any) -> str:
+    """工具输出文本。
+
+    ⚠ 真库形态：`state.content` 是**分段数组** `[{"type":"text","text":...}]`，
+    不是字符串。若直接 `json.dumps` 兜底，引号会被转义成 `\"<stdin>\"` ⇒
+    代理 scratch 脚本的正则匹配不到 ⇒ inline 脚本被误判成产品缺陷
+    （实测 live：误报 27 条，修后为 0）。
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        chunks = [
+            str(part.get("text") or "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        ]
+        if chunks:
+            return "\n".join(chunks)
+        return json.dumps(content, ensure_ascii=False)
+    return json.dumps(content, ensure_ascii=False) if content else ""
+
+
+def _day(ts_ms: Any) -> str:
+    """会话创建日（UTC 自然日）。工具 part 本身无时间戳 ⇒ 用会话创建日。"""
+    if not isinstance(ts_ms, int) or isinstance(ts_ms, bool) or ts_ms <= 0:
+        return ""
+    return datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).date().isoformat()
+
+
+def _window_start(since_days: int, now: datetime | None) -> str:
+    """窗口起点（ISO 日期）；`since_days <= 0` ⇒ 空串（等价全窗口）。"""
+    if not since_days:
+        return ""
+    anchor = now or datetime.now(timezone.utc)
+    return (anchor - timedelta(days=since_days)).date().isoformat()
+
+
+def _part_command(state: dict[str, Any]) -> str:
+    """工具调用的命令文本：`shell` 用 command；Code Mode 的 `execute` 用 code。"""
+    payload = state.get("input") or {}
+    if isinstance(payload, dict):
+        for key in ("command", "code", "cmd"):
+            value = payload.get(key)
+            if isinstance(value, str) and value:
+                return value
+    return ""
+
+
+def collect_parts(db_path: str | Path) -> dict[str, Any]:
+    """一次原始扫描：同时产出 error 面逐条与 exit 面逐条（各带会话创建日）。
+
+    ⚠ **两个载体都要读**（known-gaps #30 的直接后果）：
+      - 载体 A = `session_message.data` 内嵌的 parts（老 schema）；
+      - 载体 B = `session_part` 表（**新 schema；近期活动全在这里**）。
+      只读 A 会让「近期窗口」测到一个**过时总体** ⇒ 实测 2026-11-24 之后的低错在 A 里
+      归零、在 B 里持续发生（commit-gate 每天 8~59 次）⇒ 必须 A+B 合并并按
+      `(session_id, part.id)` 去重（两载体 part id 同为 `call_*`）。
+
+    扫描次数不增加：原先 compute() 1 次 + exit 面预筛 1 次；现为 compute() 1 次 + 本扫描 1 次。
+    """
+    out: dict[str, Any] = {
+        "errors": [],
+        "exits": [],
+        "tool_calls_by_day": Counter(),
+        "sessions_by_day": Counter(),
+        "coverage": {"session_message": 0, "session_part": 0, "duplicated": 0},
+    }
+    path = Path(db_path).expanduser()
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return out
+    conn.row_factory = sqlite3.Row
+    seen: set[tuple[str, str]] = set()
+    try:
+        if not _table_columns(conn, "session_message"):
+            return out
+        times: dict[str, Any] = {}
+        try:
+            for row in conn.execute("SELECT id, time_created FROM session_v2"):
+                times[str(row["id"])] = row["time_created"]
+        except sqlite3.Error:
+            times = {}
+        has_part_table = bool(_table_columns(conn, "session_part"))
+
+        def handle(sid: str, day: str, part: dict[str, Any], carrier: str) -> None:
+            state = part.get("state") or {}
+            tool = part.get("name") or "(unknown)"
+            part_id = str(part.get("id") or "")
+            key = (sid, part_id) if part_id else (sid, "")
+            if part_id:
+                if key in seen:
+                    out["coverage"]["duplicated"] += 1
+                    return
+                seen.add(key)
+            out["coverage"][carrier] += 1
+            out["tool_calls_by_day"][day] += 1
+            if day:
+                out["sessions_by_day"][day] += 1
+            err = state.get("error")
+            if err:
+                message = _normalize_error(err)
+                match = _ERROR_TYPE.search(message)
+                out["errors"].append(
+                    {
+                        "tool": tool,
+                        "error_type": match.group(1) if match else "",
+                        "message": message,
+                        "day": day,
+                        "session_id": sid,
+                    }
+                )
+            if tool not in ("shell", "execute"):
+                return
+            command = _part_command(state)
+            if not is_rdd_workflow_command(command):
+                return
+            output = _tool_output_text(state.get("content"))
+            if is_agent_scratch(output):
+                return
+            metadata = state.get("metadata") or {}
+            code = metadata.get("exit")
+            nonzero = isinstance(code, int) and code != 0
+            out["exits"].append(
+                {
+                    "exit": code if isinstance(code, int) else None,
+                    "command": command,
+                    "signature": classify_output(output) if nonzero else "",
+                    "output": output if nonzero else "",
+                    "day": day,
+                    "session_id": sid,
+                }
+            )
+
+        for row in conn.execute("SELECT session_id, data FROM session_message"):
+            raw = row["data"]
+            if not raw:
+                continue
+            try:
+                payload = json.loads(raw)
+            except Exception:
+                continue
+            content = payload.get("content")
+            if not isinstance(content, list):
+                continue
+            sid = str(row["session_id"])
+            day = _day(times.get(sid))
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "tool":
+                    handle(sid, day, part, "session_message")
+
+        if has_part_table:
+            for row in conn.execute("SELECT session_id, data FROM session_part"):
+                raw = row["data"]
+                if not raw:
+                    continue
+                try:
+                    part = json.loads(raw)
+                except Exception:
+                    continue
+                if not isinstance(part, dict) or part.get("type") != "tool":
+                    continue
+                sid = str(row["session_id"])
+                handle(sid, _day(times.get(sid)), part, "session_part")
+    except sqlite3.Error:
+        return out
+    finally:
+        conn.close()
+    return out
+
+
+def collect_error_face(
+    db_path: str | Path,
+    rules: dict[str, Any],
+    *,
+    top_n: int = DEFAULT_TOP_N,
+    since_days: int = 0,
+    now: datetime | None = None,
+    parts: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """错误面：逐失败模式分类 + 最近窗口计数（`last_seen` / `count_in_window`）。"""
     metrics = compute(db_path)
     tools = metrics.get("tools") or {}
     sessions = metrics.get("sessions") or {}
+    parts = parts if parts is not None else collect_parts(db_path)
+    since = _window_start(since_days, now)
+
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for record in parts["errors"]:
+        key = (record["tool"], record["message"])
+        bucket = groups.setdefault(
+            key,
+            {
+                "tool": record["tool"],
+                "message": record["message"],
+                "error_type": record["error_type"],
+                "count": 0,
+                "count_in_window": 0,
+                "days": Counter(),
+            },
+        )
+        bucket["count"] += 1
+        bucket["days"][record["day"]] += 1
+        in_window = (not since) or bool(record["day"] and record["day"] >= since)
+        if in_window:
+            bucket["count_in_window"] += 1
+
     items: list[dict[str, Any]] = []
-    total = 0
-    unknown = 0
-    for entry in metrics.get("failure_modes") or []:
-        key = str(entry.get("key") or "")
-        count = int(entry.get("count") or 0)
-        tool, sep, message = key.partition(": ")
-        if not sep:
-            tool, message = key, ""
-        match = _ERROR_TYPE.search(message)
-        error_type = match.group(1) if match else ""
-        hit = classify_error(rules, tool, error_type, message)
-        total += count
-        if hit.cls == "unknown":
-            unknown += count
+    for bucket in groups.values():
+        hit = classify_error(rules, bucket["tool"], bucket["error_type"], bucket["message"])
+        days = bucket["days"]
         items.append(
             {
                 "source": "error",
-                "tool": tool,
-                "error_type": error_type,
-                "message": message,
-                "count": count,
+                "tool": bucket["tool"],
+                "error_type": bucket["error_type"],
+                "message": bucket["message"],
+                "count": bucket["count"],
+                "count_total": bucket["count"],
+                "count_in_window": bucket["count_in_window"],
+                "last_seen": max(days) if days else "",
                 "rule_id": hit.rule_id,
                 "class": hit.cls,
                 "owner": hit.owner,
@@ -297,137 +503,145 @@ def collect_error_face(db_path: str | Path, rules: dict[str, Any], *, top_n: int
                 "requires_approval": hit.requires_approval,
             }
         )
-    items.sort(key=lambda x: (-x["count"], x["tool"], x["rule_id"]))
+    items.sort(key=lambda x: (-x["count_in_window"], -x["count"], x["tool"], x["rule_id"]))
+
+    total = sum(item["count"] for item in items)
+    unknown = sum(item["count"] for item in items if item["class"] == "unknown")
+    unknown_window = sum(item["count_in_window"] for item in items if item["class"] == "unknown")
+    errors_in_window = sum(item["count_in_window"] for item in items)
+    calls_in_window = sum(
+        count
+        for day, count in parts["tool_calls_by_day"].items()
+        if (not since) or (day and day >= since)
+    )
+    roots_in_window = sum(
+        count
+        for day, count in parts["sessions_by_day"].items()
+        if (not since) or (day and day >= since)
+    )
     return {
         "denominators": {
             "errors": int(tools.get("errors") or 0),
             "calls": int(tools.get("calls") or 0),
             "roots": int(sessions.get("roots") or 0),
             "sessions": int(sessions.get("total") or 0),
+            "errors_in_window": errors_in_window,
+            "calls_in_window": calls_in_window,
+            "roots_in_window": roots_in_window,
         },
         "window": metrics.get("window") or {},
+        "since": since,
+        "since_days": since_days,
         "items": items[:top_n],
         "unknown_ratio": (unknown / total) if total else 0.0,
         "unknown_count": unknown,
+        "unknown_ratio_in_window": (unknown_window / errors_in_window) if errors_in_window else 0.0,
         "mode_total": total,
         "error_classes": metrics.get("error_classes") or {},
+        "coverage": parts.get("coverage") or {},
     }
 
 
-def _tool_output_text(content: Any) -> str:
-    """工具输出文本。
-
-    ⚠ 真库形态：`state.content` 是**分段数组** `[{"type":"text","text":...}]`，
-    不是字符串。若直接 `json.dumps` 兜底，引号会被转义成 `\"<stdin>\"` ⇒
-    代理 scratch 脚本的正则匹配不到 ⇒ inline 脚本被误判成产品缺陷（实测 31 条里混入多条）。
-    """
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        chunks = []
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "text":
-                chunks.append(str(part.get("text") or ""))
-        if chunks:
-            return "\n".join(chunks)
-        return json.dumps(content, ensure_ascii=False)
-    return json.dumps(content, ensure_ascii=False) if content else ""
-
-
-def collect_exit_face(db_path: str | Path, rules: dict[str, Any], *, top_n: int = DEFAULT_TOP_N) -> dict[str, Any]:
+def collect_exit_face(
+    db_path: str | Path,
+    rules: dict[str, Any],
+    *,
+    top_n: int = DEFAULT_TOP_N,
+    since_days: int = 0,
+    now: datetime | None = None,
+    parts: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """exit 面：`metadata.exit != 0` + rdd-workflow 命令；排除代理 scratch 脚本。"""
-    empty = {
-        "calls": 0,
-        "nonzero": 0,
-        "sessions": 0,
-        "by_signature": {},
-        "items": [],
-        "unknown_ratio": 0.0,
-    }
-    path = Path(db_path).expanduser()
-    try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    except sqlite3.Error:
-        return empty
-    conn.row_factory = sqlite3.Row
-    try:
-        if not _table_columns(conn, "session_message"):
-            return empty
-        where = " OR ".join(f"data LIKE '%{p}%'" for p in _EXIT_PREFILTER)
-        rows = conn.execute(f"SELECT session_id, data FROM session_message WHERE {where}").fetchall()
-    except sqlite3.Error:
-        return empty
-    finally:
-        conn.close()
+    parts = parts if parts is not None else collect_parts(db_path)
+    since = _window_start(since_days, now)
 
+    groups: dict[tuple[str, str, str, str, str, bool], dict[str, Any]] = {}
     calls = 0
+    calls_window = 0
     nonzero = 0
+    nonzero_window = 0
     unknown = 0
     sessions: set[str] = set()
+    sessions_window: set[str] = set()
     signatures: dict[str, int] = {}
-    aggregated: dict[tuple[str, str, str, str, str, bool], dict[str, Any]] = {}
-    for row in rows:
-        raw = row["data"]
-        if not raw:
+
+    for record in parts["exits"]:
+        calls += 1
+        sessions.add(record["session_id"])
+        in_window = (not since) or bool(record["day"] and record["day"] >= since)
+        if in_window:
+            calls_window += 1
+            sessions_window.add(record["session_id"])
+        code = record["exit"]
+        if not isinstance(code, int) or code == 0:
             continue
-        try:
-            payload = json.loads(raw)
-        except Exception:
-            continue
-        content = payload.get("content")
-        if not isinstance(content, list):
-            continue
-        for part in content:
-            if not isinstance(part, dict) or part.get("type") != "tool" or part.get("name") != "shell":
-                continue
-            state = part.get("state") or {}
-            command = str((state.get("input") or {}).get("command") or "")
-            if not is_rdd_workflow_command(command):
-                continue
-            output = _tool_output_text(state.get("content"))
-            # 代理 inline / scratch 脚本不算「产品调用」，也不进任何分母。
-            if is_agent_scratch(output):
-                continue
-            calls += 1
-            sessions.add(str(row["session_id"]))
-            metadata = state.get("metadata") or {}
-            code = metadata.get("exit")
-            if not isinstance(code, int) or code == 0:
-                continue
-            nonzero += 1
-            signature = classify_output(output)
-            signatures[signature] = signatures.get(signature, 0) + 1
-            hit = classify_exit(rules, "shell", code, command, output)
-            if hit.cls == "unknown":
-                unknown += 1
-            key = (hit.rule_id, hit.cls, hit.owner, hit.fix_surface, signature, hit.requires_approval)
-            bucket = aggregated.setdefault(
-                key,
-                {
-                    "source": "exit",
-                    "tool": "shell",
-                    "exit": code,
-                    "signature": signature,
-                    "command": command,
-                    "count": 0,
-                    "rule_id": hit.rule_id,
-                    "class": hit.cls,
-                    "owner": hit.owner,
-                    "fix_surface": hit.fix_surface,
-                    "requires_approval": hit.requires_approval,
-                },
-            )
-            bucket["count"] += 1
-    items = sorted(aggregated.values(), key=lambda x: (-x["count"], x["rule_id"]))
+        nonzero += 1
+        if in_window:
+            nonzero_window += 1
+        signature = record["signature"]
+        signatures[signature] = signatures.get(signature, 0) + 1
+        hit = classify_exit(rules, "shell", code, record["command"], record.get("output", ""))
+        if hit.cls == "unknown":
+            unknown += 1
+        key = (hit.rule_id, hit.cls, hit.owner, hit.fix_surface, signature, hit.requires_approval)
+        bucket = groups.setdefault(
+            key,
+            {
+                "source": "exit",
+                "tool": "shell",
+                "exit": code,
+                "signature": signature,
+                "command": record["command"],
+                "count": 0,
+                "count_in_window": 0,
+                "days": Counter(),
+                "rule_id": hit.rule_id,
+                "class": hit.cls,
+                "owner": hit.owner,
+                "fix_surface": hit.fix_surface,
+                "requires_approval": hit.requires_approval,
+            },
+        )
+        bucket["count"] += 1
+        bucket["days"][record["day"]] += 1
+        if in_window:
+            bucket["count_in_window"] += 1
+
+    items = []
+    for bucket in groups.values():
+        days = bucket["days"]
+        bucket["last_seen"] = max(days) if days else ""
+        items.append(bucket)
+    items.sort(key=lambda x: (-x["count_in_window"], -x["count"], x["rule_id"]))
     return {
         "calls": calls,
+        "calls_in_window": calls_window,
         "nonzero": nonzero,
+        "nonzero_in_window": nonzero_window,
         "sessions": len(sessions),
+        "sessions_in_window": len(sessions_window),
+        "since": since,
+        "since_days": since_days,
         "by_signature": signatures,
         "items": items[:top_n],
         "unknown_ratio": (unknown / nonzero) if nonzero else 0.0,
         "unknown_count": unknown,
     }
+
+
+def collect_faces(
+    db_path: str | Path,
+    rules: dict[str, Any],
+    *,
+    top_n: int = DEFAULT_TOP_N,
+    since_days: int = 0,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """一次扫描产出两面（避免两次全表扫描）。"""
+    parts = collect_parts(db_path)
+    error_face = collect_error_face(db_path, rules, top_n=top_n, since_days=since_days, now=now, parts=parts)
+    exit_face = collect_exit_face(db_path, rules, top_n=top_n, since_days=since_days, now=now, parts=parts)
+    return error_face, exit_face
 
 
 def redact(text: Any) -> str:
@@ -471,9 +685,25 @@ def assess_input(error_face: dict[str, Any], exit_face: dict[str, Any]) -> dict[
     return {"status": "ok", "reason": ""}
 
 
+def low_error_total(error_face: dict[str, Any], exit_face: dict[str, Any]) -> int:
+    """窗口内低错**总数**（对全部 agent_misuse 条目求和，不受 top_n 截断影响）。"""
+    total = sum(
+        item.get("count_in_window", 0)
+        for item in error_face["items"]
+        if item["class"] == "agent_misuse"
+    )
+    total += sum(
+        item.get("count_in_window", 0)
+        for item in exit_face["items"]
+        if item["class"] == "agent_misuse"
+    )
+    return total
+
+
 def build_low_error_list(
     error_face: dict[str, Any], exit_face: dict[str, Any], *, top_n: int = DEFAULT_LOW_TOP
 ) -> list[dict[str, Any]]:
+    """低错优先清单：按**近期窗口**计数降序（全窗口计数并列作参考）。"""
     items: list[dict[str, Any]] = []
     denoms = error_face["denominators"]
     for item in error_face["items"]:
@@ -485,6 +715,9 @@ def build_low_error_list(
                 "error_type": item["error_type"] or item["tool"],
                 "sample": redact(item["message"]),
                 "count": item["count"],
+                "count_total": item["count"],
+                "count_in_window": item.get("count_in_window", item["count"]),
+                "last_seen": item.get("last_seen", ""),
                 "denominators": denoms,
                 "repro": "python3 -m harness.defect_triage --db <db> --json",
                 "repro_kind": "command",
@@ -512,6 +745,9 @@ def build_low_error_list(
                 "error_type": item["signature"],
                 "sample": redact(item["command"]),
                 "count": item["count"],
+                "count_total": item["count"],
+                "count_in_window": item.get("count_in_window", item["count"]),
+                "last_seen": item.get("last_seen", ""),
                 "denominators": exit_denoms,
                 "repro": redact(item["command"]),
                 "repro_kind": "command",
@@ -521,7 +757,7 @@ def build_low_error_list(
                 "requires_approval": item["requires_approval"],
             }
         )
-    items.sort(key=lambda x: (-x["count"], x["rule_id"]))
+    items.sort(key=lambda x: (-x["count_in_window"], -x["count_total"], x["rule_id"]))
     return items[:top_n]
 
 
@@ -541,6 +777,9 @@ def build_report(
     unknown = error_face.get("unknown_count", 0) + exit_face.get("unknown_count", 0)
     unknown_ratio = (unknown / total) if total else 0.0
     low = build_low_error_list(error_face, exit_face)
+    low_total_window = low_error_total(error_face, exit_face)
+    since = error_face.get("since") or exit_face.get("since") or ""
+    since_days = error_face.get("since_days", 0)
     return {
         "status": status["status"],
         "reason": status["reason"],
@@ -563,6 +802,15 @@ def build_report(
         "low_errors": low,
         "unknown_ratio": unknown_ratio,
         "needs_review": unknown_ratio > rules["unknown_review_threshold"],
+        "recent_window": {
+            "days": since_days,
+            "since": since,
+            "low_error_total": low_total_window,
+            "verdict": "present" if low_total_window else "none",
+            "errors_in_window": error_face["denominators"].get("errors_in_window", 0),
+            "calls_in_window": error_face["denominators"].get("calls_in_window", 0),
+            "roots_in_window": error_face["denominators"].get("roots_in_window", 0),
+        },
     }
 
 
@@ -580,6 +828,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"rdd_nonzero={report['denominators']['rdd_nonzero']}",
         f"- unknown 占比：{report['unknown_ratio']:.3f}"
         f"{'（需复核）' if report['needs_review'] else ''}",
+        f"- **近期窗口（{report['recent_window']['days']} 天，起 {report['recent_window']['since'] or '全窗口'}）**："
+        f"低错 {report['recent_window']['low_error_total']} 次 ⇒ "
+        + ("**无近期低错**" if report["recent_window"]["verdict"] == "none" else "**仍有近期低错**"),
         "",
         "## 错误面（state.error）",
         "",
@@ -596,11 +847,19 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append(
             f"| {item['signature']} | {item['count']} | {item['class']} | {item['rule_id']} | {item['owner']} |"
         )
-    lines += ["", "## 低错优先清单（agent_misuse）", "", "| # | 类型 | 次数 | 归属 | 修复面 | 样例 |", "|---:|---|---:|---|---|---|"]
+    lines += [
+        "",
+        "## 低错优先清单（agent_misuse；按近期窗口计数降序）",
+        "",
+        "| # | 类型 | 窗口内 | 累计 | 最后发生 | 归属 | 修复面 | 样例 |",
+        "|---:|---|---:|---:|---|---|---|---|",
+    ]
     for index, item in enumerate(report["low_errors"], start=1):
+        note = "（历史存量）" if item.get("count_in_window", 0) == 0 and item.get("count_total", 0) else ""
         lines.append(
-            f"| {index} | {item['error_type']} | {item['count']} | {item['owner']} | "
-            f"{item['fix_surface']} | `{item['sample'][:120]}` |"
+            f"| {index} | {item['error_type']} | {item.get('count_in_window', 0)} | "
+            f"{item.get('count_total', item['count'])}{note} | {item.get('last_seen', '-')} | "
+            f"{item['owner']} | {item['fix_surface']} | `{item['sample'][:100]}` |"
         )
     return "\n".join(lines)
 
@@ -611,6 +870,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rules", default=str(DEFAULT_RULES_PATH), help="规则表路径")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     parser.add_argument("--top", type=int, default=DEFAULT_TOP_N, help="每面展示条数")
+    parser.add_argument(
+        "--since-days",
+        type=int,
+        default=None,
+        help="近期窗口天数（相对 --now；0 = 全窗口；缺省取规则表 recent_window_days）",
+    )
     parser.add_argument("--low-top", type=int, default=DEFAULT_LOW_TOP, help="低错清单条数")
     parser.add_argument(
         "--snapshot-window",
@@ -625,15 +890,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    now = _parse_dt(args.now) or datetime.now(timezone.utc)
     try:
         rules = load_rules(args.rules)
-        error_face = collect_error_face(args.db, rules, top_n=args.top)
-        exit_face = collect_exit_face(args.db, rules, top_n=args.top)
+        since_days = args.since_days if args.since_days is not None else rules["recent_window_days"]
+        error_face, exit_face = collect_faces(
+            args.db, rules, top_n=args.top, since_days=since_days, now=now
+        )
     except (RulesError, sqlite3.Error, RuntimeError) as exc:
         print(f"blocked: {exc}", file=sys.stderr)
         return 2
 
-    now = _parse_dt(args.now) or datetime.now(timezone.utc)
     if args.snapshot_window:
         window = {"start": args.snapshot_window[0], "end": args.snapshot_window[1]}
         reproducible = True
@@ -652,6 +919,8 @@ def main(argv: list[str] | None = None) -> int:
         rules_sha=rules_sha256(args.rules),
     )
     report["low_errors"] = build_low_error_list(error_face, exit_face, top_n=args.low_top)
+    report["recent_window"]["low_error_total"] = low_error_total(error_face, exit_face)
+    report["recent_window"]["verdict"] = "present" if report["recent_window"]["low_error_total"] else "none"
     if report["status"] != "ok":
         print(f"blocked: {report['reason']}", file=sys.stderr)
         return 2

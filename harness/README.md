@@ -119,6 +119,9 @@ python3 -m harness.defect_triage --db ~/.local/share/rddf-harness/snapshots/<sha
 
 # 规则变更时保留 append-only 运行记录（前后两份不互相覆盖）
 python3 -m harness.defect_triage --db <db> --record-file runs/defect-triage.jsonl
+
+# 近期窗口（相对 --now；默认取规则表 recent_window_days = 14；0 = 全窗口）
+python3 -m harness.defect_triage --db <db> --since-days 14 --json
 ```
 
 口径：
@@ -131,7 +134,13 @@ python3 -m harness.defect_triage --db <db> --record-file runs/defect-triage.json
   （known-gaps #30 式静默恒零风险）。
 - 两个采集面**分母分列**（`errors/calls/roots` 与 `rdd_calls/rdd_nonzero/rdd_sessions`），不混写。
 - `unknown` 占比超过规则表阈值（默认 0.2）⇒ 报告 `needs_review: true`。
+- **近期窗口**：报告顶部给「近期窗口低错 = N（none/present）」结论位；每个低错类带
+  `last_seen`（最后发生日）/ `count_in_window` / `count_total`；窗口内为 0 的条目标「历史存量」。
+  窗口锚点 = `--now`（可注入），与快照 `stale` 判定（相对窗口结束日）**互不影响**。
 - 输出统一脱敏（路径 / home / token 形态）。
+- ⚠ **运行成本**：`compute()` 口径复算 + 原始扫描（按天归因）各扫一遍
+  `session_message` ⇒ live DB（2.2 GB）单次运行约 8~12 分钟；快照更小则更快。
+  离线任务，不进 PR / 夜间门。
 - 报告含 `rules_sha256`：规则表内容变了但 `rules_version` 没升时仍可区分；
   **规则变更时**先升 `rules_version`，保留前后两份报告（append 记录），再重跑分诊。
 - ⚠ 1-operator 局限：分类准确率只能抽样复核（记录抽样方法与样本量），

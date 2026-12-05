@@ -138,6 +138,53 @@ def _mk_db(
     conn.close()
 
 
+def _mk_db_with_days(path: Path, days_ago: list[int], *, now_iso: str = "2026-12-06T00:00:00+00:00") -> None:
+    """造一个「按会话创建日分布」的库：days_ago 里每个天数对应一个 session。
+
+    每个 session 写一条**低错**（bash 无此工具）⇒ 可验证窗口过滤与 last_seen。
+    """
+    from datetime import datetime, timedelta
+
+    now = datetime.fromisoformat(now_iso)
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE session_v2 (
+            id TEXT PRIMARY KEY, parent_id TEXT, agent TEXT, model TEXT,
+            cost REAL, tokens_input INTEGER, tokens_output INTEGER,
+            tokens_reasoning INTEGER, tokens_cache_read INTEGER,
+            tokens_cache_write INTEGER, time_created INTEGER,
+            time_updated INTEGER, idle_outcome TEXT
+        );
+        CREATE TABLE session_message (
+            session_id TEXT, type TEXT, data TEXT
+        );
+        """
+    )
+    for index, ago in enumerate(days_ago):
+        sid = f"s{index}"
+        ts = int((now - timedelta(days=ago)).timestamp() * 1000)
+        conn.execute(
+            "INSERT INTO session_v2 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (sid, None, "build", "m", 1.0, 10, 5, 0, 0, 0, ts, ts, "failed"),
+        )
+        part = {
+            "type": "tool",
+            "name": "bash",
+            "state": {
+                "status": "error",
+                "error": {"message": 'No tool named "bash" is currently available.', "type": "tool.execution"},
+                "input": {"command": "echo hi"},
+            },
+        }
+        conn.execute(
+            "INSERT INTO session_message VALUES (?,?,?)",
+            (sid, "assistant", json.dumps({"content": [part]})),
+        )
+    conn.commit()
+    conn.close()
+
+
 class RulesTest(unittest.TestCase):
     def test_default_rules_load(self):
         self.assertEqual(RULES["rules_version"], "1")
@@ -177,6 +224,16 @@ class ClassifyTest(unittest.TestCase):
         hit = dt.classify_error(RULES, "bash", "tool.execution", 'No tool named "bash"')
         self.assertEqual(hit.cls, "agent_misuse")
         self.assertEqual(hit.rule_id, "misuse.no-tool")
+
+    def test_role_gate_contract_message(self):
+        """上游新诊断消息形态（role-gate[contract]:）必须判为 product_defect，不得漏到 unknown。"""
+        msg = (
+            "role-gate[contract]: 无法从 edit 的参数解析目标路径 ⇒ 拒绝写类调用（fail-closed）\n"
+            " · input 类型 = object"
+        )
+        hit = dt.classify_error(RULES, "edit", "unknown", msg)
+        self.assertEqual(hit.cls, "product_defect")
+        self.assertEqual(hit.rule_id, "product.role-gate-contract")
 
     def test_unknown_fallback(self):
         hit = dt.classify_error(RULES, "shell", "", "totally new failure")
@@ -313,3 +370,165 @@ class OutputTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _mk_db_with_part_carrier(path: Path) -> None:
+    """造一个含**新载体** `session_part` 的库（近期活动的真实载体）。"""
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE session_v2 (
+            id TEXT PRIMARY KEY, parent_id TEXT, agent TEXT, model TEXT,
+            cost REAL, tokens_input INTEGER, tokens_output INTEGER,
+            tokens_reasoning INTEGER, tokens_cache_read INTEGER,
+            tokens_cache_write INTEGER, time_created INTEGER,
+            time_updated INTEGER, idle_outcome TEXT
+        );
+        CREATE TABLE session_message (session_id TEXT, type TEXT, data TEXT);
+        CREATE TABLE session_part (
+            message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT,
+            call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT
+        );
+        """
+    )
+    ts = 1791806297552
+    conn.execute(
+        "INSERT INTO session_v2 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ("s1", None, "build", "m", 1.0, 10, 5, 0, 0, 0, ts, ts, "failed"),
+    )
+    part = {
+        "type": "tool",
+        "id": "call_recent01",
+        "name": "bash",
+        "state": {
+            "status": "error",
+            "error": {"message": 'No tool named "bash" is currently available.', "type": "tool.execution"},
+            "input": {"command": "echo hi"},
+        },
+    }
+    conn.execute(
+        "INSERT INTO session_part VALUES (?,?,?,?,?,?,?,?)",
+        ("m1", "s1", 0, "tool", "call_recent01", ts, ts, json.dumps(part)),
+    )
+    conn.commit()
+    conn.close()
+
+
+class WindowTest(unittest.TestCase):
+    NOW = dt._parse_dt("2026-12-06T00:00:00+00:00")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.db = self.tmp / "days.sqlite"
+        _mk_db_with_days(self.db, [0, 5, 20])
+
+    def test_window_counts_and_last_seen(self):
+        face = dt.collect_error_face(self.db, RULES, since_days=14, now=self.NOW)
+        self.assertEqual(face["since"], "2026-11-22")
+        self.assertEqual(face["items"][0]["count_total"], 3)          # 0 天 + 5 天 + 20 天
+        self.assertEqual(face["items"][0]["count_in_window"], 2)     # 窗口内 = 0 天 + 5 天
+        self.assertEqual(face["items"][0]["last_seen"], "2026-12-06")
+        self.assertEqual(face["denominators"]["errors_in_window"], 2)
+        self.assertEqual(face["denominators"]["calls_in_window"], 2)
+
+    def test_since_days_zero_equals_full_window(self):
+        face = dt.collect_error_face(self.db, RULES, since_days=0, now=self.NOW)
+        self.assertEqual(face["since"], "")
+        self.assertEqual(face["items"][0]["count_in_window"], 3)
+        self.assertEqual(face["items"][0]["count_total"], 3)
+
+    def test_out_of_window_is_historical_stock(self):
+        face = dt.collect_error_face(self.db, RULES, since_days=1, now=self.NOW)
+        item = face["items"][0]
+        self.assertEqual(item["count_in_window"], 1)   # 只有今天那条
+        self.assertEqual(item["count_total"], 3)
+        self.assertEqual(item["last_seen"], "2026-12-06")
+
+    def test_report_verdict_none_when_no_recent_low_error(self):
+        db = self.tmp / "old.sqlite"
+        _mk_db_with_days(db, [20, 21])
+        fe = dt.collect_error_face(db, RULES, since_days=14, now=self.NOW)
+        fx = dt.collect_exit_face(db, RULES, since_days=14, now=self.NOW)
+        report = dt.build_report(
+            RULES, fe, fx, reproducible=False, stale=False,
+            window={"start": "a", "end": "b"}, now=self.NOW,
+        )
+        self.assertEqual(report["recent_window"]["verdict"], "none")
+        self.assertEqual(report["recent_window"]["low_error_total"], 0)
+
+    def test_report_verdict_present_when_recent_low_error(self):
+        fe = dt.collect_error_face(self.db, RULES, since_days=14, now=self.NOW)
+        fx = dt.collect_exit_face(self.db, RULES, since_days=14, now=self.NOW)
+        report = dt.build_report(
+            RULES, fe, fx, reproducible=False, stale=False,
+            window={"start": "a", "end": "b"}, now=self.NOW,
+        )
+        self.assertEqual(report["recent_window"]["verdict"], "present")
+        self.assertEqual(report["recent_window"]["low_error_total"], 2)
+
+    def test_cli_since_days_flag(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = dt.main(
+                ["--db", str(self.db), "--json", "--since-days", "14",
+                 "--now", "2026-12-06T00:00:00+00:00"]
+            )
+        self.assertEqual(rc, 0)
+        report = json.loads(buf.getvalue())
+        self.assertEqual(report["recent_window"]["days"], 14)
+        self.assertEqual(report["recent_window"]["since"], "2026-11-22")
+        self.assertEqual(report["recent_window"]["verdict"], "present")
+
+    def test_rules_reject_bad_recent_window_days(self):
+        data = json.loads(json.dumps(RULES))
+        data["recent_window_days"] = -1
+        path = Path(tempfile.mkdtemp()) / "rules.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(dt.RulesError):
+            dt.load_rules(path)
+
+    def test_default_recent_window_days(self):
+        self.assertEqual(RULES["recent_window_days"], dt.DEFAULT_RECENT_WINDOW_DAYS)
+
+
+class CarrierTest(unittest.TestCase):
+    """载体覆盖：近期活动在 `session_part`，只读 `session_message` 会漏（known-gaps #30）。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.db = self.tmp / "carrier.sqlite"
+        _mk_db_with_part_carrier(self.db)
+
+    def test_error_face_sees_part_carrier(self):
+        face = dt.collect_error_face(self.db, RULES)
+        self.assertEqual(face["coverage"]["session_part"], 1)
+        self.assertEqual(face["coverage"]["session_message"], 0)
+        self.assertEqual(len(face["items"]), 1)
+        self.assertEqual(face["items"][0]["class"], "agent_misuse")
+
+    def test_coverage_is_reported(self):
+        error_face, exit_face = dt.collect_faces(self.db, RULES)
+        self.assertIn("coverage", error_face)
+        self.assertEqual(error_face["coverage"]["duplicated"], 0)
+
+    def test_duplicate_parts_counted_once(self):
+        conn = sqlite3.connect(self.db)
+        part = {
+            "type": "tool",
+            "id": "call_recent01",
+            "name": "bash",
+            "state": {
+                "status": "error",
+                "error": {"message": 'No tool named "bash" is currently available.', "type": "tool.execution"},
+                "input": {"command": "echo hi"},
+            },
+        }
+        conn.execute(
+            "INSERT INTO session_message VALUES (?,?,?)",
+            ("s1", "assistant", json.dumps({"content": [part]})),
+        )
+        conn.commit()
+        conn.close()
+        face = dt.collect_error_face(self.db, RULES)
+        self.assertEqual(face["coverage"]["duplicated"], 1)
+        self.assertEqual(face["items"][0]["count"], 1)
