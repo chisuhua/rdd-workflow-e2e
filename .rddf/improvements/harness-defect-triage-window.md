@@ -4,7 +4,7 @@
 阶段: phase-2
 分类: harness
 类型: feature
-状态: pending（待用户批准进入 rdd-builder P0）
+状态: "✅ 已完成并归档（2026-12-06；openspec/changes/archive/2026-12-06-harness-defect-triage-window/）"
 ---
 
 **优先级**: P1 | **来源**: DF-003 + live 复跑实证 | **阶段**: phase-2 | **分类**: harness | **类型**: feature
@@ -110,3 +110,13 @@
 | 改 `~/.config/opencode/**` | architect / builder（机制面） | 治理面写集 | 跨仓闭环规程触发时 |
 | 改 `rdd-workflow/**` | rdd-workflow 仓 | 跨仓 | 同上 |
 | 用 LLM judge 做分类 | — | 会引入模型不确定性与成本 | 永不做 |
+
+---
+
+## 完成记录（2026-12-06）
+
+- commits：`c0563ab`（窗口维度 + 双载体采集）、`df0e91c`（determinism / 覆盖度自检 / role-gate 新消息规则）；归档产物 `44d94ad`。
+- 验证：35 条专项测试 + 全量 769 单测 OK（0 skip）；`ruff check .` 通过；`p1-trigger` NOT TRIGGERED。
+- Verdict cache：`.rddf/state/verifier/.ac-verdict-harness-defect-triage-window.json`（12 AC 全 pass）。
+- ⚠ 实施期间发现**计划漂移**并已同步：原「不改采集面」被实测推翻（只读单一载体 ⇒ 结论是载体重象）⇒ improvement/proposal 已扩容（双载体 + 覆盖度自检 + AC-11/AC-12）并重跑 P0，`Acceptance` 与 improvement 逐字一致。
+- ⚠ 已知：归档脚本 `commit_archive_moves` 仍失败（known-gaps #10），归档产物由 `44d94ad` 手工补提交。

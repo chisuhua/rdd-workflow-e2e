@@ -71,7 +71,7 @@
 | O-2 | P1 指标：delegate outcome / critic·verifier verdict / 按臂切片（架构 §4.4） | 同上 | **未落地** | `grep -c 'critic_verdict\|verifier_verdict\|delegate_outcome' harness/metrics.py` | **0** | 跨仓：ADR-0002 的 `outcome` 字段组未落盘 |
 | O-3 | unit trace 合同（ADR-0002） | `harness/trace.py` | 部分 | `python3 -m unittest harness.tests.test_trace_units harness.tests.test_trace_completeness` | OK | 完整性现状需实跑快照复核；`harness/README.md`「unit trace 投影」段的 **100%** 是 `harness-trace` change **期间**记录，**非现状** |
 | O-4 | 夜间门与窗口状态（ADR-0005 §4） | `harness/nightly.py`、`scripts/nightly.sh`、`harness/eval/window_state.py` | 部分 | `python3 -m unittest harness.tests.test_nightly`；`grep -c '"tier": "capability"' harness/criteria/cases/*.json` | OK；**0** | capability 空集 ⇒ 报「未武装」，不判红亦不得判绿（ADR-0003 决策 1）；真模型采样 `real_sampling` = blocked（依赖容器档） |
-| O-5 | **缺陷回收与分诊**：FAIL 模式 → 分类 → 归属 → 优先级（架构 §4.4「FAIL 模式」+ §6.1「失败统计」同一条能力） | `harness/defect_triage.py` + `harness/defect_triage_rules.json`（复用 `harness/metrics.py`） | **已落地（2026-12-06 归档）** | `python3 -m unittest harness.tests.test_defect_triage`；`python3 -m harness.defect_triage --db <snapshot> --snapshot-window <start> <end> --json` | 21 tests OK；snapshot：status ok、unknown 0.017、exit 面 rdd_calls 4210 / nonzero 67；**live 复跑（12-06）**：五类低错 **11-24 起零发生**（见 §2.2） | 报告缺「近期窗口」维度（DF-003，open）；跨仓修复仍归对应仓；分诊只产出候选，不替归属仓修 | 本仓（分诊）+ 跨仓（修复需批准） | 已归档：`openspec/changes/archive/2026-12-06-harness-defect-triage/`；闭环规程：`.rddf/roadmap/cross-repo-closure-sop.md`；记录：`.rddf/roadmap/defect-findings-2026-12-06.md` |
+| O-5 | **缺陷回收与分诊**：FAIL 模式 → 分类 → 归属 → 优先级（架构 §4.4「FAIL 模式」+ §6.1「失败统计」同一条能力） | `harness/defect_triage.py` + `harness/defect_triage_rules.json`（复用 `harness/metrics.py`） | **已落地（2026-12-06 归档）** | `python3 -m unittest harness.tests.test_defect_triage`；`python3 -m harness.defect_triage --db <snapshot> --snapshot-window <start> <end> --json` | 35 tests OK；**双载体 + 窗口口径**（见 §2.2）：7 天窗口低错 188（verdict=present），头号 commit-gate 135、role-gate 50 | 跨仓修复仍归对应仓（DF-007 / DF-008，两份 brief 待裁决）；分诊只产出候选，不替归属仓修 | 本仓（分诊）+ 跨仓（修复需批准） | 已归档：`openspec/changes/archive/2026-12-06-harness-defect-triage/`；闭环规程：`.rddf/roadmap/cross-repo-closure-sop.md`；记录：`.rddf/roadmap/defect-findings-2026-12-06.md` |
 | E-1 | 三档任务集与运行时机（ADR-0003 决策 1） | `harness/eval/cases.py`、`harness/eval/tier_gate.py` | 部分 | `grep -c 'run_pr_gate' harness/eval/tier_gate.py` | 有定义、**无 CI/生产消费者**（`tier_gate.py` 自述） | PR 门是否接线待定案；capability 0 条；adversarial 未拆（ADR-0003 决策 6 允许） |
 | E-2 | oracle 准入 + 判据审计 + 扩量门（ADR-0003 决策 3/4、ADR-0005 §1） | `harness/criteria/oracle.py`、`harness/eval/audit.py`、`expansion_gate.py`、`audits/`、`scripts/ci_expand_gate.sh` | 已落地 | `python3 -m unittest harness.tests.test_audit_record harness.tests.test_expansion_gate`；读 `audits/pilot-009.json` | OK；`judge_defect_rate=0.1`、`audit_coverage=1.0` | 缺陷计入分子（known-gaps #27）；7 条 CS 欠账**不并入**分母（口径已登记） |
 | E-3 | held-out（架构 §5.3） | `harness/eval/heldout.py` | 已落地 | `python3 -m unittest harness.tests.test_heldout_write_targets` | OK | capability <50 前手动切分（设计如此） |
@@ -133,26 +133,36 @@
 - 这些是**每次会话都在付的税**，且修复**不需要预算、不需要容器** ⇒ 按「低级/明显错误优先」的裁决，应排在容器档之前。
 - 采集通道与限制见 `.rddf/roadmap/working-process.md` §4；⚠ **盲区**：known-gaps #30（会话导出器不覆盖 parts 载体 ⇒ 挖掘结果**静默恒零**）⇒ 任何「零缺陷」结论必须先证明采集非空。
 
-### 2.2 2026-12-06 复盘：低错税已归零，管线自身暴露一个缺口
+### 2.2 2026-12-06 复盘：低错**仍在发生**（首版结论是载体重象，已更正）
 
-分诊管线落地后用 live DB（只读，不可复算，仅排序）复跑，并按**会话创建日**展开失败模式：
+⚠ **更正**：本节首版结论「五类低错 2026-11-24 起归零 / role-gate 已闭合」**是错的** —— 它只看了
+`session_message.data` 内嵌 parts（老载体，止于 11-24）；**近期活动全在 `session_part` 表**
+（新载体，131,367 行，覆盖 11-12 → 12-05）。⇒ 那是「看不见」，不是「已修复」。
 
-| 低错类 | 全窗口累计 | 最后发生日 |
-|---|---:|---|
-| `No tool named "bash"` | 132 | 2026-11-06 |
-| `Invalid arguments for tool`（edit·shell 缺 key） | 249 | 2026-11-23 |
-| `tool input 不可解析为 JSON` | 274 | 2026-11-24 |
-| `commit-gate 必须单独成段` | 196 | 2026-11-24 |
-| `role-gate 无法解析目标路径` | 73 | 2026-11-23 |
+**双载体 + 7 天窗口（live 只读，不可复算，仅排序）真值**：
 
-⇒ **2026-11-24 至今（13 天）五类全部零发生**；聚合口径的「低错清单」全是历史存量。
+| 类别 | 7 天窗口 | 累计 | 最后发生 | 归属 / 修面 |
+|---|---:|---:|---|---|
+| **低错合计** | **188**（verdict=present） | — | 2026-12-05 | — |
+| `commit-gate 必须单独成段` | **135** | 368 | 2026-12-05 | 治理面 prompt / commit-gate 消息 |
+| `role-gate 目标路径解析失败`（edit/write） | **50** | — | 2026-12-05 | 治理面机制面（上游提案待实施） |
+| `Found 2 matches for oldString` | 13 | 31 | 2026-12-05 | 工具 schema |
+| `commit-gate 取不到 shell 命令` | 13 | 13 | 2026-12-02 | 治理面 prompt |
+| `oldString 与 newString 相同` | 7 | 53 | 2026-12-03 | 工具 schema |
+| `Could not find oldString` | 7 | 7 | 2026-12-03 | 工具 schema |
+| `Invalid arguments for tool` | 5 | 7 | 2026-12-02 | 工具 schema |
 
-- **DF-001（closed）**：`role-gate` 候选在上游 `~/.config/opencode` 已有提案 `role-gate-edit-tool-contract-drift`（`e07024c` 立项 → `57e7223` 改根因 → `e2eb59f` 已批准待实施），根因是 **Provider 发出的工具调用没有参数载荷**（`4a9f2a9` 定位）⇒ 本仓独立复现，**不另立缺陷**、不需要新建跨仓会话。
-- **DF-002（closed）**：五类低错税归零。
-- **DF-003（open，本仓）**：分诊报告缺「近期窗口」维度 ⇒ 排序会把历史存量当当前债。修法：`--since-days`（默认 14）+ 每个低错类的「最后发生日」+ 报告顶部「本窗口是否仍有低错」结论位。
-- **DF-004（closed，本仓）**：exit 面在 `state.content` 为**分段数组**时漏排除代理 inline 脚本（引号被 JSON 转义）⇒ 已修（`_tool_output_text()`）+ 单测。
+窗口分母：errors_in_window 1,374 / calls_in_window 47,856 / roots_in_window 47,856
+（全量 errors 4,237 / calls 172,801 / roots 1,379）⇒ **窗口只覆盖了约 8% 的调用量**，故「近期低错 188」
+是**下限**，不是全貌。
 
-闭环规程见 `.rddf/roadmap/cross-repo-closure-sop.md`；记录见 `.rddf/roadmap/defect-findings-2026-12-06.md`。
+**本轮结论与后续动作**：
+
+- **DF-005（本仓，已修）**：采集面扩为双载体 + `coverage` 自检 ⇒ 结论不再受载体重象影响。
+- **DF-006（本仓，已修）**：规则表补 `role-gate[contract]:` 新消息形态（原漏判到 unknown）。
+- **DF-007（跨仓候选，open）**：commit-gate 调用形态 135 次/7 天 ⇒ brief：`.rddf/roadmap/handoffs/DF-007-commit-gate-form.md`。
+- **DF-008（跨仓候选，open）**：role-gate 目标路径解析 50 次/7 天（= 上游已批准待实施的提案）⇒ brief：`.rddf/roadmap/handoffs/DF-008-role-gate-target-path.md`。
+- **两个 brief 等你裁决**：是否在 `~/.config/opencode` 新建会话执行（治理面：prompt 面 ⇒ architect；机制面 ⇒ builder）。
 
 ## 3. 顺序表
 
@@ -256,3 +266,4 @@
 | 2026-12-05 | v2 按 metis 1 轮结论重写：① 缩为「状态判据表 + 顺序表」，缺口/落点只引用不复述；② 状态词表改五值并写死两个被证伪的判据（Verification 勾选框、ADR 元数据行）；③ 加计数基线与行数断言；④ 拆「规范门 vs 机械门」并登记 attestation 残留事实；⑤ 加「已证伪的现状声明（只登记不改）」；⑥ 加更新机制、落点权限登记、证据落点限制 | `.rddf/improvements/harness-implementation-route.md` §metis 结论（P0 1–9、P1 10–14、P2 15–16） |
 | 2026-12-05 | v3 追加：① T0.4 已裁决（以现有 2 篇架构 + 9 篇 ADR 为准，不另立终态规格）；② 新增 O-5「缺陷回收与分诊」行（行数 14→15）；③ 新增 §2.1 缺陷可抓取性实测（快照口径）；④ 新增 T1.5 轨道（$0，先于容器档） | 用户 2026-12-05 裁决 + `harness.metrics.compute()` 只读复算 |
 | 2026-12-06 | v4 追加：① 新增 §2.2 复盘（低错五类 11-24 起归零）；② O-5 行补 live 复跑状态与配套文档指针；③ 新增 DF-001/002/003/004 记录（`.rddf/roadmap/defect-findings-2026-12-06.md`）与跨仓闭环规程（`cross-repo-closure-sop.md`）；④ DF-004 已在代码中修复（exit 面分段数组形态漏排除代理脚本） | live DB 只读复跑 + 上游 git 历史核对（`e07024c`/`57e7223`/`e2eb59f`/`6b7e1e9`/`4a9f2a9`） |
+| 2026-12-06 | v5 更正：① §2.2 首版结论「低错归零 / role-gate 已闭合」是**载体重象**（只读 `session_message`，漏 `session_part`）⇒ 全面更正为双载体真值（7 天窗口低错 188）；② DF-003 已落地并归档（`openspec/changes/archive/2026-12-06-harness-defect-triage-window/`）；③ 新增 DF-005（采集面，已修）/ DF-006（规则表，已修）/ DF-007 / DF-008（跨仓候选 + handoff brief） | 双载体 live 复跑 + `session_part` 载体实测 |

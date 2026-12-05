@@ -91,6 +91,10 @@ architect（决策 + 签批 + ADR/架构正文）
 
 **本次实测（2026-12-05）**：快照口径（→11-19）3,157 错误；live 只读口径（→12-05）**4,237 错误 / 172,801 调用 / 2.45%**。新增错误里可修信号前三 = `role-gate` 解析失败 **33 次（新）**、`tool.input-json` **+240**、commit-gate 拒绝 **+70**（详见 `.rddf/roadmap/implementation-route.md` §2.1 与 `.rddf/improvements/harness-defect-triage.md`）。⚠ live 不可复算，只作排序输入。
 
+**载体纪律（2026-12-06 实测教训）**：本库的 parts 有**两个载体** —— `session_message.data` 内嵌（老 schema）
+与 **`session_part` 表**（新 schema，近期活动全在这里）。只扫一个 ⇒ 「近期归零」是**载体重象**。
+分诊管线已改双载体 + `coverage` 自检；任何结论前先看 `coverage.complete`。
+
 **跨仓闭环规程与首批记录（2026-12-06）**：默认只在本仓出记录；归因完成、确认跨仓缺陷后停下来问「是否新建会话到目标仓修」；修完回本仓同口径复测才算闭环。
 规程 = `.rddf/roadmap/cross-repo-closure-sop.md`；首批记录 = `.rddf/roadmap/defect-findings-2026-12-06.md`（DF-001 role-gate 已闭合 / DF-002 低错税归零 / DF-003 缺近期窗口维度 / DF-004 已修）。
 
