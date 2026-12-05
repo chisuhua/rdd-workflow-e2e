@@ -14,7 +14,13 @@ from harness import defect_triage as dt  # noqa: E402
 RULES = dt.load_rules()
 
 
-def _mk_db(path: Path, *, with_messages: bool = True, only_unknown: bool = False) -> None:
+def _mk_db(
+    path: Path,
+    *,
+    with_messages: bool = True,
+    only_unknown: bool = False,
+    list_shaped: bool = False,
+) -> None:
     conn = sqlite3.connect(path)
     conn.executescript(
         """
@@ -108,6 +114,22 @@ def _mk_db(path: Path, *, with_messages: bool = True, only_unknown: bool = False
                 },
             ),
         ]
+    if list_shaped:
+        # 真库形态：工具输出是分段数组（引号会被 JSON 转义）
+        parts.append(
+            {
+                "type": "tool",
+                "name": "shell",
+                "state": {
+                    "status": "completed",
+                    "input": {"command": "cd /workspace/main/rdd-workflow && python3 - <<'PY'\nprint(1)\nPY"},
+                    "metadata": {"status": "completed", "truncated": False, "exit": 1},
+                    "content": [
+                        {"type": "text", "text": 'Traceback (most recent call last):\n  File "<stdin>", line 44, in <module>\nNameError: x\n'}
+                    ],
+                },
+            }
+        )
     conn.execute(
         "INSERT INTO session_message VALUES (?,?,?)",
         ("r1", "assistant", json.dumps({"content": parts})),
@@ -201,6 +223,15 @@ class FacesTest(unittest.TestCase):
         self.assertEqual(face["calls"], 2)  # rddf build + rddf status
         self.assertEqual(face["nonzero"], 1)  # 只算产品脚本的 exit 1
         self.assertEqual(face["items"][0]["class"], "product_defect")
+        self.assertEqual(face["items"][0]["rule_id"], "product.exit-traceback")
+
+    def test_exit_face_skips_list_shaped_inline_script(self):
+        """真库形态：state.content 是分段数组；代理 inline 脚本必须被排除。"""
+        tmp = Path(tempfile.mkdtemp())
+        db = tmp / "list_shape.sqlite"
+        _mk_db(db, list_shaped=True)
+        face = dt.collect_exit_face(db, RULES)
+        self.assertEqual(face["nonzero"], 1)  # 只有产品脚本那条计入
         self.assertEqual(face["items"][0]["rule_id"], "product.exit-traceback")
 
     def test_blocked_on_empty_messages(self):

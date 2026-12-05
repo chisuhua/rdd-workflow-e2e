@@ -314,6 +314,26 @@ def collect_error_face(db_path: str | Path, rules: dict[str, Any], *, top_n: int
     }
 
 
+def _tool_output_text(content: Any) -> str:
+    """工具输出文本。
+
+    ⚠ 真库形态：`state.content` 是**分段数组** `[{"type":"text","text":...}]`，
+    不是字符串。若直接 `json.dumps` 兜底，引号会被转义成 `\"<stdin>\"` ⇒
+    代理 scratch 脚本的正则匹配不到 ⇒ inline 脚本被误判成产品缺陷（实测 31 条里混入多条）。
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        chunks = []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "text":
+                chunks.append(str(part.get("text") or ""))
+        if chunks:
+            return "\n".join(chunks)
+        return json.dumps(content, ensure_ascii=False)
+    return json.dumps(content, ensure_ascii=False) if content else ""
+
+
 def collect_exit_face(db_path: str | Path, rules: dict[str, Any], *, top_n: int = DEFAULT_TOP_N) -> dict[str, Any]:
     """exit 面：`metadata.exit != 0` + rdd-workflow 命令；排除代理 scratch 脚本。"""
     empty = {
@@ -364,9 +384,7 @@ def collect_exit_face(db_path: str | Path, rules: dict[str, Any], *, top_n: int 
             command = str((state.get("input") or {}).get("command") or "")
             if not is_rdd_workflow_command(command):
                 continue
-            output = state.get("content")
-            if not isinstance(output, str):
-                output = json.dumps(output, ensure_ascii=False) if output else ""
+            output = _tool_output_text(state.get("content"))
             # 代理 inline / scratch 脚本不算「产品调用」，也不进任何分母。
             if is_agent_scratch(output):
                 continue

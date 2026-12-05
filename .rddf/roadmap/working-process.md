@@ -91,6 +91,9 @@ architect（决策 + 签批 + ADR/架构正文）
 
 **本次实测（2026-12-05）**：快照口径（→11-19）3,157 错误；live 只读口径（→12-05）**4,237 错误 / 172,801 调用 / 2.45%**。新增错误里可修信号前三 = `role-gate` 解析失败 **33 次（新）**、`tool.input-json` **+240**、commit-gate 拒绝 **+70**（详见 `.rddf/roadmap/implementation-route.md` §2.1 与 `.rddf/improvements/harness-defect-triage.md`）。⚠ live 不可复算，只作排序输入。
 
+**跨仓闭环规程与首批记录（2026-12-06）**：默认只在本仓出记录；归因完成、确认跨仓缺陷后停下来问「是否新建会话到目标仓修」；修完回本仓同口径复测才算闭环。
+规程 = `.rddf/roadmap/cross-repo-closure-sop.md`；首批记录 = `.rddf/roadmap/defect-findings-2026-12-06.md`（DF-001 role-gate 已闭合 / DF-002 低错税归零 / DF-003 缺近期窗口维度 / DF-004 已修）。
+
 **严格归因补充（2026-12-05）**：对 5,957 次 rdd-workflow 命令调用做 exit-code 归因（107 非零退出 / 31 带异常），逐条核后 **0 条新确认产品缺陷**——候选都是代理自身 inline/scratch 脚本、相对路径误读或链里其它命令的退出码。⇒ 运行期日志强在「代理行为缺陷」，产品缺陷的权威通道是产品仓测试/冒烟 + `KNOWN_FAILURES`。
 
 ---
