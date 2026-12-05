@@ -6,4 +6,4 @@
 - [x] ### Task 3: 窗口计算（`last_seen` / `count_in_window` / `count_total`）
 - [x] ### Task 4: 结论位与报告渲染
 - [x] ### Task 5: CLI + 文档
-- [ ] ### Task 6: 收口验证
+- [x] ### Task 6: 收口验证
