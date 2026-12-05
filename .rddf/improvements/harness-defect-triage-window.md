@@ -27,14 +27,22 @@
 ## 意图边界
 
 - 交付 = **近期窗口视图**（`--since-days`）+ 每个低错类的 `last_seen` + 报告顶部的「本窗口是否仍有低错」结论位；全窗口视图保留但明确标为「历史存量」。
-- **不**改分类规则语义、**不**改五分类闭集、**不**改采集面（两个面照旧）。
+- **不**改分类规则语义、**不**改五分类闭集、**不**改指标口径。
+- ⚠ **采集面必须扩为双载体**（实测修正）：本库有两个 parts 载体 —— `session_message.data` 内嵌（老 schema）
+  与 `session_part` 表（**新 schema；近期活动全在这里**）。只读前者会让「近期窗口」测到一个**过时总体**：
+  实测 2026-11-24 之后的低错在旧载体里「归零」、在新载体里**每天仍在发生** ⇒ 采集面必须 A+B 合并
+  （按 `(session_id, part.id)` 去重），并给出**覆盖度自检**。
 - 窗口锚点 = `--now`（可注入）⇒ 相对「现在」而非相对窗口结束；与快照 stale 标注是两个独立维度。
 
 ## What Changes
 
 1. **规则表**新增 `recent_window_days`（默认 **14**），可被 CLI 覆盖。
 2. **CLI** 新增 `--since-days N`（`0` = 全窗口，与现状等价）。
-3. **按日聚合采集**：新增一个采集步骤，对 `session_message` 做 LIKE 预筛 + join `session_v2.time_created`，产出「失败模式 × 日」计数；据此算出每个模式的 `last_seen` 与窗口内计数。**不**改 `harness/metrics.compute()`（其聚合无时间维）。
+3. **按日聚合采集（双载体）**：一次原始扫描同时产出两个面的逐条记录，各带**会话创建日**
+   （`session_v2.time_created`）；载体 = `session_message.data` 内嵌 parts **+** `session_part` 表，
+   按 `(session_id, part.id)` 去重（两载体 part id 同为 `call_*`）。
+   据此算出每个模式的 `last_seen` 与窗口内计数。**不**改 `harness/metrics.compute()`（其聚合无时间维）。
+   ⚠ 载体 B 的工具名含 `execute`（Code Mode，输入在 `input.code` 而非 `input.command`）⇒ 命令抽取要兼容。
 4. **报告结构**：
    - 顶部结论位：`recent_window: {days, since, low_error_total, verdict: none|present}`；
    - 低错清单每条增 `last_seen` / `count_in_window` / `count_total`；
@@ -52,6 +60,10 @@
 - [ ] **AC-7 不触发 P1**：新增/修改文件不触碰 `harness/criteria/**`、`harness/eval/{cases,projection,criteria_hash}.py`、宿主写面清单 ⇒ `p1-trigger` NOT TRIGGERED。
 - [ ] **AC-8 单测**：窗口过滤、`last_seen` 计算、结论位、`--since-days 0` 等价性、锚点独立性。
 - [ ] **AC-9 文档**：`harness/README.md` 更新口径与用法；路线文档 §2.2 补「近期窗口」结论位说明。
+- [ ] **AC-11 载体覆盖**：采集同时覆盖 `session_message` 内嵌 parts 与 `session_part` 表；报告给出
+      `coverage = {session_message, session_part, duplicated}`；两载体同 id 的 part 只计一次。
+- [ ] **AC-12 载体缺失可见**：若库无 `session_part` 表 ⇒ 报告 `coverage.session_part = 0` 且
+      `coverage.complete = false`（不得让读者以为已覆盖全量）。
 - [ ] **AC-10 局限不变**：分类准确率仍只做抽样复核；live 口径仍只作排序（`reproducible: false`）。
 
 ## design 必决项
