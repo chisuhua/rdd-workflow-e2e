@@ -260,6 +260,16 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(report["rules_version"], "1")
         self.assertEqual(len(report["rules_sha256"]), 64)
 
+    def test_record_file_is_append_only(self):
+        record = self.tmp / "runs.jsonl"
+        for _ in range(2):
+            with redirect_stdout(io.StringIO()):
+                rc = dt.main(["--db", str(self.db), "--json", "--record-file", str(record)])
+            self.assertEqual(rc, 0)
+        lines = record.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(json.loads(lines[0])["rules_version"], "1")
+
     def test_cli_blocked(self):
         db = self.tmp / "empty.sqlite"
         _mk_db(db, with_messages=False)

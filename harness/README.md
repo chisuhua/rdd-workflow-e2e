@@ -116,6 +116,9 @@ python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db
 # 快照口径（可复算）
 python3 -m harness.defect_triage --db ~/.local/share/rddf-harness/snapshots/<sha>.db \
   --snapshot-window 2026-10-12T00:00:00+00:00 2026-11-19T00:00:00+00:00 --json
+
+# 规则变更时保留 append-only 运行记录（前后两份不互相覆盖）
+python3 -m harness.defect_triage --db <db> --record-file runs/defect-triage.jsonl
 ```
 
 口径：

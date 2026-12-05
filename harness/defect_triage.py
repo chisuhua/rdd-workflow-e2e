@@ -601,6 +601,10 @@ def main(argv: list[str] | None = None) -> int:
         help="快照窗口（提供即标 reproducible=true；缺省 live 只读）",
     )
     parser.add_argument("--now", help="注入当前时刻（测试用，ISO 8601）")
+    parser.add_argument(
+        "--record-file",
+        help="append-only JSONL 运行记录（规则变更时保留前后记录，不重写历史）",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -633,6 +637,18 @@ def main(argv: list[str] | None = None) -> int:
     if report["status"] != "ok":
         print(f"blocked: {report['reason']}", file=sys.stderr)
         return 2
+    if args.record_file:
+        record = {
+            "ts": report["generated_at"],
+            "rules_version": report["rules_version"],
+            "rules_sha256": report["rules_sha256"],
+            "status": report["status"],
+            "unknown_ratio": report["unknown_ratio"],
+            "denominators": report["denominators"],
+            "low_error_count": len(report["low_errors"]),
+        }
+        with open(args.record_file, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=1))
     else:
