@@ -340,7 +340,13 @@ def collect_parts(db_path: str | Path) -> dict[str, Any]:
         "exits": [],
         "tool_calls_by_day": Counter(),
         "sessions_by_day": Counter(),
-        "coverage": {"session_message": 0, "session_part": 0, "duplicated": 0},
+        "coverage": {
+            "session_message": 0,
+            "session_part": 0,
+            "duplicated": 0,
+            "part_table_present": False,
+            "complete": False,
+        },
     }
     path = Path(db_path).expanduser()
     try:
@@ -359,6 +365,8 @@ def collect_parts(db_path: str | Path) -> dict[str, Any]:
         except sqlite3.Error:
             times = {}
         has_part_table = bool(_table_columns(conn, "session_part"))
+        out["coverage"]["part_table_present"] = has_part_table
+        out["coverage"]["complete"] = has_part_table
 
         def handle(sid: str, day: str, part: dict[str, Any], carrier: str) -> None:
             state = part.get("state") or {}

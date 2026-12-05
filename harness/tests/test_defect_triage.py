@@ -499,6 +499,15 @@ class CarrierTest(unittest.TestCase):
         self.db = self.tmp / "carrier.sqlite"
         _mk_db_with_part_carrier(self.db)
 
+    def test_missing_part_table_marks_incomplete(self):
+        """库无 session_part 表 ⇒ coverage.complete = false（不得让读者以为已覆盖全量）。"""
+        tmp = Path(tempfile.mkdtemp())
+        db = tmp / "no_part_table.sqlite"
+        _mk_db(db)
+        face = dt.collect_error_face(db, RULES)
+        self.assertFalse(face["coverage"]["part_table_present"])
+        self.assertFalse(face["coverage"]["complete"])
+
     def test_error_face_sees_part_carrier(self):
         face = dt.collect_error_face(self.db, RULES)
         self.assertEqual(face["coverage"]["session_part"], 1)
@@ -506,10 +515,20 @@ class CarrierTest(unittest.TestCase):
         self.assertEqual(len(face["items"]), 1)
         self.assertEqual(face["items"][0]["class"], "agent_misuse")
 
+    def test_determinism_same_inputs(self):
+        """同一输入两次运行结论一致（AC-4）。"""
+        first = dt.collect_error_face(self.db, RULES, since_days=14, now=dt._parse_dt("2026-12-06T00:00:00+00:00"))
+        second = dt.collect_error_face(self.db, RULES, since_days=14, now=dt._parse_dt("2026-12-06T00:00:00+00:00"))
+        self.assertEqual(
+            [(i["rule_id"], i["count"], i["count_in_window"], i["last_seen"]) for i in first["items"]],
+            [(i["rule_id"], i["count"], i["count_in_window"], i["last_seen"]) for i in second["items"]],
+        )
+
     def test_coverage_is_reported(self):
         error_face, exit_face = dt.collect_faces(self.db, RULES)
         self.assertIn("coverage", error_face)
         self.assertEqual(error_face["coverage"]["duplicated"], 0)
+        self.assertTrue(error_face["coverage"]["complete"])
 
     def test_duplicate_parts_counted_once(self):
         conn = sqlite3.connect(self.db)
