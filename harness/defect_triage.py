@@ -233,6 +233,36 @@ def classify_error(rules: dict[str, Any], tool: str, error_type: str, message: s
     return _unknown("error")
 
 
+# 治理面 v2.102 起的可行动诊断带**机读分类前缀**（`commit-gate[<class>]: …`）
+_ACTIONABLE_PREFIX = re.compile(r"commit-gate\[([a-z][a-z0-9:_-]*)\]")
+# 旧的「必须单独成段」文案（DF-007 的目标形态）：无前缀 ⇒ agent 拿不到出路 ⇒ 只能重试
+_LEGACY_COMPOUND = "单独成段"
+
+
+def message_variant(message: str) -> str:
+    """拒绝消息的**形态变体**（附加维度；**不改**规则分类与计数口径）。
+
+    - `actionable:<class>`：治理面 v2.102 起的可行动诊断（带机读前缀）
+    - `legacy-compound`：含「单独成段」但**无**机读前缀 ⇒ **DF-007 的目标形态**（旧文案、无出路）
+    - `other-commit-gate`：含 `commit-gate` 但既无前缀也无「单独成段」
+      （解释器闭口 / 命令替换 / 不可解析 / fail-closed 等其它闭口文案）
+    - `""`：与 commit-gate 无关（不参与该维度）
+
+    ⚠ **为什么不另立规则**：把旧/新形态拆成两条规则会让旧形态的计数「因为规则被拆」而归零
+    ⇒ 拿掉温度计说退烧（跨仓闭环 SOP §1）。变体是**同一条规则下的附加标注** ⇒ 计数口径连续。
+    """
+    text = str(message or "")
+    found = _ACTIONABLE_PREFIX.search(text)
+    if found:
+        return f"actionable:{found.group(1)}"
+    if _LEGACY_COMPOUND in text:
+        return "legacy-compound"
+    if "commit-gate" in text:
+        return "other-commit-gate"
+    return ""
+
+
+
 def classify_output(text: str) -> str:
     for name, pattern in _SIGNATURES:
         if pattern.search(text or ""):
@@ -500,6 +530,7 @@ def collect_error_face(
                 "tool": bucket["tool"],
                 "error_type": bucket["error_type"],
                 "message": bucket["message"],
+                "message_variant": message_variant(bucket["message"]),
                 "count": bucket["count"],
                 "count_total": bucket["count"],
                 "count_in_window": bucket["count_in_window"],
@@ -512,6 +543,39 @@ def collect_error_face(
             }
         )
     items.sort(key=lambda x: (-x["count_in_window"], -x["count"], x["tool"], x["rule_id"]))
+
+    # ⚠ **按规则聚合**（附加维度）：在 `items[:top_n]` **截断之前**算 ⇒ 聚合是**全量**口径
+    #   （若从截断后的 items 反推，展示条数一变聚合就变 ⇒ 口径漂移）。
+    by_rule: dict[str, dict[str, Any]] = {}
+    for item in items:
+        agg = by_rule.setdefault(
+            item["rule_id"],
+            {
+                "class": item["class"],
+                "owner": item["owner"],
+                "count_total": 0,
+                "count_in_window": 0,
+                "variants": Counter(),
+                "variants_total": Counter(),
+            },
+        )
+        agg["count_total"] += item["count_total"]
+        agg["count_in_window"] += item["count_in_window"]
+        variant = item["message_variant"]
+        if variant:
+            agg["variants"][variant] += item["count_in_window"]
+            agg["variants_total"][variant] += item["count_total"]
+    by_rule_out = {
+        rule_id: {
+            "class": agg["class"],
+            "owner": agg["owner"],
+            "count_total": agg["count_total"],
+            "count_in_window": agg["count_in_window"],
+            "variants": dict(agg["variants"]),
+            "variants_total": dict(agg["variants_total"]),
+        }
+        for rule_id, agg in by_rule.items()
+    }
 
     total = sum(item["count"] for item in items)
     unknown = sum(item["count"] for item in items if item["class"] == "unknown")
@@ -541,6 +605,7 @@ def collect_error_face(
         "since": since,
         "since_days": since_days,
         "items": items[:top_n],
+        "by_rule": by_rule_out,
         "unknown_ratio": (unknown / total) if total else 0.0,
         "unknown_count": unknown,
         "unknown_ratio_in_window": (unknown_window / errors_in_window) if errors_in_window else 0.0,
@@ -731,6 +796,7 @@ def build_low_error_list(
                 "repro_kind": "command",
                 "mode": f"{item['tool']}: {redact(item['message'])}",
                 "rule_id": item["rule_id"],
+                "message_variant": item.get("message_variant", ""),
                 "owner": item["owner"],
                 "fix_surface": item["fix_surface"],
                 "requires_approval": item["requires_approval"],
@@ -805,6 +871,7 @@ def build_report(
         },
         "error_classes": error_face["error_classes"],
         "error_face": error_face["items"],
+        "by_rule": error_face.get("by_rule", {}),
         "exit_face": exit_face["items"],
         "exit_signatures": exit_face["by_signature"],
         "low_errors": low,
@@ -869,6 +936,26 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"{item.get('count_total', item['count'])}{note} | {item.get('last_seen', '-')} | "
             f"{item['owner']} | {item['fix_surface']} | `{item['sample'][:100]}` |"
         )
+    # 附加维度：拒绝消息的形态变体（**不拆规则** ⇒ 计数口径连续）
+    by_rule = report.get("by_rule") or {}
+    variant_rows = [
+        (rule_id, agg)
+        for rule_id, agg in by_rule.items()
+        if agg.get("variants") or agg.get("variants_total")
+    ]
+    if variant_rows:
+        lines += [
+            "",
+            "## 拒绝消息变体（附加维度；规则与计数口径不变）",
+            "",
+            "| 规则 | 窗口内 | 累计 | 变体（窗口内） |",
+            "|---|---:|---:|---|",
+        ]
+        for rule_id, agg in variant_rows:
+            variants = ", ".join(f"{k}={v}" for k, v in sorted(agg["variants"].items())) or "—"
+            lines.append(
+                f"| {rule_id} | {agg.get('count_in_window', 0)} | {agg.get('count_total', 0)} | {variants} |"
+            )
     return "\n".join(lines)
 
 

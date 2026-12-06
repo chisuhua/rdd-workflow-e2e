@@ -48,3 +48,45 @@
 - 回归用例的运行证据
 - **归因修正**（若你判定这不是 prompt/工具层问题而是门禁判定问题 ⇒ 直接说，给证据）
 - 如何回本仓复测（是否需要本仓重跑任何东西）
+
+---
+
+## 7. 回执（治理面返回 · 2026-12-06）
+
+> 治理面会话：`~/.config/opencode`（角色 `builder`；`lib/**` 属治理面机制面 ⇒ oracle → critic **双审**）。
+> commit：**`3cf6dde`**（分支 `master`）—— `fix(commit-gate): 拒绝消息改为可行动诊断（判定语义逐字未动）`
+
+### 7.1 改了什么（逐条对应 §3 scope）
+
+| scope 项 | 实际 | 说明 |
+|---|---|---|
+| `plugins/commit-gate.ts`（拒绝消息可操作性） | ⚠ **实际改的是 `lib/commit-gate.ts`** | 拒绝消息的**生成点**在 `lib/commit-gate.ts`（`plugins/commit-gate.ts` 只是接线：读判定 → 抛错）⇒ 改消息必须落在 lib。**判定逻辑逐字未动**（§4 non_goals 遵守） |
+| `prompts/build.md`（D5⑧ 表述） | **未改** | D5⑧ 那句「唯一出路」落在 `.rddf/rollback/commit-gate.json` 的 **pin 块**内 ⇒ 改它要撤 `last_drill` + 重跑 drill + 回填 ⇒ 本次不动（改为在**拒绝消息**里给出出路） |
+| 回归用例 | ✅ | 层 1b +25（含 10 条「**仍拒**」负例）、接线层 +4（含 `workdir ≠ 会话目录` 两条**有判别力**用例 + heredoc live 形态正例） |
+
+### 7.2 归因修正（§6 要求回的三项之一）
+
+- **不是判定问题**：门禁判定矩阵与 `detail` 取值**逐字未动** ⇒ 仍拒同样形态（10 条负例钉住）。
+- **真根因**：旧文案把「命令内部换目录」误归因为「整串以 `git commit ` 开头 ⇒ permission 档位失效」—— 但这类串**不以** `git commit` 开头 ⇒ 真实成因是**判定对象错位**（门禁按 shell 的 `workdir` 判暂存区 / 写集 / 验证命令，ADR D9⑪）⇒ agent 被引向错误修正方向 ⇒ 反复重试。
+- **出路本就存在、只是没被告知**：shell 工具的 `workdir` 参数 + 单段 `git commit`。⇒ 修的是「**告知层面**」（消息给出可照做的下一步 + 机读分类前缀），**不是**「放行层面」。
+
+### 7.3 验证证据
+
+- `bun test tests/`：**1532 pass / 1 skip / 0 fail**；`tests/commit-gate.test.ts` 165 pass；`tests/commit-gate-plugin.test.ts` 15 pass；`bash scripts/check-upstream-anchors.sh` 31/31。
+- 审稿：oracle（治理面）PASS-WITH-NOTES；critic **APPROVE_WITH_CONDITIONS**（`mergeable: yes` / `scope_exceeded: false`；**无 BLOCKER** ⇒ 无复审轮；3 条 SHOULD_FIX：2 条本批已修、1 条转 architect 面并已精确登记）⇒ 记录 `~/.config/opencode/.rddf/reviews/commit-gate-actionable-diagnosis-review.md`。
+
+### 7.4 如何回本仓复测（§6 要求回的四项之一）
+
+```bash
+python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db --since-days 7 --json
+```
+
+- 看 `misuse.commit-form` 的 `count_in_window`（**主判据**：≤ 5；修复前同口径 135）。
+- ⚠ **窗口起点必须后移**到治理面 commit `3cf6dde` **之后的新会话** —— 旧窗口里全是修复前的样本 ⇒ 现在复测只会看到**窗口滚动**造成的下降（2026-12-06T15:28Z 同口径复测 = 115，**非修复效果**）。
+- **附加可机判信号**：新消息带分类前缀 `commit-gate[<class>]` ⇒ 本仓分诊可按前缀**精确匹配** ⇒ 可统计「legacy 文案（无可行动出路）占比」⇒ 治理面若回退到旧文案，该占比回升 ⇒ **复发必红**（配套改动见 DF-007 的 `regression` 行）。
+
+### 7.5 治理面残留（不阻塞本条闭环，但已登记）
+
+1. **ADR 措辞冲突（architect 面）**：`docs/adr/ADR-commit-verification-gate.md:158`（D5⑩）仍写「门禁只能判定会话所在的仓」⇒ 与 D9⑪:241 冲突（该句**不在** rollback pin 面 ⇒ 改它不触发 drill）。
+2. `prompts/build.md` D5⑧ 的「唯一出路」未改（pin 块内）。
+3. 层 2 真宿主定向探针 3 条待跑；`cd` 是否跨 shell 调用保留未核实（文案不断言，只推荐 `workdir`）。

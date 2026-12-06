@@ -117,28 +117,34 @@
 
 ---
 
-## DF-007 commit-gate 调用形态反复被拒（跨仓候选，归属治理面）
+## DF-007 commit-gate 调用形态反复被拒（跨仓候选，归属治理面）—— **已修（治理面），复测窗口待开**
 
 | 字段 | 值 |
 |---|---|
-| status | **open（跨仓候选，等你决定是否新建会话）** |
+| status | **fixed（治理面 `~/.config/opencode` commit `3cf6dde`，2026-12-06）；复测窗口待开**（窗口起点 = 该 commit 之后的新会话） |
 | owner_repo | `~/.config/opencode`（治理面） |
-| component | `plugins/commit-gate.ts` + `prompts/build.md`（`git commit` 必须单独成段的规则表述） |
-| versions | 本仓侧：分诊 `rules_version=2`；治理面 commit 见 `~/.config/opencode` git log |
+| component | `lib/commit-gate.ts`（拒绝**消息层**，本次改点）+ `plugins/commit-gate.ts`（判定对象 = shell `workdir`，**未改**）+ `prompts/build.md`（D5⑧ 表述，**未改**） |
+| versions | 本仓侧：分诊 `rules_version=1`、`rules_sha256=8063bed3…`（2026-12-06 复测口径）；治理面 commit `3cf6dde`（分支 `master`） |
 | discovery | 分诊管线（双载体 · 7 天窗口 · live 只读，不可复算） |
 | reproducibility | live（排序用）；复算需快照 —— 治理面缺陷的复现应在治理面仓内做 |
-| frequency | **7 天 135 次**（累计 368，last_seen 2026-12-05）≈ 19 次/天；另有形态「取不到 shell 命令」13、「`git -C` 会换仓」8 |
+| frequency | **修复前：7 天 135 次**（累计 368，last_seen 2026-12-05）≈ 19 次/天；**修复后同口径复测（2026-12-06T15:28Z）：7 天 115 次**（累计 370）⇒ 差值来自**窗口滚动**（最早样本出窗），**不是修复效果**（治理面 commit 当分钟才落地，尚无新样本）；另有形态「取不到 shell 命令」13、「`git -C` 会换仓」8 |
 | classification | `agent_misuse`（低错） |
 | attribution | ⚠ **2026-12-06 根因更正（读真实被拒命令后）**：被拒命令**绝大多数不是「想边提交边干别的」**，而是**换目录 + 提交**的复合：`cd <repo> && git commit -F - <<'MSG' … MSG`、`cd <repo>; git add <file> && git commit …`、`cd <repo> && git commit -F /tmp/msg.txt`。门禁规则「`git commit` 必须单独成段」（`prompts/build.md` D5⑧）的**存在理由**是「整串以 `git commit ` 开头会让其余段的 permission 档位全部失效」⇒ **前导 `cd` 并不制造该绕过**，但规则仍一并拒绝 ⇒ **agent 没有合规的单次调用形态**（`git -C <repo> commit` 又被另一条规则「`git -C` 会换仓」拒绝）⇒ 只能反复换形态重试 ⇒ 135 次拒绝 ≈ 19 次/天的**往返税** |
+| attribution（治理面回执 · oracle 确证） | 旧文案把「命令内部换目录」误归因为「整串前缀匹配」⇒ agent 被引向错误修正方向（改形态 / 把 commit 挪到最前）⇒ 反复重试。**合规出路本就存在**（ADR D9⑪：判定对象以 shell 的 `workdir` 为准 ⇒ `workdir` 参数 + 单段 `git commit`），只是**文案从未告知** ⇒ 缺陷形态 =「**契约缺一条可行路（告知层面）**」，**不是判定错误** |
 | known_overlap | 无既有提案（治理面 git log 未见 commit-form 相关提案） |
 | fixture | 用任意 git 仓库：一条含 `&&` 的 `git commit -m ... && echo done` 指令 ⇒ 期望被单独成段规则拒绝；期望「拆成两次调用后成功」 |
 | steps | 1) 在治理面仓内准备临时 git 仓库<br>2) 通过 agent 发出多段 `git commit`<br>3) 观察门禁拒绝消息与 agent 的下一次动作 |
 | expected | agent 存在**一个合规且被告知**的单次提交形态（例如 `git -C <repo> commit …`，或允许「前导 `cd` + 唯一 `git commit`」） |
-| actual | 7 天 135 次拒绝 ⇒ 当前**无合规形态可用**，agent 只能重试 ⇒ 不是「agent 不听话」，是**契约缺一条可行路** |
+| actual（修复前） | 7 天 135 次拒绝 ⇒ 当前**无合规形态可用**，agent 只能重试 ⇒ 不是「agent 不听话」，是**契约缺一条可行路** |
+| actual（修复后） | 门禁**仍拒**同样形态（判定矩阵与 `detail` 逐字未动）⇒ 拒绝**次数**的下降取决于 agent 是否照做（消息已给出下一步）；但「合规形态是否存在 + 是否被告知」这层缺陷**已闭合**（出路存在且写在拒绝消息里） |
 | negative_control | 单独成段的 `git commit`（会话所在仓）不被拒（当前行为正确）⇒ 门禁无误判，问题在**缺一条可行路** |
-| impact | 每次拒绝 = 一轮额外往返 + 提交节奏被打断；每天约 19 次 |
-| fix_surface | **三个候选面（需 architect 裁决）**：① **只改 prompt**：告知「换仓用 `git -C`」—— 但 `git -C` 当前被另一规则拒 ⇒ 需同时解该规则；② **放宽门禁规则**：允许「前导单个 `cd <dir>` + 唯一 `git commit`」（不制造前缀绕过）或允许 `git -C <dir> commit`（需评估「换仓」安全意图）；③ **只改拒绝消息**：给出可行动的下一步（沿用 `6b7e1e9` 的可行动诊断先例）—— 治标，不解决「无合规形态」 |
-| closure | 治理面改动后，本仓重跑 `--since-days 7` ⇒ `misuse.commit-form` 的 `count_in_window` 显著下降（判据：7 天窗口内 ≤ 5 次；当前 135） |
+| impact | 修复前：每次拒绝 = 一轮额外往返 + 提交节奏被打断；每天约 19 次 |
+| fix_surface（**已定案**） | **采纳 ③「只改拒绝消息」**（oracle 排除 ①②）：① 只改 prompt（告知 `git -C`）—— `git -C` 另有一条规则拒 ⇒ 需同时解；② 放宽门禁（放行「前导 `cd`」或「`git -C`」）—— **打穿判定对象不变量**（门禁无法从 argv 推出实际仓：可叠加 `--git-dir` / `--work-tree` / `GIT_INDEX_FILE`），且 4 条 live 样例**全是换仓** ⇒ 收窄版零收益 |
+| fix（治理面 commit `3cf6dde`） | ① 6 处拒绝文案改为统一骨架 `commit-gate[<class>]: <成因> ⇒ 拒绝` + `· 形状：…`（**只报形状**，不回显路径 / 提交正文 / token）+ `· 下一步：…`；② 分类前缀 `compound:cd-prefix` / `trailing` / `leading-other` / `multi-commit` / `background` / `relocated` / `wrapper`（**外部可机判**，`detail` 取值不变）；③ 删除与 ADR D9⑪ 冲突的旧句「门禁只能判会话所在的仓」，改给 `workdir` 出路；④ heredoc 提示改用**引号感知**判定（引号内 `<<` / `<<<` herestring 不再误触发） |
+| verification（治理面） | `bun test tests/` **1532 pass / 1 skip / 0 fail**；层 1b 165（基线 140 ⇒ 新增 25，含 10 条「**仍拒**」负例）；接线层 15（基线 11 ⇒ 新增 4，含 `workdir ≠ 会话目录` 两条**有判别力**用例 + heredoc live 形态正例）；`check-upstream-anchors.sh` 31/31；审稿：oracle PASS-WITH-NOTES + critic **APPROVE_WITH_CONDITIONS**（无 BLOCKER ⇒ 无复审轮）⇒ 记录 `~/.config/opencode/.rddf/reviews/commit-gate-actionable-diagnosis-review.md` |
+| closure（**判据重新定义**） | ① **主判据**（沿用原口径，**窗口起点后移**）：治理面 commit **之后**的新会话窗口内，`misuse.commit-form` 的 `count_in_window` **≤ 5**（修复前同口径 135）；② **可机判的附加信号**：新分类前缀 ⇒ 本仓分诊可按 `commit-gate[<class>]` **精确匹配** ⇒ 统计「**legacy 文案（无可行动出路）占比 = 0**」；③ 两项**都需新会话样本** ⇒ 最早能在治理面 commit 之后**满 7 天**的窗口复测 ⇒ **在此之前不做「已闭合」判定**（不拿掉温度计说退烧） |
+| residuals（**不阻塞本条闭环，已登记**） | ① **ADR 措辞冲突（architect 面）**：`docs/adr/ADR-commit-verification-gate.md:158`（D5⑩）仍写「门禁只能判定会话所在的仓」⇒ 与 D9⑪:241 冲突（critic 已核实该句**不在** rollback pin 面 ⇒ 改它不触发 drill）；② `prompts/build.md` D5⑧ 的「唯一出路」一句**未改**（落在 `.rddf/rollback/commit-gate.json` 的 pin 块内 ⇒ 改它要撤 `last_drill` + 重跑 drill + 回填）；③ 层 2 真宿主定向探针 3 条**待跑**；④ `cd` 是否跨 shell 调用保留**未核实** ⇒ 文案不断言，只推荐 `workdir` |
+| regression（**回归固化 · 本仓侧**） | 分诊管线加**附加**（**不拆规则、不改计数口径** ⇒ 不制造「规则一拆计数就归零」的假退烧）的**变体维度** `message_variant` + 按规则聚合 `by_rule` ⇒ 「commit-form 拒绝里 legacy-compound（旧文案·无出路）/ actionable:<class>（新文案）/ other-commit-gate」分别计数；单测覆盖（`harness/tests/test_defect_triage.py::CommitFormVariantTest`，5 条）⇒ 治理面若回退到旧文案 ⇒ `legacy-compound` 占比回升 ⇒ **复发必红**。change：`openspec/changes/commit-form-variant-signal/`（proposal + tasks）；复测命令：`python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db --since-days 7 --json \| jq '.by_rule["misuse.commit-form"]'` |
 
 ---
 

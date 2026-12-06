@@ -185,6 +185,63 @@ def _mk_db_with_days(path: Path, days_ago: list[int], *, now_iso: str = "2026-12
     conn.close()
 
 
+# 治理面 v2.102 前后的 commit-gate 拒绝消息（**同一条规则**下形态不同）
+_COMMIT_FORM_MESSAGES = {
+    "legacy": (
+        "commit-gate: `git commit` 必须**单独成段**（不得与 `;` / `&&` / `||` / `|` / `&` / 换行拼接）"
+        "⇒ 拒绝（整串以 `git commit ` 开头会让其余段的 permission 档位全部失效）"
+    ),
+    "actionable": (
+        "commit-gate[compound:cd-prefix]: `git commit` 必须**单独成段**；本串还把目录换掉了 ⇒ 拒绝"
+        "（判定对象会错位：门禁按本会话的 **workdir** 判暂存区 / 写集 / 验证命令）\n"
+        "  · 形状：段数 2；分隔符 [&&]；commit 在第 2 段；前导段 = cd/pushd\n"
+        "  · 下一步：删掉 `cd …`，把目标目录交给 shell 工具的 **workdir** 参数，命令串只留一条 `git commit …`"
+    ),
+    "other": "commit-gate: 取不到 shell 命令（input 无 `command` 键）⇒ 拒绝（fail-closed）",
+}
+
+
+def _mk_db_commit_form(path: Path) -> None:
+    """造一个含三种 commit-gate 拒绝消息的库（治理面修复前 / 修复后 / 其它闭口）。"""
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE session_v2 (
+            id TEXT PRIMARY KEY, parent_id TEXT, agent TEXT, model TEXT,
+            cost REAL, tokens_input INTEGER, tokens_output INTEGER,
+            tokens_reasoning INTEGER, tokens_cache_read INTEGER,
+            tokens_cache_write INTEGER, time_created INTEGER,
+            time_updated INTEGER, idle_outcome TEXT
+        );
+        CREATE TABLE session_message (
+            session_id TEXT, type TEXT, data TEXT
+        );
+        """
+    )
+    for index, (_name, text) in enumerate(_COMMIT_FORM_MESSAGES.items()):
+        sid = f"cf{index}"
+        ts = 1_000_000 + index
+        conn.execute(
+            "INSERT INTO session_v2 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (sid, None, "build", "m", 1.0, 10, 5, 0, 0, 0, ts, ts, "failed"),
+        )
+        part = {
+            "type": "tool",
+            "name": "shell",
+            "state": {
+                "status": "error",
+                "error": {"message": text, "type": "tool.execution"},
+                "input": {"command": "git commit -m x"},
+            },
+        }
+        conn.execute(
+            "INSERT INTO session_message VALUES (?,?,?)",
+            (sid, "assistant", json.dumps({"content": [part]})),
+        )
+    conn.commit()
+    conn.close()
+
+
 class RulesTest(unittest.TestCase):
     def test_default_rules_load(self):
         self.assertEqual(RULES["rules_version"], "1")
@@ -244,6 +301,65 @@ class ClassifyTest(unittest.TestCase):
         # 同 error_type，但 message 不命中 ⇒ 不应用 misuse 规则
         hit = dt.classify_error(RULES, "bash", "tool.execution", "something else")
         self.assertEqual(hit.cls, "unknown")
+
+
+class CommitFormVariantTest(unittest.TestCase):
+    """DF-007 闭环的**变体维度**（附加维度；规则 id 与计数口径**不变**）。
+
+    设计约束：不得把 `misuse.commit-form` **拆成多条规则** —— 拆了旧形态的计数会
+    「因为规则被拆」而归零 ⇒ 拿掉温度计说退烧（跨仓闭环 SOP §1）。
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.db = self.tmp / "cf.sqlite"
+        _mk_db_commit_form(self.db)
+
+    def test_message_variant_helper(self):
+        self.assertEqual(
+            dt.message_variant(_COMMIT_FORM_MESSAGES["actionable"]),
+            "actionable:compound:cd-prefix",
+        )
+        self.assertEqual(dt.message_variant(_COMMIT_FORM_MESSAGES["legacy"]), "legacy-compound")
+        self.assertEqual(dt.message_variant(_COMMIT_FORM_MESSAGES["other"]), "other-commit-gate")
+        # 与 commit-gate 无关的消息 ⇒ 空串（不污染该维度）
+        self.assertEqual(dt.message_variant("Permission denied: shell"), "")
+        self.assertEqual(dt.message_variant(""), "")
+
+    def test_commit_form_variant_split(self):
+        face = dt.collect_error_face(self.db, RULES)
+        items = [i for i in face["items"] if i["rule_id"] == "misuse.commit-form"]
+        self.assertEqual(len(items), 3)
+        for item in items:
+            # ⚠ **同一条规则**（口径未拆）⇒ 计数连续
+            self.assertEqual(item["rule_id"], "misuse.commit-form")
+            self.assertTrue(item["message_variant"])
+        agg = face["by_rule"]["misuse.commit-form"]
+        self.assertEqual(agg["count_total"], 3)
+        self.assertEqual(agg["variants"]["legacy-compound"], 1)
+        self.assertEqual(agg["variants"]["actionable:compound:cd-prefix"], 1)
+        self.assertEqual(agg["variants"]["other-commit-gate"], 1)
+        self.assertEqual(agg["variants_total"], agg["variants"])  # since_days=0 ⇒ 两口径一致
+
+    def test_by_rule_not_truncated_by_top_n(self):
+        face = dt.collect_error_face(self.db, RULES, top_n=1)
+        self.assertEqual(len(face["items"]), 1)
+        # 聚合是**全量**口径（不受展示条数截断影响）
+        self.assertEqual(face["by_rule"]["misuse.commit-form"]["count_total"], 3)
+
+    def test_commit_form_rule_not_split(self):
+        """回归：不得把 commit-form 拆成多条规则（拆了 ⇒ 旧形态计数假归零）。"""
+        ids = [r["rule_id"] for r in RULES["rules"] if "commit-form" in r["rule_id"]]
+        self.assertEqual(ids, ["misuse.commit-form"])
+
+    def test_low_error_items_carry_variant(self):
+        face = dt.collect_error_face(self.db, RULES)
+        low = dt.build_low_error_list(face, dt.collect_exit_face(self.db, RULES))
+        commit_form = [item for item in low if item["rule_id"] == "misuse.commit-form"]
+        self.assertTrue(commit_form)
+        for item in commit_form:
+            self.assertIn("message_variant", item)
+            self.assertTrue(item["message_variant"])
 
 
 class AttributionTest(unittest.TestCase):
