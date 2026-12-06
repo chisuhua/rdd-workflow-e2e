@@ -129,16 +129,16 @@
 | reproducibility | live（排序用）；复算需快照 —— 治理面缺陷的复现应在治理面仓内做 |
 | frequency | **7 天 135 次**（累计 368，last_seen 2026-12-05）≈ 19 次/天；另有形态「取不到 shell 命令」13、「`git -C` 会换仓」8 |
 | classification | `agent_misuse`（低错） |
-| attribution | agent 反复用 `cmd && cmd` / 多段命令提交；门禁按既定规则拒绝（规则本身写在 `prompts/build.md` D5⑧）⇒ 修面 = **治理面 prompt 的可执行表述**（或门禁提示更可操作） |
+| attribution | ⚠ **2026-12-06 根因更正（读真实被拒命令后）**：被拒命令**绝大多数不是「想边提交边干别的」**，而是**换目录 + 提交**的复合：`cd <repo> && git commit -F - <<'MSG' … MSG`、`cd <repo>; git add <file> && git commit …`、`cd <repo> && git commit -F /tmp/msg.txt`。门禁规则「`git commit` 必须单独成段」（`prompts/build.md` D5⑧）的**存在理由**是「整串以 `git commit ` 开头会让其余段的 permission 档位全部失效」⇒ **前导 `cd` 并不制造该绕过**，但规则仍一并拒绝 ⇒ **agent 没有合规的单次调用形态**（`git -C <repo> commit` 又被另一条规则「`git -C` 会换仓」拒绝）⇒ 只能反复换形态重试 ⇒ 135 次拒绝 ≈ 19 次/天的**往返税** |
 | known_overlap | 无既有提案（治理面 git log 未见 commit-form 相关提案） |
 | fixture | 用任意 git 仓库：一条含 `&&` 的 `git commit -m ... && echo done` 指令 ⇒ 期望被单独成段规则拒绝；期望「拆成两次调用后成功」 |
 | steps | 1) 在治理面仓内准备临时 git 仓库<br>2) 通过 agent 发出多段 `git commit`<br>3) 观察门禁拒绝消息与 agent 的下一次动作 |
-| expected | agent 首次即以单独成段提交（零拒绝） |
-| actual | 7 天 135 次拒绝 ⇒ 规则虽写死，agent 仍反复违反 |
-| negative_control | 单独成段的 `git commit` 不被拒（当前行为正确）⇒ 门禁无误判，问题在**可执行性** |
+| expected | agent 存在**一个合规且被告知**的单次提交形态（例如 `git -C <repo> commit …`，或允许「前导 `cd` + 唯一 `git commit`」） |
+| actual | 7 天 135 次拒绝 ⇒ 当前**无合规形态可用**，agent 只能重试 ⇒ 不是「agent 不听话」，是**契约缺一条可行路** |
+| negative_control | 单独成段的 `git commit`（会话所在仓）不被拒（当前行为正确）⇒ 门禁无误判，问题在**缺一条可行路** |
 | impact | 每次拒绝 = 一轮额外往返 + 提交节奏被打断；每天约 19 次 |
-| fix_surface | `prompts/build.md`（D5⑧ 表述）/ commit-gate 拒绝消息的可操作性 |
-| closure | 治理面改动后，本仓重跑 `--since-days 7` ⇒ `misuse.commit-form` 的 `count_in_window` 显著下降（判据：7 天窗口内 ≤ 5 次） |
+| fix_surface | **三个候选面（需 architect 裁决）**：① **只改 prompt**：告知「换仓用 `git -C`」—— 但 `git -C` 当前被另一规则拒 ⇒ 需同时解该规则；② **放宽门禁规则**：允许「前导单个 `cd <dir>` + 唯一 `git commit`」（不制造前缀绕过）或允许 `git -C <dir> commit`（需评估「换仓」安全意图）；③ **只改拒绝消息**：给出可行动的下一步（沿用 `6b7e1e9` 的可行动诊断先例）—— 治标，不解决「无合规形态」 |
+| closure | 治理面改动后，本仓重跑 `--since-days 7` ⇒ `misuse.commit-form` 的 `count_in_window` 显著下降（判据：7 天窗口内 ≤ 5 次；当前 135） |
 
 ---
 
@@ -146,20 +146,20 @@
 
 | 字段 | 值 |
 |---|---|
-| status | **open（跨仓候选；上游已批准待实施）** |
+| status | **closed-in-repo（2026-12-06 再更正：上游已实施并归档，本仓无可修项）** —— 残余根因属**上游宿主**与**模型侧** |
 | owner_repo | `~/.config/opencode`（治理面机制面 = `plugins/role-gate.ts` / `lib/role-policy.ts`） |
 | component | `plugins/role-gate.ts::extractWriteTarget` + 宿主 tool-input-repair |
-| versions | 上游：`e07024c` 立项 → `57e7223` 改根因 → `e2eb59f` **已批准待实施**；`6b7e1e9` 新诊断 |
+| versions | 上游：improvement `role-gate-edit-tool-contract-drift`（**已实施 2026-12-01**）→ change `openspec/changes/archive/2026-12-05-role-gate-contract-diagnosis/`（**已归档 2026-12-05**，验收 14/14 PASS，审稿 oracle BLOCK→全闭合 + critic APPROVE_WITH_CONDITIONS）；`6b7e1e9` 新诊断 |
 | discovery | 分诊管线（双载体 · 7 天窗口） |
 | reproducibility | live（排序用） |
 | frequency | **7 天 50 次**（旧消息 22 + 新诊断 edit 19 + write 9），last_seen **2026-12-05** |
 | classification | `product_defect` |
-| attribution | 上游根因：Provider 发出的工具调用**没有参数载荷**（宿主归一为 `{}`）；次生：宿主 repair 按 `additionalProperties=false` 删路径别名键 ⇒ 门控 fail-closed 拒绝 |
-| known_overlap | 上游提案 `role-gate-edit-tool-contract-drift`（已批准·待实施）—— **本条不是新缺陷，是该提案的独立复现与量化** |
+| attribution | **上游已确证根因**：① 宿主 tool-input-repair 按 `additionalProperties=false` **删掉路径别名键**（`file_path`/`filePath`/`file`）⇒ 到达门控时只剩 `path`；② Provider 发出的工具调用**没有参数载荷**（宿主归一为 `{}`）⇒ 门控取不到任何路径 ⇒ fail-closed 拒绝（**判定正确**：无目标路径不得放行）。上游据此只改**可行动诊断**（`role-gate[contract]:` + 键状态 + 下一步），**判定语义未动** |
+| known_overlap | **上游已实施并归档**（`2026-12-05-role-gate-contract-diagnosis`）—— 本条既不是新缺陷，也不是待实施提案，而是**已实施后的残余现象** |
 | steps | 1) 用带参数的 `edit`/`write` 调用触发门控路径解析<br>2) 用**空参数**（`{}`）调用 ⇒ 观察 `role-gate[contract]:` 诊断<br>3) 对照 `pathKey` 诊断行确认别名键是否被 repair 删掉 |
-| expected | 合法参数可解析；空参数给出**可行动**诊断而非阻断性误伤 |
-| actual | 空参数调用 7 天 50 次被拒；合法路径的 `edit`/`write` 是否被误拒**未区分**（本仓无能力区分，需治理面侧确认） |
+| expected | 合法参数可解析；空参数给出**可行动**诊断（上游已达成：诊断含 `input 类型` / `path 键` 状态 / 下一步） |
+| actual | 7 天 50 次**全部是「无 path 键」的调用**（⇒ 拒绝是**正确**行为）；诊断已可行动；**无残余可修项在本仓** |
 | negative_control | 带 `path` 的 `edit`/`write` 正常放行（当前行为正确） |
-| impact | 合法写被拒；每天约 7 次；并与「agent 改用多段/换写工具」的下游行为耦合（DF-007） |
-| fix_surface | 上游提案落地（`e2eb59f` 待实施）+ 门控对「空参数」形态的处置策略 |
-| closure | 上游提案落地后，本仓重跑 `--since-days 7` ⇒ `product.role-gate-parse` / `product.role-gate-contract` 在 7 天窗口内不再增长 |
+| impact | 无 path 键的写调用被拒（每天约 7 次）—— **属 fail-closed 的应有代价**；真正的成本在「agent 换形态重试」⇒ 与 DF-007 同源 |
+| fix_surface | **本仓无**；残余依赖 = ① 上游宿主把路径别名**归一**为 `path`（上游 B2，本仓不可控，上游已登记）② 模型侧不发空参数调用（`4a9f2a9` 模型配置/降级链已处理，属另一问题） |
+| closure | **已闭合（在本仓可修范围内）**：上游诊断已落地并归档；本仓重跑 `--since-days 7` 仅作**观测**（不再作为缺陷门） |
