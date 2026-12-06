@@ -1,7 +1,7 @@
 # commit-form-variant-signal
 
 **ac_sharing**: full
-**source_improvement**: defect-triage (DF-007 闭环 · 回归固化)
+**source_improvement**: commit-form-variant-signal
 **siblings**: []
 **优先级**: P1
 
