@@ -948,13 +948,15 @@ def render_markdown(report: dict[str, Any]) -> str:
             "",
             "## 拒绝消息变体（附加维度；规则与计数口径不变）",
             "",
-            "| 规则 | 窗口内 | 累计 | 变体（窗口内） |",
-            "|---|---:|---:|---|",
+            "| 规则 | 窗口内 | 累计 | 变体（窗口内） | 变体（累计） |",
+            "|---|---:|---:|---|---|",
         ]
         for rule_id, agg in variant_rows:
             variants = ", ".join(f"{k}={v}" for k, v in sorted(agg["variants"].items())) or "—"
+            variants_total = ", ".join(f"{k}={v}" for k, v in sorted(agg["variants_total"].items())) or "—"
             lines.append(
-                f"| {rule_id} | {agg.get('count_in_window', 0)} | {agg.get('count_total', 0)} | {variants} |"
+                f"| {rule_id} | {agg.get('count_in_window', 0)} | {agg.get('count_total', 0)} | "
+                f"{variants} | {variants_total} |"
             )
     return "\n".join(lines)
 
