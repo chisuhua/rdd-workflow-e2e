@@ -137,6 +137,7 @@
 | expected | agent 存在**一个合规且被告知**的单次提交形态（例如 `git -C <repo> commit …`，或允许「前导 `cd` + 唯一 `git commit`」） |
 | actual（修复前） | 7 天 135 次拒绝 ⇒ 当前**无合规形态可用**，agent 只能重试 ⇒ 不是「agent 不听话」，是**契约缺一条可行路** |
 | actual（修复后） | 门禁**仍拒**同样形态（判定矩阵与 `detail` 逐字未动）⇒ 拒绝**次数**的下降取决于 agent 是否照做（消息已给出下一步）；但「合规形态是否存在 + 是否被告知」这层缺陷**已闭合**（出路存在且写在拒绝消息里） |
+| live 首批新文案样本（2026-12-07 取证 · `session_part` 只读） | **跨会话、非本仓**两条：① `cd /workspace/project/CppHDL && git commit -m "docs(c-b6): …"`（`keys=[command, timeout]` ⇒ **没带 `workdir`**）；② `cd /workspace/project/CppTLM`**换行**`git commit -m "docs(adr): ADR-X.23 …"` ⇒ 两条均返回新消息 `commit-gate[compound:cd-prefix]`。**三点结论**：(a) 新文案已在其他会话上线 ✔；(b) agent 的**首发形态仍是「cd + commit」**（其一完全没用 `workdir` 参数）⇒ **实证行为判据必须靠提示层对齐才达标**（只改被拒后的消息不够）；(c) 本会话自己也写了 `cd X && git commit`（同时传了 `workdir`）⇒ 门禁判定**准确、非误报** |
 | negative_control | 单独成段的 `git commit`（会话所在仓）不被拒（当前行为正确）⇒ 门禁无误判，问题在**缺一条可行路** |
 | impact | 修复前：每次拒绝 = 一轮额外往返 + 提交节奏被打断；每天约 19 次 |
 | fix_surface（**已定案**） | **采纳 ③「只改拒绝消息」**（oracle 排除 ①②）：① 只改 prompt（告知 `git -C`）—— `git -C` 另有一条规则拒 ⇒ 需同时解；② 放宽门禁（放行「前导 `cd`」或「`git -C`」）—— **打穿判定对象不变量**（门禁无法从 argv 推出实际仓：可叠加 `--git-dir` / `--work-tree` / `GIT_INDEX_FILE`），且 4 条 live 样例**全是换仓** ⇒ 收窄版零收益 |
@@ -169,3 +170,28 @@
 | impact | 无 path 键的写调用被拒（每天约 7 次）—— **属 fail-closed 的应有代价**；真正的成本在「agent 换形态重试」⇒ 与 DF-007 同源 |
 | fix_surface | **本仓无**；残余依赖 = ① 上游宿主把路径别名**归一**为 `path`（上游 B2，本仓不可控，上游已登记）② 模型侧不发空参数调用（`4a9f2a9` 模型配置/降级链已处理，属另一问题） |
 | closure | **已闭合（在本仓可修范围内）**：上游诊断已落地并归档；本仓重跑 `--since-days 7` 仅作**观测**（不再作为缺陷门） |
+
+---
+
+## DF-009 commit-gate 把 `-m"<消息>"` 的附加值当成短选项簇 ⇒ **误拒**（跨仓，治理面机制面）
+
+| 字段 | 值 |
+|---|---|
+| status | **open（跨仓候选，归属治理面 `lib/**`；待用户裁决是否本批修）** |
+| owner_repo | `~/.config/opencode`（治理面机制面） |
+| component | `lib/commit-gate.ts::checkCommitForm`（D5⑦ 提交形态闭口的短选项簇扫描） |
+| versions | 治理面 commit `5a7d091`（含 `3cf6dde` 的消息层改造）；ADR `docs/adr/ADR-commit-verification-gate.md` D5⑦ |
+| discovery | **实施 DF-007 期间自伤命中**（本会话写 `-m"补记…commit（8c65d0f / fac6b7b）…"` 漏了 `-m` 与引号之间的空格 ⇒ 被拒）；随后用纯函数复现确认为**误拒** |
+| reproducibility | **可复算**（层 1b 纯函数，无需真宿主） |
+| steps（复现） | `bun -e 'import {detectCommitInvocation} from "./lib/commit-gate.ts"; for (const c of ["git commit -m\\"fix: one\\"", "git commit -m\\"add option to parser\\"", "git commit -mshort"]) console.log(c, detectCommitInvocation(c).block)'` |
+| actual | `git commit -m"fix: one"` ⇒ **REJECT**：`commit-gate: 提交形态 \`-i\`（含簇写法 \`-mfix: one\`）⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝`；`-m"add option to parser"` ⇒ 报 **`-a`**；`-mshort` ⇒ 报 **`-o`** |
+| expected | `-m<附件值>` / `-F<附件值>` 的值**不是标志串**（git 语义：`-mfoo` 即消息 `foo`）⇒ 应**放行**（仍受 D2 三判据约束）；而真簇 `git commit -am x` 必须**继续拒**（含 `a`） |
+| negative_control | 带空格的 `git commit -m "x"` ⇒ allow（现状正确）；`git commit -o -m x` ⇒ 仍拒（现状正确）；`git commit --author="A <a@b>" -m x` ⇒ allow（不受影响） |
+| classification | `product_defect`（**误拒**方向 = fail-closed 过头，不是洞） |
+| attribution | 实现比 ADR **更严**：ADR D5⑦ 写「若 argv **含下列任一** ⇒ 拒」（`-a` / `--all` / `--only` / `-o` / `--include` / `-i` / `--pathspec-from-file` / 位置 pathspec），**未授权**把 token 逐字符拆成簇；「短选项簇」口径只出现在 D4（force push `-uf`）与 D5⑪（解释器分词）⇒ `checkCommitForm` 把簇扫描套到了 D5⑦ 上，且**未按 git 语义先剥离带值短选项（`m` / `F`，以及全局 `-c`）的附件值** |
+| frequency | 本库 `session_part` 内 `提交形态` 类拒绝共 **2 次**，其中 **1 次即本误报**（另 1 次为真 `-o` 形态）⇒ **live 频率低**（agent 通常写 `-m "…"` 带空格），但**归因危害高**：报错文案点名一个消息里根本不存在的形态（`-o`）⇒ agent 无从修正，只能反复换写法（与 DF-007 同源的第二类「不可行动」） |
+| impact | 每次命中 = 一轮无效往返 + 误导性归因；且该文案属 `commit-gate` 的**四类未改造闭口文案**（无 `commit-gate[<class>]` 前缀）⇒ 分诊只能归到 `other-commit-gate`，无法细分 |
+| fix_surface | 治理面 `lib/commit-gate.ts::checkCommitForm`：扫描前短 token 时，遇**带值短选项**（`m` / `F`；全局 `-c` 已由 `parseGitSubcommand` 跳过）即**整段视为其值**并停止簇扫描；真簇（首字符是布尔标志，如 `-am`）仍拒。**不改判定集合的语义**（`-a`/`-o`/`-i`/`--pathspec-from-file`/位置 pathspec 照拒），只修「把消息内容当标志」的误判 |
+| known_overlap | 治理面 git log / improvements 未见同类提案；ADR D5⑦ 无「簇扫描」授权 ⇒ 属实现偏离，不是已登记代价 |
+| closure | 治理面修完后：本仓加一条分诊规则（`misuse.commit-form-closed-form` 或按新前缀 `commit-gate[form:*]`）+ 断言「`-m"<含 a/o/i 的消息>"` 不再出现在被拒样本里」；回归：层 1b 用例钉住 `-m"fix: one"` ⇒ allow、`-am x` ⇒ reject |
+| 待裁决 | ⚠ 该修复会**放行一类现在被拒的调用**（属判定面变更，虽只是纠正误拒）⇒ 需用户确认是否本批做（做 ⇒ 治理面 `lib/**` 走 oracle → critic + 单测 + ADR 是否需 D9 免宣称登记）。**不在**已批准的「ADR → 提示层 → 复测」三步组合内，故只记录不擅动 |
