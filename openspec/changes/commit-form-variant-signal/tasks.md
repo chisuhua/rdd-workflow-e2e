@@ -21,3 +21,16 @@
 - [x] T9 `ruff check harness/` 绿（All checks passed）
 - [x] T10 规则表未改（`git diff -- harness/defect_triage_rules.json` 为空）⇒ `rules_version=1` / `rules_sha256` 不变
 - [x] T11 回填 DF-007 记录的 `regression` 行（指向本 change 与复测命令）
+
+## 4. 扩容（2026-12-07 · DF-007 判据拆分带出）
+
+- [x] T12 `commit_form_verdict()` 纯函数：机制部署 / agent 行为**两条**判据 + `other-commit-gate` 显式排除
+- [x] T13 报告字段 `commit_form_verdict` + markdown「DF-007 closure 判据」小节
+- [x] T14 `scripts/commit-form-probe.sh`：一条命令出结论，退出码 0 / 1 / 2；支持 `--since-days` / `--now` / `DB=`
+- [x] T15 单测 `CommitFormVerdictTest`（5 条）+ 探针两条路径实测（PASS/exit 0 与 FAIL/exit 1 各一次）
+- [x] T16 DF-007 记录 `closure` 行与 handoff 回执 §7.4 指向探针（AC-10）
+
+## 5. 验证（扩容后重跑）
+
+- [x] T17 `python3 -m unittest discover -s harness/tests -t .` ⇒ **781 tests / OK**
+- [x] T18 `ruff check harness/ scripts/` 绿

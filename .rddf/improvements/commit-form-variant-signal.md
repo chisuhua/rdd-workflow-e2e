@@ -49,6 +49,10 @@ DF-007（`git commit` 调用形态反复被拒，7 天 135 次 ≈ 19 次/天）
    （`variants` = 窗口内计数、`variants_total` = 全窗口计数）。
    ⚠ 聚合在 `collect_error_face` 内计算（**不是**从 `items[:top_n]` 反推 ⇒ 不受展示条数截断影响）。
 4. **报告**：JSON 顶层新增 `by_rule`；markdown 报告新增「拒绝消息变体」小节（只列有变体的规则）。
+5. **【扩容 2026-12-07】DF-007 的两条 closure 判据固化**：`commit_form_verdict()`（纯函数）+ 报告字段
+   `commit_form_verdict` + markdown「DF-007 closure 判据」小节 + `scripts/commit-form-probe.sh`（一条命令出结论）。
+   **起因**：写 DF-007 记录时发现原 closure 把「机制已部署」与「agent 已学会」混成一条 ⇒ 不拆则 2026-12-13
+   会因旧样本出窗而**自动误判通过**。
 
 ## Acceptance
 
@@ -59,9 +63,16 @@ DF-007（`git commit` 调用形态反复被拒，7 天 135 次 ≈ 19 次/天）
 - [x] **AC-4 口径连续**：规则表**未改** ⇒ `rules_version=1` / `rules_sha256=8063bed3…`（与 DF-007 修复前
       的 live 复测**同一份**规则表）⇒ 历史计数连续、before/after 可比。
       另加防退烧断言：`test_commit_form_rule_not_split`（**不得**把 commit-form 拆成多条规则）。
-- [x] **AC-5 全量单测**：`python3 -m unittest discover -s harness/tests -t .` 退出码 0（**776 tests / OK**）。
+- [x] **AC-5 全量单测**：`python3 -m unittest discover -s harness/tests -t .` 退出码 0（**781 tests / OK**，含本 change 的 10 条）。
 - [x] **AC-6 lint**：`ruff check harness/` 绿（All checks passed）。
 - [x] **AC-7 低错清单可读**：低错清单条目带 `message_variant`（`test_low_error_items_carry_variant`）。
+- [x] **AC-8 两条判据不可合并**：`commit_form_verdict` 分别给出「机制部署（`legacy-compound==0`，弱）」与
+      「agent 行为（`legacy-compound + actionable:* ≤ 5`，真主判据）」，`other-commit-gate` **显式排除**
+      （`CommitFormVerdictTest` 5 条）。
+- [x] **AC-9 探针可跑 + 退出码语义**：`bash scripts/commit-form-probe.sh` ⇒ 0 全过 / 1 有未过 / 2 取数失败；
+      窗口锚点可注入（`--now`）⇒ 可复算。**实测两条路径**：fixture（时间戳 1970 ⇒ 窗口内 0）exit 0；
+      注入 7 条 legacy 的 fixture（当天时间戳）⇒ 两条 FAIL + exit 1。
+- [x] **AC-10 记录指向探针**：DF-007 的 `closure` 行与 handoff 回执 §7.4 均给出探针命令（不留悬空口径）。
 
 ## design 必决项
 
@@ -110,19 +121,23 @@ DF-007（`git commit` 调用形态反复被拒，7 天 135 次 ≈ 19 次/天）
 
 ---
 
-## 完成记录（2026-12-06）
+## 完成记录（2026-12-06 / 扩容 2026-12-07）
 
-- commit：`a67bb38`（变体维度 + DF-007 闭环记录 + handoff 回执）。
-- 验证：`python3 -m unittest discover -s harness/tests -t .` ⇒ **776 tests / OK**；`ruff check harness/` ⇒ All checks passed；
-  `sha256sum harness/defect_triage_rules.json` ⇒ `8063bed3…`（与 DF-007 修复前的 live 复测**同一份**规则表）。
-- 审查：**本地验收 PASS（7/7 判据，逐条有工具证据）**。⚠ 验收报告落 `.rddf/reviews/commit-form-variant-signal-verify.md`
+- commit：`a67bb38`（变体维度 + DF-007 闭环记录 + handoff 回执）；两条判据 + 探针紧随其后
+  （`git log --oneline -- scripts/commit-form-probe.sh harness/defect_triage.py`）。
+- 验证：`python3 -m unittest discover -s harness/tests -t .` ⇒ **781 tests / OK**；`ruff check harness/ scripts/` ⇒ All checks passed；
+  `sha256sum harness/defect_triage_rules.json` ⇒ `8063bed3…`（与 DF-007 修复前的 live 复测**同一份**规则表）；
+  探针两条路径实测：1970 时间戳 fixture ⇒ 两条 PASS / exit 0；注入 7 条当天 legacy 的 fixture ⇒ 两条 FAIL / exit 1。
+- 审查：**本地验收 PASS（10/10 判据，逐条有工具证据）**。⚠ 验收报告落 `.rddf/reviews/commit-form-variant-signal-verify.md`
   —— 本仓 `.gitignore` **不入库** `.rddf/reviews/**` ⇒ 该报告**换机不可复核**；**入库替代真源** = 本文件
-  `## Acceptance` 的 7 条 AC + `openspec/changes/commit-form-variant-signal/proposal.md` 的 AC 表 + 下列命令：
+  `## Acceptance` 的 10 条 AC + `openspec/changes/commit-form-variant-signal/proposal.md` 的 AC 表 + 下列命令：
   ```bash
-  python3 -m unittest harness.tests.test_defect_triage.CommitFormVariantTest -v   # 5 条专项
-  python3 -m unittest discover -s harness/tests -t .                              # 全量 776
-  ruff check harness/                                                             # lint
+  python3 -m unittest harness.tests.test_defect_triage.CommitFormVariantTest -v   # 变体维度 5 条
+  python3 -m unittest harness.tests.test_defect_triage.CommitFormVerdictTest -v   # 两条判据 5 条
+  python3 -m unittest discover -s harness/tests -t .                              # 全量 781
+  ruff check harness/ scripts/                                                    # lint
   sha256sum harness/defect_triage_rules.json                                      # 口径连续（8063bed3…）
+  bash scripts/commit-form-probe.sh --since-days 7                                # 探针（live 约 5–10 分钟）
   ```
 - ⚠ **未走 `rdd-verifier` skill**：该 skill 属**当前会话的项目**（`~/.config/opencode`），而本 change 在
   **另一仓**（`rdd-workflow-e2e`）⇒ 在本会话调用会验错仓；改走本地验收（判据来源 = 本 proposal 的 AC 表）。

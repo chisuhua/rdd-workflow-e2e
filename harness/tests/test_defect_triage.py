@@ -362,6 +362,78 @@ class CommitFormVariantTest(unittest.TestCase):
             self.assertTrue(item["message_variant"])
 
 
+class CommitFormVerdictTest(unittest.TestCase):
+    """DF-007 closure 的**两条判据**（纯函数；**不可合并**）。
+
+    ① 机制部署（`legacy-compound == 0`）：**弱判据** —— 旧样本出窗后自动满足，
+       只证明消息层已上线，**不证明** agent 学会了合规形态。
+    ② agent 行为（`legacy-compound + actionable:* <= 5`）：**真主判据**。
+    `other-commit-gate` 不纳入（别的形态 ⇒ 不会归零 ⇒ 纳入会把判据做废）。
+    """
+
+    @staticmethod
+    def _by_rule(legacy=0, actionable=0, other=0):
+        variants = {}
+        if legacy:
+            variants["legacy-compound"] = legacy
+        if other:
+            variants["other-commit-gate"] = other
+        if actionable:
+            variants["actionable:compound:cd-prefix"] = actionable
+        return {
+            "misuse.commit-form": {
+                "variants": variants,
+                "count_in_window": legacy + actionable + other,
+            }
+        }
+
+    def test_both_pass_when_no_compound_rejection(self):
+        v = dt.commit_form_verdict(self._by_rule())
+        self.assertTrue(v["mechanism"]["ok"])
+        self.assertTrue(v["behavior"]["ok"])
+        self.assertTrue(v["ok"])
+
+    def test_mechanism_fails_while_legacy_present(self):
+        v = dt.commit_form_verdict(self._by_rule(legacy=115))
+        self.assertFalse(v["mechanism"]["ok"])
+        self.assertFalse(v["behavior"]["ok"])  # 115 > 5
+        self.assertFalse(v["ok"])
+        self.assertEqual(v["mechanism"]["value"], 115)
+
+    def test_behavior_counts_legacy_plus_actionable(self):
+        v = dt.commit_form_verdict(self._by_rule(actionable=4))
+        self.assertTrue(v["mechanism"]["ok"])
+        self.assertTrue(v["behavior"]["ok"])  # 4 <= 5
+        v2 = dt.commit_form_verdict(self._by_rule(actionable=6))
+        self.assertFalse(v2["behavior"]["ok"])  # 6 > 5
+        self.assertFalse(v2["ok"])
+
+    def test_other_commit_gate_is_excluded(self):
+        v = dt.commit_form_verdict(self._by_rule(other=999))
+        self.assertTrue(v["ok"])
+        self.assertEqual(v["excluded"]["other-commit-gate"], 999)
+        self.assertEqual(v["behavior"]["value"], 0)
+
+    def test_report_carries_verdict(self):
+        tmp = Path(tempfile.mkdtemp())
+        db = tmp / "cf.sqlite"
+        _mk_db_commit_form(db)
+        error_face, exit_face = dt.collect_faces(db, RULES)
+        report = dt.build_report(
+            RULES,
+            error_face,
+            exit_face,
+            reproducible=False,
+            stale=False,
+            window=error_face.get("window") or {},
+            now=dt.datetime.now(dt.timezone.utc),
+            rules_sha="",
+        )
+        self.assertIn("commit_form_verdict", report)
+        self.assertIn("mechanism", report["commit_form_verdict"])
+        self.assertIn("behavior", report["commit_form_verdict"])
+
+
 class AttributionTest(unittest.TestCase):
     def test_rdd_command_matches(self):
         self.assertTrue(dt.is_rdd_workflow_command("rddf build"))

@@ -41,6 +41,17 @@ DF-007（`git commit` 调用形态反复被拒）已在治理面 `~/.config/open
     ⚠ 聚合在 `collect_error_face` 内计算（**不是**从 `items[:top_n]` 反推 ⇒ 不受展示条数截断影响）。
 - **报告**：JSON 顶层新增 `by_rule`；markdown 报告新增「拒绝消息变体」小节（只列有变体的规则）。
 - **回归判据（复发必红）**：单测覆盖「同一条规则下 legacy / actionable 分流正确、且计数口径不变」。
+- **【扩容 2026-12-07】DF-007 closure 的两条判据固化为纯函数 + 探针**：
+  - `commit_form_verdict(by_rule, limit=5)` ⇒ `{mechanism:{value,ok}, behavior:{value,limit,ok}, excluded, ok}`；
+    **两条判据不可合并**（机制部署 = `legacy-compound == 0`，弱判据、旧样本出窗后自动满足；
+    agent 行为 = `legacy-compound + actionable:* <= 5`，真主判据）；`other-commit-gate` **显式排除**。
+  - 报告顶层新增 `commit_form_verdict`；markdown 报告新增「DF-007 closure 判据」小节。
+  - 新脚本 `scripts/commit-form-probe.sh`：一条命令出结论，**退出码 0 = 两条都过 / 1 = 有未过项 / 2 = 取数失败**；
+    支持 `--since-days` / `--now`（窗口锚点可注入 ⇒ 可复算）与 `DB=<path>` 覆盖。
+
+**扩容原因（计划漂移，非顺手加料）**：写 DF-007 记录时发现原 `closure` 把「机制已部署」与「agent 已学会」
+混成一条 ⇒ 不拆则 2026-12-13 会因旧样本出窗而**自动误判通过**。拆分需要「判定逻辑 + 一条可重复命令」，
+故补 AC8 / AC9 / AC10（记录同步：`.rddf/roadmap/defect-findings-2026-12-06.md` §DF-007 的 `closure` 行）。
 
 **Out of Scope**:
 
@@ -60,13 +71,20 @@ DF-007（`git commit` 调用形态反复被拒）已在治理面 `~/.config/open
 | AC4 | 规则表**未改**（`rules_version=1` / `rules_sha256` 不变）⇒ 历史计数连续 | `git diff -- harness/defect_triage_rules.json` 为空 + 单测断言 |
 | AC5 | 全量单测退出码 0：`python3 -m unittest discover -s harness/tests -t .` | 命令退出码 |
 | AC6 | ruff 绿 | `ruff check harness/` |
+| AC7 | 低错清单条目带 `message_variant` | 单测 `test_low_error_items_carry_variant` |
+| AC8 | **两条判据不可合并**：机制部署（`legacy-compound==0`，弱）与 agent 行为（`legacy-compound + actionable:* ≤ 5`，真主判据）分别给出；`other-commit-gate` **不纳入** | 单测 `CommitFormVerdictTest`（5 条：全过 / legacy 存在 ⇒ 两条 FAIL / legacy+actionable 求和 / other 排除 / 报告带 verdict） |
+| AC9 | 探针一条命令出结论，退出码 `0/1/2` 分别为「两条都过 / 有未过项 / 取数失败」；窗口锚点可注入（`--now`）⇒ 可复算 | `bash scripts/commit-form-probe.sh`（fixture 正例 exit 0；注入 7 条 legacy 的反例 exit 1） |
+| AC10 | DF-007 记录与 handoff 回执的复测段指向该探针命令（不留悬空口径） | `grep -n commit-form-probe .rddf/roadmap/defect-findings-2026-12-06.md .rddf/roadmap/handoffs/DF-007-commit-gate-form.md` |
 
 ## 复测口径（DF-007 闭环用）
 
 ```bash
-python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db --since-days 7 --json \
-  | jq '.by_rule["misuse.commit-form"]'
+bash scripts/commit-form-probe.sh --since-days 7            # 一条命令出两条判据 + 退出码
+bash scripts/commit-form-probe.sh --since-days 7 --now 2026-12-15T00:00:00Z   # 注入锚点（可复算）
 ```
 
-- **附加判据**：`variants` 里 `legacy-compound` 计数 = 0（治理面若无旧文案 ⇒ 该维度归零）。
-- **主判据仍为** DF-007 记录的「窗口起点后移后的 `count_in_window` ≤ 5」⇒ 需新会话样本。
+- **机制部署判据（弱）**：`legacy-compound == 0` —— 旧文案不再产生；**旧样本出窗后自动满足**，只证明消息层已上线。
+- **agent 行为判据（真主判据）**：`legacy-compound + actionable:* ≤ 5` —— 复合形态拒绝几乎归零；
+  **需治理面提示层对齐之后满 7 天**才可能达标（机制只改了「被拒之后」的文案，首次形态仍会撞门禁）。
+- `other-commit-gate` 由探针**显式排除**（别的形态，分类枚举有意未穷尽 ⇒ 不会归零）。
+- 只想看原始分布时用底层口径：`python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db --since-days 7 --json | jq '.by_rule["misuse.commit-form"]'`。

@@ -262,6 +262,50 @@ def message_variant(message: str) -> str:
     return ""
 
 
+#: DF-007 的**行为判据**上限（复合形态拒绝在窗口内的次数）
+COMMIT_FORM_BEHAVIOR_LIMIT = 5
+
+
+def commit_form_verdict(by_rule: dict[str, Any] | None, *, limit: int = COMMIT_FORM_BEHAVIOR_LIMIT) -> dict[str, Any]:
+    """DF-007 closure 的**两条判据**（纯函数；判据来源 = 缺陷记录的 `closure` 行）。
+
+    ⚠ **两条判据不可合并**：
+      ① **机制部署**（`legacy-compound == 0`）：旧文案不再产生 ⇒ 消息层已全面接管。
+         它**只证明机制上线**，**不证明** agent 学会了合规形态（且旧样本出窗后**自动**满足 ⇒ 弱判据）。
+      ② **agent 行为**（`legacy-compound + actionable:* <= limit`）：复合形态的拒绝几乎归零。
+         这才是真主判据（修复前同口径 135 次 ≈ 19 次/天）。
+
+    `other-commit-gate` **不纳入**（别的形态：取不到 shell 命令 / `git -C` 换仓 / 解释器闭口 / 命令替换；
+    分类枚举**有意未穷尽** ⇒ 该计数不会归零 ⇒ 纳入会把判据做废）。
+    """
+    entry = (by_rule or {}).get("misuse.commit-form") or {}
+    variants = entry.get("variants") or {}
+    legacy = int(variants.get("legacy-compound", 0))
+    actionable = sum(int(v) for k, v in variants.items() if str(k).startswith("actionable:"))
+    other = int(variants.get("other-commit-gate", 0))
+    return {
+        "mechanism": {
+            "name": "机制部署（旧文案不再产生）",
+            "value": legacy,
+            "ok": legacy == 0,
+            "note": "弱判据：旧样本出窗后自动满足，只证明消息层已上线",
+        },
+        "behavior": {
+            "name": "agent 行为（复合形态拒绝几乎归零）",
+            "value": legacy + actionable,
+            "limit": limit,
+            "ok": (legacy + actionable) <= limit,
+            "note": "真主判据：需提示层对齐后才可能达标",
+        },
+        "excluded": {
+            "other-commit-gate": other,
+            "note": "不纳入判据（别的形态，分类枚举有意未穷尽 ⇒ 不会归零）",
+        },
+        "ok": legacy == 0 and (legacy + actionable) <= limit,
+    }
+
+
+
 
 def classify_output(text: str) -> str:
     for name, pattern in _SIGNATURES:
@@ -872,6 +916,7 @@ def build_report(
         "error_classes": error_face["error_classes"],
         "error_face": error_face["items"],
         "by_rule": error_face.get("by_rule", {}),
+        "commit_form_verdict": commit_form_verdict(error_face.get("by_rule", {})),
         "exit_face": exit_face["items"],
         "exit_signatures": exit_face["by_signature"],
         "low_errors": low,
@@ -958,6 +1003,22 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"| {rule_id} | {agg.get('count_in_window', 0)} | {agg.get('count_total', 0)} | "
                 f"{variants} | {variants_total} |"
             )
+        verdict = report.get("commit_form_verdict") or {}
+        if verdict:
+            mech = verdict.get("mechanism") or {}
+            beh = verdict.get("behavior") or {}
+            lines += [
+                "",
+                "## DF-007 closure 判据（两条，不可合并）",
+                "",
+                f"- **机制部署**（弱）：{mech.get('name')} = **{mech.get('value')}** ⇒ "
+                f"{'**PASS**' if mech.get('ok') else '**FAIL**'}（{mech.get('note', '')}）",
+                f"- **agent 行为**（真主判据）：{beh.get('name')} = **{beh.get('value')}**"
+                f"（上限 {beh.get('limit')}）⇒ {'**PASS**' if beh.get('ok') else '**FAIL**'}"
+                f"（{beh.get('note', '')}）",
+                f"- 不纳入：`other-commit-gate` = {(verdict.get('excluded') or {}).get('other-commit-gate', 0)}"
+                f"（{(verdict.get('excluded') or {}).get('note', '')}）",
+            ]
     return "\n".join(lines)
 
 

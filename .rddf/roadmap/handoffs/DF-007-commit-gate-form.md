@@ -78,6 +78,8 @@
 ### 7.4 如何回本仓复测（§6 要求回的四项之一）
 
 ```bash
+bash scripts/commit-form-probe.sh --since-days 7          # 一条命令出两条判据 + 退出码（0 全过 / 1 有未过 / 2 取数失败）
+# 底层取数（需要看原始分布时）：
 python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db --since-days 7 --json \
   | jq '.by_rule["misuse.commit-form"]'
 ```
