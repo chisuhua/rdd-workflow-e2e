@@ -78,12 +78,17 @@
 ### 7.4 如何回本仓复测（§6 要求回的四项之一）
 
 ```bash
-python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db --since-days 7 --json
+python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db --since-days 7 --json \
+  | jq '.by_rule["misuse.commit-form"]'
 ```
 
-- 看 `misuse.commit-form` 的 `count_in_window`（**主判据**：≤ 5；修复前同口径 135）。
 - ⚠ **窗口起点必须后移**到治理面 commit `3cf6dde` **之后的新会话** —— 旧窗口里全是修复前的样本 ⇒ 现在复测只会看到**窗口滚动**造成的下降（2026-12-06T15:28Z 同口径复测 = 115，**非修复效果**）。
-- **附加可机判信号**：新消息带分类前缀 `commit-gate[<class>]` ⇒ 本仓分诊可按前缀**精确匹配** ⇒ 可统计「legacy 文案（无可行动出路）占比」⇒ 治理面若回退到旧文案，该占比回升 ⇒ **复发必红**（配套改动见 DF-007 的 `regression` 行）。
+- **两条判据要分开看**（2026-12-07 更正，原定义把「机制已部署」与「agent 已学会」混成一条）：
+  | 判据 | 取数 | 何时可判 | 现状 |
+  |---|---|---|---|
+  | **机制部署** | `variants.legacy-compound == 0` | **2026-12-13**（旧样本出窗即满足） | 当前 115（全为修复前样本） |
+  | **agent 行为（真主判据）** | `variants["legacy-compound"] + actionable:* ≤ 5` | 需**提示层对齐之后满 7 天**（≈2026-12-15 起） | 当前 115+4=119 ⇒ **不可达**：消息只改了「被拒之后」，首次形态仍撞门禁 |
+- **`other-commit-gate` 不纳入**（别的形态，分类枚举有意未穷尽 ⇒ 不会归零）。
 
 ### 7.5 治理面残留（不阻塞本条闭环，但已登记）
 
