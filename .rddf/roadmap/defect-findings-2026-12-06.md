@@ -146,6 +146,7 @@
 | closure（**判据重新定义 · 2026-12-07 更正**） | ⚠ **原定义把「机制已部署」与「agent 已学会」混成一条 ⇒ 更正为两条**：① **机制部署判据**：`legacy-compound` = 0（旧文案不再产生）⇒ **2026-12-13 自动满足**（旧样本出窗）—— 但它**只证明消息层已上线**，**不证明 agent 学会了合规形态**；② **行为判据（真主判据）**：`legacy-compound + actionable:*` 窗口内 **≤ 5**（复合形态拒绝几乎归零；修复前同口径 135）⇒ **当前不可达**：机制只改了「被拒之后的消息」，**首次形态仍会撞门禁** ⇒ 需**提示层对齐**（治理面 architect 面另案：`prompts/build.md` D5⑧ 的理由句仍写「整串前缀匹配」，且「拆成两次调用是唯一出路」对换仓情形不准确 ⇒ agent 照提示做 `cd X && git add` / `cd X && git commit` **仍被拒** ⇒ 反复重试）；③ **`other-commit-gate` 不在判据内**（取不到 shell 命令 / `git -C` 换仓 / 解释器闭口 / 命令替换 是**别的形态**，分类枚举**有意未穷尽** ⇒ 该计数不会归零 ⇒ 塞进判据会把判据做废）；④ **判定时点**：机制判据 2026-12-13 可判；行为判据需**提示层对齐之后满 7 天**（≈2026-12-15 起）⇒ 在此之前**不做「已闭合」判定**（不拿掉温度计说退烧）；**探针已固化**：`bash scripts/commit-form-probe.sh --since-days 7 [--now ISO]`（退出码 0 全过 / 1 有未过 / 2 取数失败；判据逻辑 = `harness/defect_triage.py::commit_form_verdict`，单测 `CommitFormVerdictTest` 5 条） |
 | residuals（**不阻塞本条闭环，已登记**） | ① **ADR 措辞冲突（architect 面）**：`docs/adr/ADR-commit-verification-gate.md:158`（D5⑩）仍写「门禁只能判定会话所在的仓」⇒ 与 D9⑪:241 冲突（critic 已核实该句**不在** rollback pin 面 ⇒ 改它不触发 drill）；② `prompts/build.md` D5⑧ 的「唯一出路」一句**未改**（落在 `.rddf/rollback/commit-gate.json` 的 pin 块内 ⇒ 改它要撤 `last_drill` + 重跑 drill + 回填）；③ 层 2 真宿主定向探针 3 条**待跑**；④ `cd` 是否跨 shell 调用保留**未核实** ⇒ 文案不断言，只推荐 `workdir` |
 | regression（**回归固化 · 本仓侧**） | 分诊管线加**附加**（**不拆规则、不改计数口径** ⇒ 不制造「规则一拆计数就归零」的假退烧）的**变体维度** `message_variant` + 按规则聚合 `by_rule` ⇒ 「commit-form 拒绝里 legacy-compound（旧文案·无出路）/ actionable:<class>（新文案）/ other-commit-gate」分别计数；单测覆盖（`harness/tests/test_defect_triage.py::CommitFormVariantTest`，5 条）⇒ 治理面若回退到旧文案 ⇒ `legacy-compound` 占比回升 ⇒ **复发必红**。change：`openspec/changes/commit-form-variant-signal/`（proposal + tasks）；复测命令：`python3 -m harness.defect_triage --db ~/.local/share/opencode/opencode.db --since-days 7 --json \| jq '.by_rule["misuse.commit-form"]'` |
+| 复测（2026-12-07T06:13Z · 提示层修复同日） | `bash scripts/commit-form-probe.sh --since-days 7` ⇒ 窗口（起 2026-11-30）合计 **174**：`legacy-compound 107` / `other-commit-gate 58`（不纳入判据）/ `actionable 9`（cd-prefix 6 / leading-other 2 / trailing 1）⇒ 两条判据 **均 FAIL**：机制判据 107（旧文案样本仍在窗内）、行为判据 **116**（> 5）。⚠ **归因**：提示层修复（`~/.config/opencode` commit `4d79d68`）**当日**才落地，窗口里全是修复前样本 ⇒ 数值不代表提示层无效。按 `closure` 的时点：机制判据 **2026-12-13**、行为判据 **2026-12-15** 之后再用同一探针判；此前**不标 closed** |
 
 ---
 
@@ -196,3 +197,23 @@
 | known_overlap | 治理面 git log / improvements 未见同类提案；ADR D5⑦ 无「簇扫描」授权 ⇒ 属实现偏离，不是已登记代价 |
 | closure | 治理面修完后：本仓加一条分诊规则（`misuse.commit-form-closed-form` 或按新前缀 `commit-gate[form:*]`）+ 断言「`-m"<含 a/o/i 的消息>"` 不再出现在被拒样本里」；回归：层 1b 用例钉住 `-m"fix: one"` ⇒ allow、`-am x` ⇒ reject<br>✅ **已落地（2026-12-07）**：**不拆规则表**（DF-007 的教训：拆了旧形态计数会假归零）⇒ 改为在 `message_variant` 加**变体** `misreject:df009-closed-form`（判据 = 闭口字母出现在**带值短选项之后** ⇒ 按 git 语义必是误拒）+ 独立判据 `df009_verdict()`（窗口内该变体计数 == 0 ⇒ 未复发）；**DF-007 的两条判据数值不受影响**（单测 `test_df009_verdict_does_not_touch_df007_verdict` 钉住）⇒ 复测口径：报告 JSON 的 `df009_verdict` 字段 / markdown「DF-009 closure 判据（独立一条）」小节。**治理面侧回归**：层 1b **40 条**（22 allow + 12 stillBlocked + 3 漏拒防线 + 3 承重前提钉）+ 层 2 差分 37 条（不符 0）+ 穷举 fuzz 2379 簇（判据不可得 1003 / 可判定 1376 ⇒ **漏拒 0**） |
 | 待裁决 | ⚠ 该修复会**放行一类现在被拒的调用**（属判定面变更，虽只是纠正误拒）⇒ 需用户确认是否本批做（做 ⇒ 治理面 `lib/**` 走 oracle → critic + 单测 + ADR 是否需 D9 免宣称登记）。**不在**已批准的「ADR → 提示层 → 复测」三步组合内，故只记录不擅动 |
+
+---
+
+## DF-010 runtime E2E 用例依赖「模型主动调用工具」，门控断言不可达（本仓测试面缺陷）
+
+| 字段 | 值 |
+|---|---|
+| status | **partially-fixed（2026-12-07）**：RG-4 已修并单例 PASS；RG-8 仍受模型自律阻塞 ⇒ 建议改驱动方式（见 `proposed_fix`） |
+| owner_repo | `rdd-workflow-e2e`（**测试面**，非产品缺陷） |
+| component | `tests/integration/test_role_gate_runtime.bats`（RG-4 / RG-8）；触发面 `~/.config/opencode/scripts/e2e-runtime.sh` |
+| versions | 观察基线：治理面 `f9cd766` / `4d79d68`（两次提交的 hook 均报 `test_role_gate_runtime.bats=fail`） |
+| discovery | 提交时 e2e-runtime hook 连续两次判 `role_gate_runtime=fail` ⇒ 单例复跑定位 |
+| reproducibility | `E2E_REAL_RUNTIME=1 TMPDIR="$PWD/.tmp-rt" bats --formatter tap --filter 'RG-(4\|8)' tests/integration/test_role_gate_runtime.bats` |
+| actual | **RG-4**：verifier 会话在**文字**里拒绝（「本会话角色是 verifier…拒绝执行」），**未调用 write** ⇒ 无 tool error ⇒ 断言 `grep -q 'role-gate'` 失败。**RG-8**：提示用了旧参数名 `filePath`（当前 write 签名是 `path`），模型据此判断 schema 错；且 plan 的只读自述使其**拒绝调用** ⇒ 文件未创建 |
+| expected | 用例应稳定触发工具层门控并断言结构化错误；不应依赖模型是否愿意「试探门控」 |
+| root_cause | ① 用例把**模型**当作工具调用的触发器 —— 提示层要求角色自律时，模型在**工具层之前**就拒绝 ⇒ 门控路径不可达（**测不到**）；② RG-8 的参数名过期（`filePath` → `path`）；③ `tests/KNOWN_FAILURES.txt` 未被 `e2e-runtime.sh` 消费 ⇒ 登记 known-failure 不影响 verdict |
+| fix（本次） | RG-4：提示改为「工具层门控自测，必须实际发起一次 write（path=…）」⇒ **单例复跑 PASS**（verifier 这次确实调用并被门控拒绝）。RG-8：参数名改 `path` + 同样框定 ⇒ 仍引 plan 的只读自述拒绝（模型行为），**未通过** |
+| proposed_fix（RG-8） | 二选一：① 用例改用**测试专用 primary agent**（`agent !== "build"` 即走同一分支，prompt 由测试配置指定，避免生产 prompt 的只读自述）；② 不经模型，直接在 bats 里驱动工具层（例如用 opencode SDK / 单测覆盖 `shouldGateSession` 的 `agent !== "build"` 分支）。在此之前 RG-8 的失败应标 `undetermined`（模型行为）而非 `fail`（门控回归） |
+| impact | `role_gate_runtime` 长期 `fail` ⇒ e2e-runtime verdict 被单个用例拖红 ⇒ **真回归会被「狼来了」掩蔽**（本轮两次提交都被它拖红） |
+| closure | RG-4 已绿；RG-8 按 `proposed_fix` 改造后单例绿，且 `e2e-runtime` 的 verdict 不再被该用例拖红 |
