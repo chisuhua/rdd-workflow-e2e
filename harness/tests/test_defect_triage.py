@@ -434,6 +434,129 @@ class CommitFormVerdictTest(unittest.TestCase):
         self.assertIn("behavior", report["commit_form_verdict"])
 
 
+#: DF-009 的误拒文案（治理面 v2.104 修掉的那一类：闭口字母出现在**带值短选项之后**）
+_DF009_MISREJECT_MESSAGES = {
+    # 值里含 i ⇒ 旧实现误报 `-i`
+    "m_i": (
+        "commit-gate: 提交形态 `-i`（含簇写法 `-mfix: one`）"
+        "⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝（门禁不可判定）"
+    ),
+    # 值里含 a ⇒ 旧实现误报 `-a`
+    "m_a": (
+        "commit-gate: 提交形态 `-a`（含簇写法 `-madd option to parser`）"
+        "⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝（门禁不可判定）"
+    ),
+    # 值里含 o ⇒ 旧实现误报 `-o`
+    "m_o": (
+        "commit-gate: 提交形态 `-o`（含簇写法 `-mshort`）"
+        "⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝（门禁不可判定）"
+    ),
+}
+
+#: **真闭口**形态（闭口字母在带值选项**之前**或簇内无带值选项 ⇒ **不是** DF-009 误拒）
+_DF009_TRUE_CLOSED_MESSAGES = {
+    "a": (
+        "commit-gate: 提交形态 `-a`（含簇写法 `-a`）"
+        "⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝（门禁不可判定）"
+    ),
+    "am": (
+        "commit-gate: 提交形态 `-a`（含簇写法 `-am`）"
+        "⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝（门禁不可判定）"
+    ),
+    "long_all": "commit-gate: 提交形态 `--all` ⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝（门禁不可判定）",
+}
+
+
+class Df009VariantTest(unittest.TestCase):
+    """DF-009 闭环的**变体维度 + 独立判据**（**不改**规则表、不动 DF-007 的两条判据）。
+
+    设计约束（DF-007 的教训）：**不得**把 `misuse.commit-form` 拆成多条规则
+    ⇒ DF-009 的信号只能作为**同一条规则下的附加变体**（⇒ 计数口径连续）。
+    """
+
+    def test_misreject_messages_split_into_df009_variant(self):
+        for name, text in _DF009_MISREJECT_MESSAGES.items():
+            with self.subTest(name=name):
+                self.assertEqual(
+                    dt.message_variant(text),
+                    "misreject:df009-closed-form",
+                )
+
+    def test_true_closed_forms_not_classified_as_misreject(self):
+        """真闭口（`-a` / `-am` / `--all`）**不得**被误判成 DF-009 误拒。"""
+        for name, text in _DF009_TRUE_CLOSED_MESSAGES.items():
+            with self.subTest(name=name):
+                self.assertEqual(dt.message_variant(text), "other-commit-gate")
+
+    def test_df007_variants_unaffected(self):
+        """DF-007 的两条判据**数值不受** DF-009 变体影响（独立 ⇒ 不放宽也不收紧）。"""
+        self.assertEqual(
+            dt.message_variant(_COMMIT_FORM_MESSAGES["actionable"]),
+            "actionable:compound:cd-prefix",
+        )
+        self.assertEqual(dt.message_variant(_COMMIT_FORM_MESSAGES["legacy"]), "legacy-compound")
+        self.assertEqual(dt.message_variant(_COMMIT_FORM_MESSAGES["other"]), "other-commit-gate")
+
+    def test_df009_verdict_pass_when_absent(self):
+        v = dt.df009_verdict({})
+        self.assertTrue(v["ok"])
+        self.assertEqual(v["value"], 0)
+
+    def test_df009_verdict_fails_when_present(self):
+        v = dt.df009_verdict(
+            {
+                "misuse.commit-form": {
+                    "variants": {"misreject:df009-closed-form": 3},
+                }
+            }
+        )
+        self.assertFalse(v["ok"])
+        self.assertEqual(v["value"], 3)
+
+    def test_df009_verdict_does_not_touch_df007_verdict(self):
+        """同一份 by_rule 下：DF-009 的误拒计入**不影响** DF-007 的两条判据。"""
+        by_rule = {
+            "misuse.commit-form": {
+                "variants": {
+                    "legacy-compound": 0,
+                    "actionable:compound:cd-prefix": 2,
+                    "other-commit-gate": 7,
+                    "misreject:df009-closed-form": 5,
+                },
+            }
+        }
+        df007 = dt.commit_form_verdict(by_rule)
+        df009 = dt.df009_verdict(by_rule)
+        self.assertTrue(df007["ok"])  # DF-007 判据不受 DF-009 样本影响
+        self.assertEqual(df007["behavior"]["value"], 2)
+        self.assertEqual(df007["excluded"]["other-commit-gate"], 7)
+        self.assertFalse(df009["ok"])
+        self.assertEqual(df009["value"], 5)
+
+    def test_report_carries_df009_verdict(self):
+        tmp = Path(tempfile.mkdtemp())
+        db = tmp / "cf.sqlite"
+        _mk_db_commit_form(db)
+        error_face, exit_face = dt.collect_faces(db, RULES)
+        report = dt.build_report(
+            RULES,
+            error_face,
+            exit_face,
+            reproducible=False,
+            stale=False,
+            window=error_face.get("window") or {},
+            now=dt.datetime.now(dt.timezone.utc),
+            rules_sha="",
+        )
+        self.assertIn("df009_verdict", report)
+        self.assertIn("ok", report["df009_verdict"])
+
+    def test_rules_table_unchanged(self):
+        """DF-009 **不动**规则表 ⇒ `rules_version` / `rules_sha256` 不变 ⇒ 历史计数连续。"""
+        ids = [r["rule_id"] for r in RULES["rules"] if "commit-form" in r["rule_id"]]
+        self.assertEqual(ids, ["misuse.commit-form"])
+
+
 class AttributionTest(unittest.TestCase):
     def test_rdd_command_matches(self):
         self.assertTrue(dt.is_rdd_workflow_command("rddf build"))

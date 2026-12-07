@@ -238,18 +238,52 @@ _ACTIONABLE_PREFIX = re.compile(r"commit-gate\[([a-z][a-z0-9:_-]*)\]")
 # 旧的「必须单独成段」文案（DF-007 的目标形态）：无前缀 ⇒ agent 拿不到出路 ⇒ 只能重试
 _LEGACY_COMPOUND = "单独成段"
 
+# DF-009（治理面 `lib/commit-gate.ts::checkCommitForm` 的短选项簇扫描逐字符盲扫）：
+#   误拒文案形如「提交形态 `-i`（含簇写法 `-mfix: one`）」—— **点名的闭口字母在带值短选项之后**
+#   ⇒ 按 git 语义（从左到右、遇带值选项即止）该字母是**值**、不是标志 ⇒ **必是误拒**。
+#   真闭口形态（如 `-a` / `-am`）里闭口字母在**带值选项之前**或**簇内无带值选项** ⇒ 不匹配本式。
+_DF009_CLOSED_LETTER = re.compile(r"提交形态 `-[a-z]`（含簇写法 `-[a-zA-Z]")
+#: `git commit` 的**带值短选项**（DF-009 判定用；必带值 `m/F/c/C/t` + 可选值只认紧贴 `u/S`）
+_DF009_VALUE_SHORT = set("mFctSu")
+
+
+def _is_df009_misreject(message: str) -> bool:
+    """该拒绝消息**是否** DF-009 误拒形态（误拒方向 = fail-closed 过头，不是洞）。
+
+    判据（纯文案，可机判）：闭口字母出现在**带值短选项之后** ⇒ 按 git 语义它不可能是标志。
+    """
+    text = str(message or "")
+    m = _DF009_CLOSED_LETTER.search(text)
+    if not m:
+        return False
+    # 取「含簇写法 `-X…」」里的首字母 ⇒ 若它是带值短选项 ⇒ 闭口字母必在被吞的值里
+    cluster = re.search(r"含簇写法 `(-[^`]*)`", text)
+    if not cluster:
+        return False
+    letters = cluster.group(1)[1:]  # 去掉开头的 `-`
+    if not letters:
+        return False
+    return letters[0] in _DF009_VALUE_SHORT
+
 
 def message_variant(message: str) -> str:
     """拒绝消息的**形态变体**（附加维度；**不改**规则分类与计数口径）。
 
     - `actionable:<class>`：治理面 v2.102 起的可行动诊断（带机读前缀）
     - `legacy-compound`：含「单独成段」但**无**机读前缀 ⇒ **DF-007 的目标形态**（旧文案、无出路）
+    - `misreject:df009-closed-form`：闭口字母出现在**带值短选项之后** ⇒ **DF-009 的误拒形态**
+      （治理面 v2.104 已修；此处保留标注 ⇒ 若再出现即为**复发**）
     - `other-commit-gate`：含 `commit-gate` 但既无前缀也无「单独成段」
       （解释器闭口 / 命令替换 / 不可解析 / fail-closed 等其它闭口文案）
     - `""`：与 commit-gate 无关（不参与该维度）
 
     ⚠ **为什么不另立规则**：把旧/新形态拆成两条规则会让旧形态的计数「因为规则被拆」而归零
     ⇒ 拿掉温度计说退烧（跨仓闭环 SOP §1）。变体是**同一条规则下的附加标注** ⇒ 计数口径连续。
+
+    ⚠ **DF-009 的变体从 `other-commit-gate` 里分出** ⇒ `other-commit-gate` 的计数会**变小**
+    （DF-009 的误拒样本不再计入该桶）⇒ **这不放宽任何判据**：`other-commit-gate` 本就
+    **显式不纳入** DF-007 的两条判据（分类枚举有意未穷尽 ⇒ 不会归零）；DF-009 的判据是
+    **独立的一条**（见 `df009_verdict`）⇒ 反而**多**了一条可机判的复发防线。
     """
     text = str(message or "")
     found = _ACTIONABLE_PREFIX.search(text)
@@ -257,6 +291,8 @@ def message_variant(message: str) -> str:
         return f"actionable:{found.group(1)}"
     if _LEGACY_COMPOUND in text:
         return "legacy-compound"
+    if _is_df009_misreject(text):
+        return "misreject:df009-closed-form"
     if "commit-gate" in text:
         return "other-commit-gate"
     return ""
@@ -302,6 +338,33 @@ def commit_form_verdict(by_rule: dict[str, Any] | None, *, limit: int = COMMIT_F
             "note": "不纳入判据（别的形态，分类枚举有意未穷尽 ⇒ 不会归零）",
         },
         "ok": legacy == 0 and (legacy + actionable) <= limit,
+    }
+
+
+#: DF-009 的**变体名**（误拒形态；治理面 v2.104 已修 ⇒ 再出现即**复发**）
+DF009_VARIANT = "misreject:df009-closed-form"
+
+
+def df009_verdict(by_rule: dict[str, Any] | None) -> dict[str, Any]:
+    """DF-009 closure 的**判据**（纯函数；判据来源 = 缺陷记录的 `closure` 行）。
+
+    **判据 = 窗口内 DF-009 误拒形态的拒绝次数 == 0**（治理面 v2.104 修了短选项簇的逐字符盲扫
+    ⇒ 带值短选项的**附件值**不再被当成闭口标志 ⇒ 这类误拒**不再产生**）。
+
+    ⚠ **与 DF-007 的两条判据完全独立**：
+      - 不动 DF-007 的 `commit_form_verdict`（`legacy-compound` / `actionable:*` 两条判据与其
+        `other-commit-gate` 排除口径**逐字不变**）⇒ **不放宽任何既有判据**。
+      - DF-009 的样本从 `other-commit-gate` 桶**分出**（该桶本就不纳入 DF-007 判据）
+        ⇒ DF-007 的两条判据**数值不受影响**。
+    """
+    entry = (by_rule or {}).get("misuse.commit-form") or {}
+    variants = entry.get("variants") or {}
+    value = int(variants.get(DF009_VARIANT, 0))
+    return {
+        "name": "DF-009 误拒形态不再产生（带值短选项的附件值不再被当成闭口标志）",
+        "value": value,
+        "ok": value == 0,
+        "note": "治理面 v2.104 已修；窗口内计数 == 0 ⇒ 该误拒形态未复发",
     }
 
 
@@ -917,6 +980,7 @@ def build_report(
         "error_face": error_face["items"],
         "by_rule": error_face.get("by_rule", {}),
         "commit_form_verdict": commit_form_verdict(error_face.get("by_rule", {})),
+        "df009_verdict": df009_verdict(error_face.get("by_rule", {})),
         "exit_face": exit_face["items"],
         "exit_signatures": exit_face["by_signature"],
         "low_errors": low,
@@ -1018,6 +1082,15 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"（{beh.get('note', '')}）",
                 f"- 不纳入：`other-commit-gate` = {(verdict.get('excluded') or {}).get('other-commit-gate', 0)}"
                 f"（{(verdict.get('excluded') or {}).get('note', '')}）",
+            ]
+        df009 = report.get("df009_verdict") or {}
+        if df009:
+            lines += [
+                "",
+                "## DF-009 closure 判据（独立一条）",
+                "",
+                f"- {df009.get('name')} = **{df009.get('value')}** ⇒ "
+                f"{'**PASS**' if df009.get('ok') else '**FAIL**'}（{df009.get('note', '')}）",
             ]
     return "\n".join(lines)
 

@@ -48,6 +48,18 @@ DF-007（`git commit` 调用形态反复被拒）已在治理面 `~/.config/open
   - 报告顶层新增 `commit_form_verdict`；markdown 报告新增「DF-007 closure 判据」小节。
   - 新脚本 `scripts/commit-form-probe.sh`：一条命令出结论，**退出码 0 = 两条都过 / 1 = 有未过项 / 2 = 取数失败**；
     支持 `--since-days` / `--now`（窗口锚点可注入 ⇒ 可复算）与 `DB=<path>` 覆盖。
+- **【扩容 2026-12-07】DF-009 closure 的分诊信号（**不拆规则表**，沿用本 change 的变体机制）**：
+  - `message_variant()` 新增变体 **`misreject:df009-closed-form`**：判据 = 闭口字母出现在**带值短选项之后**
+    ⇒ 按 git 语义（从左到右、遇带值选项即止）该字母是**值**、不是标志 ⇒ **必是误拒**。
+    ⚠ 真闭口形态（`-a` / `-am` / `--all`）**不匹配**本式（闭口字母在带值选项之前，或簇内无带值选项）。
+  - 独立判据 `df009_verdict(by_rule)` ⇒ `{name, value, ok}`：**窗口内该变体计数 == 0** ⇒ 未复发。
+  - 报告 JSON 新增 `df009_verdict` 字段；markdown 新增「DF-009 closure 判据（独立一条）」小节。
+  - ⚠ **DF-007 的两条判据数值不受影响**（`other-commit-gate` 本就**不纳入** DF-007 判据 ⇒ DF-009 样本从该桶分出
+    **不改变** DF-007 的 `legacy-compound` / `actionable:*` 计数）⇒ 单测 `test_df009_verdict_does_not_touch_df007_verdict` 钉住。
+
+**扩容原因（计划漂移，非顺手加料）**：DF-009 的 closure 行原写「本仓加一条分诊规则」——
+但**拆规则会让计数口径断裂**（DF-007 已确立「不拆规则、只加变体维度」的纪律）⇒ 改挂到**同一个变体机制**上。
+
 
 **扩容原因（计划漂移，非顺手加料）**：写 DF-007 记录时发现原 `closure` 把「机制已部署」与「agent 已学会」
 混成一条 ⇒ 不拆则 2026-12-13 会因旧样本出窗而**自动误判通过**。拆分需要「判定逻辑 + 一条可重复命令」，
@@ -75,6 +87,9 @@ DF-007（`git commit` 调用形态反复被拒）已在治理面 `~/.config/open
 | AC8 | **两条判据不可合并**：机制部署（`legacy-compound==0`，弱）与 agent 行为（`legacy-compound + actionable:* ≤ 5`，真主判据）分别给出；`other-commit-gate` **不纳入** | 单测 `CommitFormVerdictTest`（5 条：全过 / legacy 存在 ⇒ 两条 FAIL / legacy+actionable 求和 / other 排除 / 报告带 verdict） |
 | AC9 | 探针一条命令出结论，退出码 `0/1/2` 分别为「两条都过 / 有未过项 / 取数失败」；窗口锚点可注入（`--now`）⇒ 可复算 | `bash scripts/commit-form-probe.sh`（fixture 正例 exit 0；注入 7 条 legacy 的反例 exit 1） |
 | AC10 | DF-007 记录与 handoff 回执的复测段指向该探针命令（不留悬空口径） | `grep -n commit-form-probe .rddf/roadmap/defect-findings-2026-12-06.md .rddf/roadmap/handoffs/DF-007-commit-gate-form.md` |
+| AC11 | DF-009 误拒形态可被**机判**分流：变体 `misreject:df009-closed-form` 命中误拒文案；**真闭口**（`-a` / `-am` / `--all`）**不**命中 | 单测 `Df009VariantTest.test_misreject_messages_split_into_df009_variant` + `test_true_closed_forms_not_classified_as_misreject` |
+| AC12 | DF-009 独立判据 `df009_verdict`：窗口内该变体计数 == 0 ⇒ 未复发；**且 DF-007 的两条判据数值不受影响** | 单测 `Df009VariantTest.test_df009_verdict_pass_when_absent` / `test_df009_verdict_fails_when_present` / `test_df009_verdict_does_not_touch_df007_verdict` |
+| AC13 | 报告带 `df009_verdict`；**规则表仍未改**（不拆规则 ⇒ 计数口径连续） | 单测 `test_report_carries_df009_verdict` + `test_rules_table_unchanged` + `git diff -- harness/defect_triage_rules.json` 为空 |
 
 ## 复测口径（DF-007 闭环用）
 

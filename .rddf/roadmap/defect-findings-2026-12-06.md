@@ -177,21 +177,22 @@
 
 | 字段 | 值 |
 |---|---|
-| status | **open（跨仓候选，归属治理面 `lib/**`；待用户裁决是否本批修）** |
+| status | **fixed-in-upstream（2026-12-07 治理面已修：commit `251416f`）** —— 误拒形态已消除；本仓侧的**复发防线**已固化（`df009_verdict` + 变体 `misreject:df009-closed-form`）⇒ 待 7 天窗口验证「不再复发」后 **closed** |
 | owner_repo | `~/.config/opencode`（治理面机制面） |
 | component | `lib/commit-gate.ts::checkCommitForm`（D5⑦ 提交形态闭口的短选项簇扫描） |
-| versions | 治理面 commit `5a7d091`（含 `3cf6dde` 的消息层改造）；ADR `docs/adr/ADR-commit-verification-gate.md` D5⑦ |
+| versions | 修复前：治理面 commit `5a7d091`（含 `3cf6dde` 的消息层改造）；**修复后：治理面 `251416f`**（ADR `docs/adr/ADR-commit-verification-gate.md` D5⑦ 补口径句 + `docs/CHANGELOG.md` v2.104） |
 | discovery | **实施 DF-007 期间自伤命中**（本会话写 `-m"补记…commit（8c65d0f / fac6b7b）…"` 漏了 `-m` 与引号之间的空格 ⇒ 被拒）；随后用纯函数复现确认为**误拒** |
-| reproducibility | **可复算**（层 1b 纯函数，无需真宿主） |
+| reproducibility | **可复算**（层 1b 纯函数，无需真宿主）；**修复后**：`bun -e 'import {detectCommitInvocation} from "./lib/commit-gate.ts"; for (const c of ["git commit -m\\"fix: one\\"", "git commit -m\\"add option to parser\\"", "git commit -mshort"]) console.log(c, detectCommitInvocation(c).block)'` ⇒ 三条**均 undefined**（放行） |
 | steps（复现） | `bun -e 'import {detectCommitInvocation} from "./lib/commit-gate.ts"; for (const c of ["git commit -m\\"fix: one\\"", "git commit -m\\"add option to parser\\"", "git commit -mshort"]) console.log(c, detectCommitInvocation(c).block)'` |
-| actual | `git commit -m"fix: one"` ⇒ **REJECT**：`commit-gate: 提交形态 \`-i\`（含簇写法 \`-mfix: one\`）⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝`；`-m"add option to parser"` ⇒ 报 **`-a`**；`-mshort` ⇒ 报 **`-o`** |
+| actual（修复前） | `git commit -m"fix: one"` ⇒ **REJECT**：`commit-gate: 提交形态 \`-i\`（含簇写法 \`-mfix: one\`）⇒ 实际提交内容集 ≠ 暂存区 ⇒ 拒绝`；`-m"add option to parser"` ⇒ 报 **`-a`**；`-mshort` ⇒ 报 **`-o`** |
+| actual（修复后） | 三条**均放行**（`block` = undefined）⇒ 误拒形态消除 |
 | expected | `-m<附件值>` / `-F<附件值>` 的值**不是标志串**（git 语义：`-mfoo` 即消息 `foo`）⇒ 应**放行**（仍受 D2 三判据约束）；而真簇 `git commit -am x` 必须**继续拒**（含 `a`） |
-| negative_control | 带空格的 `git commit -m "x"` ⇒ allow（现状正确）；`git commit -o -m x` ⇒ 仍拒（现状正确）；`git commit --author="A <a@b>" -m x` ⇒ allow（不受影响） |
+| negative_control | 带空格的 `git commit -m "x"` ⇒ allow（现状正确）；`git commit -o -m x` ⇒ 仍拒（现状正确）；`git commit --author="A <a@b>" -m x` ⇒ allow（不受影响）；**修复后新增**：`-am x` / `-ao` / `-a -m x` / `-o <path>` / `-i <path>` / `--all` / `--only <path>` / `--include <path>` / `--pathspec-from-file=…` / 位置 pathspec ⇒ **仍拒**（治理面层 1b 40 条用例钉住） |
 | classification | `product_defect`（**误拒**方向 = fail-closed 过头，不是洞） |
-| attribution | 实现比 ADR **更严**：ADR D5⑦ 写「若 argv **含下列任一** ⇒ 拒」（`-a` / `--all` / `--only` / `-o` / `--include` / `-i` / `--pathspec-from-file` / 位置 pathspec），**未授权**把 token 逐字符拆成簇；「短选项簇」口径只出现在 D4（force push `-uf`）与 D5⑪（解释器分词）⇒ `checkCommitForm` 把簇扫描套到了 D5⑦ 上，且**未按 git 语义先剥离带值短选项（`m` / `F`，以及全局 `-c`）的附件值** |
+| attribution | 实现比 ADR **更严**：ADR D5⑦ 写「若 argv **含下列任一** ⇒ 拒」（`-a` / `--all` / `--only` / `-o` / `--include` / `-i` / `--pathspec-from-file` / 位置 pathspec），**未授权**把 token 逐字符拆成簇；「短选项簇」口径只出现在 D4（force push `-uf`）与 D5⑪（解释器分词）⇒ `checkCommitForm` 把簇扫描套到了 D5⑦ 上，且**未按 git 语义先剥离带值短选项（`m` / `F`，以及全局 `-c`）的附件值**。<br>⚠️ **本条的「簇扫描口径」表述在修复时被层 2 实测订正**（原写「真簇（**首字符**是布尔标志，如 `-am`）仍拒」——**不准确**）：git 的短选项簇是**从左到右**解析、**遇带值选项即止** ⇒ `-ma` ⇒ message=`a`（**不是** `--all`；实测只提交暂存区），`-am x` ⇒ `--all` + message=`x`（实测**并入**未暂存改动）⇒ 判据是「**闭口字母是否出现在带值选项之后**」，**不是**「是否在首字符」。另：带值短选项分**两类**（必带值 `m`/`F`/`c`/`C`/`t` **吃下一个 argv**；可选值只认紧贴 `u`/`S` **不吃**）⇒ 该区分**原记录未覆盖**（原记录只提 `m`/`F` 与全局 `-c`） |
 | frequency | 本库 `session_part` 内 `提交形态` 类拒绝共 **2 次**，其中 **1 次即本误报**（另 1 次为真 `-o` 形态）⇒ **live 频率低**（agent 通常写 `-m "…"` 带空格），但**归因危害高**：报错文案点名一个消息里根本不存在的形态（`-o`）⇒ agent 无从修正，只能反复换写法（与 DF-007 同源的第二类「不可行动」） |
-| impact | 每次命中 = 一轮无效往返 + 误导性归因；且该文案属 `commit-gate` 的**四类未改造闭口文案**（无 `commit-gate[<class>]` 前缀）⇒ 分诊只能归到 `other-commit-gate`，无法细分 |
-| fix_surface | 治理面 `lib/commit-gate.ts::checkCommitForm`：扫描前短 token 时，遇**带值短选项**（`m` / `F`；全局 `-c` 已由 `parseGitSubcommand` 跳过）即**整段视为其值**并停止簇扫描；真簇（首字符是布尔标志，如 `-am`）仍拒。**不改判定集合的语义**（`-a`/`-o`/`-i`/`--pathspec-from-file`/位置 pathspec 照拒），只修「把消息内容当标志」的误判 |
+| impact | 每次命中 = 一轮无效往返 + 误导性归因；且该文案属 `commit-gate` 的**四类未改造闭口文案**（无 `commit-gate[<class>]` 前缀）⇒ 分诊只能归到 `other-commit-gate`，无法细分。**修复后已可细分** ⇒ 见 `closure` 行的变体 `misreject:df009-closed-form` |
+| fix_surface | 治理面 `lib/commit-gate.ts::checkCommitForm`：簇扫描改为**按 git 真实解析**（从左到右、遇带值选项即止）⇒ 其后字符是**值**（数据）不当标志；带值短选项分**必带值**（`m`/`F`/`c`/`C`/`t`，簇尾**无条件**吃下一个 argv —— 即使它以 `-` 开头）与**可选值只认紧贴**（`u`/`S`，**不吃**下一个 argv）两类。**不改判定集合的语义**（`-a`/`-o`/`-i`/`--pathspec-from-file`/位置 pathspec 照拒），只修「把消息内容当标志」的误判。**已落地**：治理面 `251416f` |
 | known_overlap | 治理面 git log / improvements 未见同类提案；ADR D5⑦ 无「簇扫描」授权 ⇒ 属实现偏离，不是已登记代价 |
-| closure | 治理面修完后：本仓加一条分诊规则（`misuse.commit-form-closed-form` 或按新前缀 `commit-gate[form:*]`）+ 断言「`-m"<含 a/o/i 的消息>"` 不再出现在被拒样本里」；回归：层 1b 用例钉住 `-m"fix: one"` ⇒ allow、`-am x` ⇒ reject |
+| closure | 治理面修完后：本仓加一条分诊规则（`misuse.commit-form-closed-form` 或按新前缀 `commit-gate[form:*]`）+ 断言「`-m"<含 a/o/i 的消息>"` 不再出现在被拒样本里」；回归：层 1b 用例钉住 `-m"fix: one"` ⇒ allow、`-am x` ⇒ reject<br>✅ **已落地（2026-12-07）**：**不拆规则表**（DF-007 的教训：拆了旧形态计数会假归零）⇒ 改为在 `message_variant` 加**变体** `misreject:df009-closed-form`（判据 = 闭口字母出现在**带值短选项之后** ⇒ 按 git 语义必是误拒）+ 独立判据 `df009_verdict()`（窗口内该变体计数 == 0 ⇒ 未复发）；**DF-007 的两条判据数值不受影响**（单测 `test_df009_verdict_does_not_touch_df007_verdict` 钉住）⇒ 复测口径：报告 JSON 的 `df009_verdict` 字段 / markdown「DF-009 closure 判据（独立一条）」小节。**治理面侧回归**：层 1b **40 条**（22 allow + 12 stillBlocked + 3 漏拒防线 + 3 承重前提钉）+ 层 2 差分 37 条（不符 0）+ 穷举 fuzz 2379 簇（判据不可得 1003 / 可判定 1376 ⇒ **漏拒 0**） |
 | 待裁决 | ⚠ 该修复会**放行一类现在被拒的调用**（属判定面变更，虽只是纠正误拒）⇒ 需用户确认是否本批做（做 ⇒ 治理面 `lib/**` 走 oracle → critic + 单测 + ADR 是否需 D9 免宣称登记）。**不在**已批准的「ADR → 提示层 → 复测」三步组合内，故只记录不擅动 |

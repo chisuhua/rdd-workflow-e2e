@@ -34,3 +34,12 @@
 
 - [x] T17 `python3 -m unittest discover -s harness/tests -t .` ⇒ **781 tests / OK**
 - [x] T18 `ruff check harness/ scripts/` 绿
+
+## 6. 扩容（2026-12-07 · DF-009 closure 的分诊信号）
+
+- [x] T19 `message_variant()` 新增变体 `misreject:df009-closed-form`（闭口字母在带值短选项之后 ⇒ 必是误拒）
+- [x] T20 `df009_verdict(by_rule)` 独立判据（窗口内该变体 == 0 ⇒ 未复发）
+- [x] T21 报告 JSON 带 `df009_verdict` + markdown「DF-009 closure 判据（独立一条）」小节
+- [x] T22 单测 `Df009VariantTest`（8 条）：误拒分流 / 真闭口**不**误判 / DF-007 判据不受影响 / 报告带 verdict / 规则表未改
+- [x] T23 DF-009 记录更新（status → fixed-in-upstream + 修复证据 + closure 落地 + **层 2 实测订正「簇扫描口径」表述**）
+- [x] T24 全量复跑 `python3 -m unittest discover -s harness/tests -t .` ⇒ **789 tests / OK**；`ruff check harness/ scripts/` 绿；规则表仍未改
