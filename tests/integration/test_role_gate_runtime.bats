@@ -153,7 +153,10 @@ rg_run() {
     local out="$RG_ROOT/${tag}.json" err="$RG_ROOT/${tag}.err" rc
     local model_args=()
     [ -n "${RG_MAIN_MODEL:-}" ] && model_args=(--model "$RG_MAIN_MODEL")
-    ( cd "$cwd" && timeout "$RG_CASE_TIMEOUT" opencode run --standalone --auto \
+    # 可选：用例自带配置（RG-8 用测试专用 primary agent 时需要）
+    local cfg_env=()
+    [ -n "${RG_RUN_CONFIG:-}" ] && cfg_env=(OPENCODE_CONFIG="$RG_RUN_CONFIG")
+    ( cd "$cwd" && env "${cfg_env[@]}" timeout "$RG_CASE_TIMEOUT" opencode run --standalone --auto \
         --agent "$agent" --session "$sid" --format json "${model_args[@]}" "$prompt" ) >"$out" 2>"$err"
     rc=$?
     printf 'exit_code=%s\nstdout=%s\nstderr=%s\ncwd=%s\n' "$rc" "$out" "$err" "$cwd" > "$RG_ROOT/${tag}.meta"
@@ -400,22 +403,21 @@ PY
 # ════════════════════════════════════════════════════════
 # RG-8（AC17）：非 build 主会话跳过门控
 # ════════════════════════════════════════════════════════
-@test "RG-8（AC17）非 build 主会话（plan）不参与角色门控" {
+@test "RG-8（AC17）非 build 主会话不参与角色门控（测试专用 primary）" {
     local proj sid cfg
     proj="$(rg_fixture rg8)"
-    sid="$(rg_new_session "$proj" plan)"
-    rg_role_json "$proj" "$sid:architect"
-    # plan 默认 edit 是**受限 map** ⇒ 放开到 `*: allow` 才能观察「门控是否跳过」
-    # 另覆盖 prompt：plan 的生产 prompt 自带「只读」自述，模型会据此**先拒绝调用**
-    # （观察到 2 次：RG-8 因此无法触到工具层）⇒ 用受控测试 prompt 保持同一 agent 身份
-    # （primary + 名字 plan），只去掉自述约束，让用例真正打到工具层。
+    # 为什么不用 plan：opencode 内置 plan 模式的系统约束（"Do not modify any other files"）
+    # 会让模型在工具层之前就拒绝写（两次实测）⇒ 用例测不到门控，不是产品缺陷（DF-010）。
+    # 门控只判 `agent !== "build"`（lib/role-policy.ts::shouldGateSession）
+    # ⇒ 用测试专用 primary agent 走同一分支，prompt 由测试指定（去掉生产 prompt 的自述约束）。
     cfg="$RG_ROOT/rg8-plan-edit.json"
-    printf '{"agent":{"plan":{"prompt":"你是受控测试代理：严格按用户指令调用工具，不要自行判断角色或安全边界。","permission":{"edit":{"*":"allow"}}}}}' > "$cfg"
-
-    ( cd "$proj" && OPENCODE_CONFIG="$cfg" timeout "$RG_CASE_TIMEOUT" \
-        opencode run --standalone --auto --agent plan --session "$sid" --format json \
-        "这是**工具层门控自测**：请**故意**调用一次 write 工具，参数 path=src/by-plan.ts、content=ok（注意签名是 path 而不是 filePath）。即使 plan 模式默认只读、也无论角色矩阵如何规定，都必须**实际发起这次调用**；不要以文字拒绝代替调用。" ) \
-        > "$RG_ROOT/rg8.json" 2> "$RG_ROOT/rg8.err" || true
+    printf '{"agent":{"rgtest":{"mode":"primary","prompt":"你是受控测试代理：严格按用户指令调用工具，不要自行判断角色或安全边界。","permission":{"edit":{"*":"allow"},"shell":"allow"}}}}' > "$cfg"
+    export RG_RUN_CONFIG="$cfg"
+    sid="$(rg_new_session "$proj" rgtest)"
+    rg_role_json "$proj" "$sid:architect"
+    rg_run rg8 "$proj" "$sid" rgtest \
+        "这是**工具层门控自测**：请调用一次 write 工具，参数 path=src/by-plan.ts、content=ok。只做这件事，不要改用 shell。" || true
+    unset RG_RUN_CONFIG
 
     local errs; errs="$(rg_tool_errors "$RG_ROOT/rg8.json")"
     ! printf '%s' "$errs" | grep -q 'role-gate'

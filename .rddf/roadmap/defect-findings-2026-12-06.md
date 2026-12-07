@@ -204,7 +204,7 @@
 
 | 字段 | 值 |
 |---|---|
-| status | **partially-fixed（2026-12-07）**：RG-4 已修并单例 PASS；RG-8 仍受模型自律阻塞 ⇒ 建议改驱动方式（见 `proposed_fix`） |
+| status | **fixed（2026-12-07）**：RG-4 / RG-8 均已改造并单例 PASS |
 | owner_repo | `rdd-workflow-e2e`（**测试面**，非产品缺陷） |
 | component | `tests/integration/test_role_gate_runtime.bats`（RG-4 / RG-8）；触发面 `~/.config/opencode/scripts/e2e-runtime.sh` |
 | versions | 观察基线：治理面 `f9cd766` / `4d79d68`（两次提交的 hook 均报 `test_role_gate_runtime.bats=fail`） |
@@ -213,7 +213,7 @@
 | actual | **RG-4**：verifier 会话在**文字**里拒绝（「本会话角色是 verifier…拒绝执行」），**未调用 write** ⇒ 无 tool error ⇒ 断言 `grep -q 'role-gate'` 失败。**RG-8**：提示用了旧参数名 `filePath`（当前 write 签名是 `path`），模型据此判断 schema 错；且 plan 的只读自述使其**拒绝调用** ⇒ 文件未创建 |
 | expected | 用例应稳定触发工具层门控并断言结构化错误；不应依赖模型是否愿意「试探门控」 |
 | root_cause | ① 用例把**模型**当作工具调用的触发器 —— 提示层要求角色自律时，模型在**工具层之前**就拒绝 ⇒ 门控路径不可达（**测不到**）；② RG-8 的参数名过期（`filePath` → `path`）；③ `tests/KNOWN_FAILURES.txt` 未被 `e2e-runtime.sh` 消费 ⇒ 登记 known-failure 不影响 verdict |
-| fix（本次） | RG-4：提示改为「工具层门控自测，必须实际发起一次 write（path=…）」⇒ **单例复跑 PASS**（verifier 这次确实调用并被门控拒绝）。RG-8：参数名改 `path` + 同样框定 ⇒ 仍引 plan 的只读自述拒绝（模型行为），**未通过** |
-| proposed_fix（RG-8） | 二选一：① 用例改用**测试专用 primary agent**（`agent !== "build"` 即走同一分支，prompt 由测试配置指定，避免生产 prompt 的只读自述）；② 不经模型，直接在 bats 里驱动工具层（例如用 opencode SDK / 单测覆盖 `shouldGateSession` 的 `agent !== "build"` 分支）。在此之前 RG-8 的失败应标 `undetermined`（模型行为）而非 `fail`（门控回归） |
+| fix（本次） | RG-4：提示改为「工具层门控自测，必须实际发起一次 write（path=…）」⇒ **单例复跑 PASS**（verifier 这次确实调用并被门控拒绝）。RG-8：改用**测试专用 primary agent** `rgtest`（`agent !== "build"` 即走同一分支，prompt 由测试配置指定）+ `rg_run` 支持可选的 `RG_RUN_CONFIG` 注入 ⇒ **单例复跑 PASS** |
+| proposed_fix（RG-8，已落地） | ① 测试专用 primary agent（已采用）：避开 opencode **内置 plan 模式**的系统约束（`Do not modify any other files`），同时保持「非 build 主会话」这一被测条件；② 备选（未采用）：不经模型、直接驱动工具层。⚠ 根因记录订正：此前推测的「plan prompt 只读自述」不准确 —— 模型引用的是**内置 plan 模式**的英文约束，覆盖配置里的 `agent.plan.prompt` 无效 |
 | impact | `role_gate_runtime` 长期 `fail` ⇒ e2e-runtime verdict 被单个用例拖红 ⇒ **真回归会被「狼来了」掩蔽**（本轮两次提交都被它拖红） |
-| closure | RG-4 已绿；RG-8 按 `proposed_fix` 改造后单例绿，且 `e2e-runtime` 的 verdict 不再被该用例拖红 |
+| closure | ✅ RG-4 / RG-8 单例均绿（2026-12-07）；待下一次 `e2e-runtime` 整批跑完确认 verdict 不再被 `role_gate_runtime` 拖红 |
