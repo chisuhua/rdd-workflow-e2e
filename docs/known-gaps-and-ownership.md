@@ -155,6 +155,10 @@
 ⚠ 探针同时确认了两个 provider 侧事实：**文案优先于 status**（`unknown model` 文案 ⇒ `model-unavailable` ⇒ 降级；
 同样 400 但文案是「不在套餐」⇒ `client-error` ⇒ **不降级**）⇒ 换模型 id 时**文案形态**同样决定降级是否发生。
 
+**未覆盖面（机械 token 登记，2026-12-10）**：`MODEL-FALLBACK-PROMPT-HOOK-UNOBSERVABLE`（`prompt` 钩子 L2 结构性不可注入）/
+`MODEL-FALLBACK-NEGATIVE-CLASS-PATH`（负向分类矩阵未覆盖）/`MODEL-FALLBACK-SWITCH-BUDGET`（多次切换预算未覆盖）/
+`MODEL-FALLBACK-CROSS-PROVIDER-ERROR-MATRIX`（跨 provider 错误形态矩阵未覆盖）⇒ 详见用例头注释。
+
 ### ⚠ CI 前置变更（2026-11-26）+ 一个必须记住的坑
 
 `.github/workflows/test.yml` 增两步：**克隆 opencode 配置仓**（`~/.config/opencode`）+ **装 `bun`** ⇒
