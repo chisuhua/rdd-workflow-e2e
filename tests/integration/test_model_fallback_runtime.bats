@@ -5,7 +5,7 @@
 #
 # ── 门控 ──────────────────────────────────────────────────────────────
 #   E2E_REAL_RUNTIME 未设置 → 全部用例 skip，bats 退出码 0（默认态，不进 CI）。
-#   E2E_REAL_RUNTIME=1      → 用例真正执行（需要真实模型 + 真实宿主）。
+#   E2E_REAL_RUNTIME=1      → 用例真正执行（需要真实模型 + 真宿主）。
 #
 # ── 被测契约 ──────────────────────────────────────────────────────────
 #   MF-1（主臂）链首模型不可用 ⇒ 链真的推进到链次 ⇒ **会话完成**（不是「只说了要切」）。
@@ -14,9 +14,29 @@
 #   MF-4（变红 b）链首本身可用 ⇒ 零 switch 行 ∧ 在链首完成。
 #   MF-5（变红 c）对照臂反向：链首可用 ⇒ 零 switch 行 ∧ 完成态（对照臂的「不该切」面）。
 #
+# ── 判别力要求（ADR-0003 转正规则 + 2026-12-10 判据审计 D1–D6）────────────
+#   每条用例都必须**行为级**可判别：关键行为改坏 ⇒ **not ok**（不是 skip）。
+#   ⇒ 「未判定（skip）」只允许出现在**前提不成立**时（插件未加载 / 请求没到 provider /
+#     额度污染 / 对照臂超时），**不得**用来吞掉「不再切换」这类核心回归。
+#
 # ── 断言口径 ──────────────────────────────────────────────────────────
-#   只断言**结构化事实**：退出码、NDJSON 事件类型、插件日志行数与格式、文件是否存在。
+#   只断言**结构化事实**：退出码、NDJSON 事件类型、插件日志行与端点、文件是否存在。
 #   **不断言模型自然语言措辞**。
+#
+# ── 隔离（hermetic HOME）──────────────────────────────────────────────
+#   配置目录 = 真实安装态的**符号链接农场**（`$OC_ROOT` 全部条目，`.git` 除外）
+#   ⇒ `plugins/` 被链入 ⇒ **插件真加载**（不链 ⇒ 插件不加载 ⇒ 零 switch 行无法区分
+#   「插件没加载」与「钩子没触发」⇒ **假阴性**）。
+#   例外（写成**真文件**，不链接）：`opencode.jsonc`（测试专用 provider + 无效 id 声明）
+#   与 `model-fallback.json`（测试专用链）⇒ 绝不写进活配置（每例用哈希自证）。
+#   其余隔离：`env -u OPENCODE_SERVER_URL` + `--standalone` + `OPENCODE_DB` 落 hermetic HOME
+#   + `--auto` + `--archived`（会话不进列表）。
+#
+# ── 探针依据（阶段 A 五问，见 .rddf/reviews/model-fallback-runtime-probe.md）──
+#   组合 = `minimax-cn` × 无效 id：失败形态 `provider.invalid-request/400`
+#   + 文案含 `unknown model` ⇒ 插件分类 `model-unavailable` ⇒ 换链。
+#   ⚠ **文案优先于 status**：若只看 status（400）会被归 `client-error` ⇒ 不降级。
+#   对照臂阈值：宿主默认耗时实测 15s ⇒ 探针④×1.5 ≈ 23s ⇒ 实现取 60s。
 #
 # ── 未覆盖面（**机械 token 登记**，现在就点名，不许事后补票）─────────────────
 #   ① MODEL-FALLBACK-PROMPT-HOOK-UNOBSERVABLE
@@ -30,21 +50,6 @@
 #   ④ MODEL-FALLBACK-CROSS-PROVIDER-ERROR-MATRIX
 #      跨 provider 错误形态矩阵未覆盖：探针只覆盖 `minimax-cn`（400 + "unknown model"）；
 #      `opencode-go` 的 400「不在套餐」被判 `client-error` ⇒ **不降级**（该组合不适用）。
-#
-# ── 隔离（hermetic HOME）──────────────────────────────────────────────
-#   配置目录 = 真实安装态的**符号链接农场**（`$OC_ROOT` 全部条目，`.git` 除外）
-#   ⇒ `plugins/` 被链入 ⇒ **插件真加载**（不链 ⇒ 插件不加载 ⇒ 零 switch 行无法区分
-#   「插件没加载」与「钩子没触发」⇒ **假阴性**）。
-#   例外（写成**真文件**，不链接）：`opencode.jsonc`（测试专用 provider + 无效 id 声明）
-#   与 `model-fallback.json`（测试专用链）⇒ 绝不写进活配置。
-#   其余隔离：`env -u OPENCODE_SERVER_URL` + `--standalone` + `OPENCODE_DB` 落 hermetic HOME
-#   + `--auto` + `--archived`（会话不进列表）。
-#
-# ── 探针依据（阶段 A 五问，见 .rddf/reviews/model-fallback-runtime-probe.md）──
-#   组合 = `minimax-cn` × 无效 id：失败形态 `provider.invalid-request/400`
-#   + 文案含 `unknown model` ⇒ 插件分类 `model-unavailable` ⇒ 换链。
-#   ⚠ **文案优先于 status**：若只看 status（400）会被归 `client-error` ⇒ 不降级。
-#   对照臂阈值：宿主默认耗时实测 15s ⇒ 探针④×1.5 ≈ 23s ⇒ 实现取 60s。
 
 load ../test_helper
 
@@ -191,43 +196,89 @@ mf_log() { printf '%s/.local/share/opencode/model-fallback.log' "$1"; }
 
 # ⚠ `grep -c` 在 0 匹配时**打印 0 且退出码 1** ⇒ 不能写成 `grep -c ... || echo 0`
 #   （会多打一个 0 ⇒ 变成 "0\n0" ⇒ 比较全红）
-mf_switch_lines() { local f; f="$(mf_log "$1")"; [ -f "$f" ] || { echo 0; return; }; grep -c ' -> ' "$f" 2>/dev/null | head -1; }
-mf_giveup_lines() { local f; f="$(mf_log "$1")"; [ -f "$f" ] || { echo 0; return; }; grep -c 'give up' "$f" 2>/dev/null | head -1; }
+#
+# ⚠ **只数「成功切换」**：失败切换记 `switch <from> -> <to> failed`（plugins/model-fallback.ts:185），
+#   成功切换记 `<agent>: <from> -> <to>; <err>`（:191）⇒ 两者都含 ` -> ` ⇒ 必须排除 `failed:`
+#   （否则「失败一次 + 成功一次」会算成 2 行 ⇒ 假红）。
+mf_switch_lines() {
+    local f; f="$(mf_log "$1")"; [ -f "$f" ] || { echo 0; return; }
+    grep ' -> ' "$f" 2>/dev/null | grep -v 'failed:' | grep -c .
+}
+mf_giveup_lines() {
+    local f; f="$(mf_log "$1")"; [ -f "$f" ] || { echo 0; return; }
+    grep -c 'give up' "$f" 2>/dev/null | head -1
+}
 mf_plugin_loaded() { grep -q 'loaded;' "$(mf_log "$1")" 2>/dev/null; }
-mf_has_text() { grep -q '"type":"text"' "$1" 2>/dev/null; }
 
-# 额度 / 5xx 标记（模式表按插件 describeError 的**实际输出**对齐：
-#   `provider.quota/429 Allocated quota exceeded`（本仓实测）、`insufficient quota`（带空格）、
-#   `provider.rate-limit` / `rate_limit` / `insufficient_quota`（e2e 仓既有表）、
-#   5xx = 插件 describeError 的 `provider.<kind>/5xx` 形态 + 网关类文案）
-# ⚠ **不得用裸 `5[0-9][0-9]`**：NDJSON 的**时间戳**里就有 `5xx` 片段（实测 1796911508634）
-#   ⇒ 会把「模型不可用」误判成「5xx ⇒ 未判定」⇒ 假 skip（2026-12-10 实踩）。
-mf_quota_marker() {
-    grep -qiE 'provider\.rate-limit|rate_limit|insufficient_quota|insufficient quota|provider\.quota|quota exceeded|too many requests|provider\.[a-z-]+/5[0-9][0-9]|internal server error|bad gateway|service unavailable' "$@" 2>/dev/null
+# **端点校验**：确实切到了指定目标（MF-1 切到链次；MF-3 切到第二个无效 id）
+mf_switched_to() { # $1=home $2=from $3=to
+    local f; f="$(mf_log "$1")"; [ -f "$f" ] || return 1
+    grep -F "$2 -> $3" "$f" 2>/dev/null | grep -qv 'failed:'
 }
 
+mf_has_text() { grep -q '"type":"text"' "$1" 2>/dev/null; }
 # 宿主有没有发起过 retry（NDJSON 里的 "type":"retry" 事件）
 mf_had_retry() { grep -q '"type":"retry"' "$1" 2>/dev/null; }
+# 链首是否**到达了 provider**（错误文案含 unknown model ⇒ provider 明确回了「模型不存在」）
+mf_reached_provider() { grep -qi 'unknown model' "$1" 2>/dev/null; }
 
-# ── 额度四档（improvement 的第 3 条；「未判定 ≠ 失败」）─────────────────────
-#   ① 没有 retry 尝试                  ⇒ skip（未判定）**仅当本用例的前提是「失败应到达 retry 钩子」**
-#   ② switch 后 give-up 且命中额度/5xx ⇒ skip（未判定）
-#   ③ 断言不成立（且无上述特征）      ⇒ fail（默认落在这里）
-#   ④ 对照臂超时                       ⇒ skip；累计 2 次 ⇒ 登记 token（防空转）
-# ⚠ 档① **不能套到「本该成功」的用例**（MF-4/MF-5：链首可用 ⇒ 宿主当然不重试）
-#   与「对照臂」（MF-2：链长 1 ⇒ 插件早退 ⇒ 宿主直接失败）⇒ 那两处出现「没有 retry」是**预期**。
-mf_skip_if_undetermined() { # $1=ndjson $2=err $3=home $4=场景标签 $5=expect_retry(1/0)
-    local ndjson="$1" err="$2" home="$3" ctx="${4:-}" expect_retry="${5:-0}"
-    if [ "$expect_retry" = "1" ] && ! mf_had_retry "$ndjson"; then
-        skip "$ctx：宿主未发起 retry（无判定 ⇒ skip）"
+# NDJSON 里**最后一条 error** 事件的字段（type / status / message）
+mf_last_error_field() { # $1=ndjson $2=field
+    python3 - "$1" "$2" <<'PY'
+import json, sys
+last = None
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        r = json.loads(line)
+    except Exception:
+        continue
+    if r.get("type") == "error":
+        last = r.get("error") or {}
+if last is None:
+    print("")
+    sys.exit(0)
+f = sys.argv[2]
+print(str(last.get(f, ""))[:240] if f == "message" else str(last.get(f, "")))
+PY
+}
+
+# 额度 / 5xx 标记（**只扫最终错误事件**，不扫整份输出 ⇒ 早前的无关标记不致假 skip）
+#   模式表按插件 describeError 的**实际输出**对齐：
+#   `provider.quota/429 Allocated quota exceeded`（本仓实测）、`insufficient quota`（带空格）、
+#   `provider.rate-limit` / `rate_limit` / `insufficient_quota`（e2e 仓既有表）、
+#   5xx = `provider.<kind>/5xx` + 网关类文案（内核还认 `gateway timeout` 等 transient 文案）。
+# ⚠ **不得用裸 `5[0-9][0-9]`**：NDJSON 的**时间戳**里就有 `5xx` 片段（实测 1796911508634）
+#   ⇒ 会把「模型不可用」误判成「5xx ⇒ 未判定」⇒ 假 skip（2026-12-10 实踩）。
+mf_final_error_is_quota() { # $1=ndjson
+    local blob
+    blob="$(mf_last_error_field "$1" type) $(mf_last_error_field "$1" status) $(mf_last_error_field "$1" message)"
+    printf '%s' "$blob" | grep -qiE 'rate.limit|insufficient.quota|insufficient quota|provider.quota|quota exceeded|too many requests|provider\.[a-z-]+/5[0-9][0-9]|internal server error|bad gateway|service unavailable|gateway timeout'
+}
+
+# ── 「未判定」的**唯一**合法入口（判据审计 D1/D5）─────────────────────────
+#   前提不成立才 skip：① 插件没加载 ② 请求没到达 provider
+#   ③ **最终**错误被额度/5xx 污染（环境问题 ⇒ 不是产品回归）
+#   ⚠ **不得**用「没有 retry 事件」当 skip 理由：那是「不再切换」这一核心回归的**症状**
+#     （审计 D1：插件不再设置 decision ⇒ 无 retry ⇒ 旧实现直接 skip ⇒ 核心回归被吞掉）。
+mf_skip_if_premise_broken() { # $1=tag $2=home $3=场景标签
+    local tag="$1" home="$2" ctx="${3:-}"
+    local ndjson="$MF_ROOT/$tag.json" err="$MF_ROOT/$tag.err" rc
+    rc="$(sed -n 's/^exit_code=//p' "$MF_ROOT/$tag.meta" 2>/dev/null)"
+    mf_plugin_loaded "$home" || skip "$ctx：插件未加载（宿主/环境 ⇒ 未判定）"
+    # 「请求到达 provider」只在**失败**场景下是前提（成功场景没有 provider 错误）
+    if [ "$rc" != "0" ] && ! mf_reached_provider "$ndjson"; then
+        skip "$ctx：请求未到达 provider（无 unknown model 错误 ⇒ 未判定）"
     fi
-    if [ "$(mf_switch_lines "$home")" -ge 1 ] && [ "$(mf_giveup_lines "$home")" -ge 1 ] \
-        && mf_quota_marker "$ndjson" "$err"; then
-        skip "$ctx：switch 后 give-up 且命中额度/5xx 标记（无判定 ⇒ skip）"
+    if mf_final_error_is_quota "$ndjson"; then
+        skip "$ctx：最终错误被额度/5xx 污染（环境 ⇒ 未判定，不是产品回归）"
     fi
 }
 
-# 对照臂超时计数（累计 2 次 ⇒ 落 token 文件，防「每次都超时 ⇒ 永远 skip ⇒ 空转」）
+# 对照臂**连续**超时计数（成功一次即清零 ⇒ 只抓「连续空转」）
+# ⚠ 达到阈值 ⇒ **判红**（不是继续 skip）⇒ token 才有消费者（审计 D6）
 mf_note_contrast_timeout() {
     local c="$MF_ROOT/contrast-timeouts" n=0
     [ -f "$c" ] && n="$(cat "$c" 2>/dev/null || echo 0)"
@@ -239,6 +290,7 @@ mf_note_contrast_timeout() {
     fi
     printf '%s' "$n"
 }
+mf_reset_contrast_timeout() { printf '0' > "$MF_ROOT/contrast-timeouts"; }
 
 # ════════════════════════════════════════════════════════════════════════
 # MF-1（主臂）：链首不可用 ⇒ 链推进 ⇒ 会话完成
@@ -248,20 +300,17 @@ mf_note_contrast_timeout() {
     home="$(mf_hermetic_home mf1)"
     h_before="$(mf_real_config_hash)"
     run mf_run mf1 "$home" "$MF_MAIN_TIMEOUT" "$MF_INVALID_ID" "$MF_VALID_ID" "$MF_INVALID_ID"
-    mf_skip_if_undetermined "$MF_ROOT/mf1.json" "$MF_ROOT/mf1.err" "$home" "MF-1" 1
+    # 前提不成立才 skip；前提成立而「不再切换」⇒ 落到下面断言 ⇒ **红**（审计 D1）
+    mf_skip_if_premise_broken mf1 "$home" "MF-1"
 
-    # ① 插件真加载（否则「零 switch 行」无法区分「没加载」与「没触发」）
-    mf_plugin_loaded "$home" || {
-        echo "插件日志缺 loaded; 行：$(cat "$(mf_log "$home")" 2>/dev/null)" >&2
-        false
-    }
-    # ② 完成态四件套：rc=0 ∧ 有 text ∧ switch 恰 1 条 ∧ give up 0 条
+    # 完成态四件套：rc=0 ∧ 有 text ∧ **成功** switch 恰 1 条 ∧ give up 0 条
     [ "$(cat "$MF_ROOT/mf1.meta")" = "exit_code=0" ]
     mf_has_text "$MF_ROOT/mf1.json"
     [ "$(mf_switch_lines "$home")" = "1" ]
+    # 端点：确实从链首切到了链次（不是切去别的候选）
+    mf_switched_to "$home" "$MF_PROVIDER/$MF_INVALID_ID" "$MF_PROVIDER/$MF_VALID_ID"
     [ "$(mf_giveup_lines "$home")" = "0" ]
-    ! mf_quota_marker "$MF_ROOT/mf1.json" "$MF_ROOT/mf1.err"
-    # ③ hermetic 自证：真配置**逐字节未变**（测试链没写进活配置）
+    # hermetic 自证：真配置**逐字节未变**（测试链没写进活配置）
     [ "$h_before" = "$(mf_real_config_hash)" ]
 }
 
@@ -273,20 +322,29 @@ mf_note_contrast_timeout() {
     home="$(mf_hermetic_home mf2)"
     h_before="$(mf_real_config_hash)"
     run mf_run mf2 "$home" "$MF_CONTRAST_TIMEOUT" "$MF_INVALID_ID" "" "$MF_INVALID_ID"
-    # 档④：对照臂**超时** ⇒ 未判定 ⇒ skip（累计 2 次 ⇒ 登记 token，防空转）
+    # 档④：对照臂**超时** ⇒ 未判定 ⇒ skip；**连续** 2 次 ⇒ 判红（token 落地，防空转）
     if [ "$status" -eq 124 ]; then
         local n; n="$(mf_note_contrast_timeout)"
-        skip "MF-2：对照臂超时（未判定 ⇒ skip；累计 ${n} 次，≥2 次登记 MODEL-FALLBACK-CONTRAST-TIMEOUT）"
+        if [ "$n" -ge 2 ]; then
+            false "对照臂连续超时 ${n} 次（token MODEL-FALLBACK-CONTRAST-TIMEOUT 已登记）⇒ 判红（防空转）"
+        fi
+        skip "MF-2：对照臂超时（未判定 ⇒ skip；连续 ${n} 次）"
     fi
-    mf_skip_if_undetermined "$MF_ROOT/mf2.json" "$MF_ROOT/mf2.err" "$home" "MF-2"
+    mf_reset_contrast_timeout
+    mf_skip_if_premise_broken mf2 "$home" "MF-2"
 
-    mf_plugin_loaded "$home"
-    # 非 0 退出（以错误终止）
+    # 插件早退 ⇒ **不得**出现 give up（链耗尽才会 give up ⇒ 那是早退失效，审计 D2）
+    [ "$(mf_giveup_lines "$home")" = "0" ]
+    # 早退 ⇒ 宿主**不重试**（当前宿主契约：直接失败）
+    ! mf_had_retry "$MF_ROOT/mf2.json"
+    # 终态：错误终止（rc≠0、无 text、错误形态 = provider 明确回了「模型不存在」）
     [ "$(cat "$MF_ROOT/mf2.meta")" != "exit_code=0" ]
+    ! mf_has_text "$MF_ROOT/mf2.json"
+    [ "$(mf_last_error_field "$MF_ROOT/mf2.json" type)" = "provider.invalid-request" ]
+    [ "$(mf_last_error_field "$MF_ROOT/mf2.json" status)" = "400" ]
+    mf_reached_provider "$MF_ROOT/mf2.json"
     # 零 switch（链长 1 ⇒ 插件早退）
     [ "$(mf_switch_lines "$home")" = "0" ]
-    # 且**没有**完成态（没有 text 事件）
-    ! mf_has_text "$MF_ROOT/mf2.json"
     [ "$h_before" = "$(mf_real_config_hash)" ]
 }
 
@@ -298,14 +356,17 @@ mf_note_contrast_timeout() {
     home="$(mf_hermetic_home mf3)"
     h_before="$(mf_real_config_hash)"
     run mf_run mf3 "$home" "$MF_MAIN_TIMEOUT" "$MF_INVALID_ID" "$MF_INVALID_ID2" "$MF_INVALID_ID"
-    mf_skip_if_undetermined "$MF_ROOT/mf3.json" "$MF_ROOT/mf3.err" "$home" "MF-3" 1
+    mf_skip_if_premise_broken mf3 "$home" "MF-3"
 
-    mf_plugin_loaded "$home"
-    # 切了，但兜底也不可用 ⇒ 放弃 ⇒ 无完成态
-    [ "$(mf_switch_lines "$home")" -ge 1 ]
+    # 超时不算「以错误终止」（审计 D4）：超时 ⇒ 未判定
+    [ "$status" -ne 124 ]
+    # 切了（端点 = 第二个无效 id），但兜底也不可用 ⇒ 放弃 ⇒ 无完成态
+    mf_switched_to "$home" "$MF_PROVIDER/$MF_INVALID_ID" "$MF_PROVIDER/$MF_INVALID_ID2"
     [ "$(mf_giveup_lines "$home")" -ge 1 ]
     ! mf_has_text "$MF_ROOT/mf3.json"
     [ "$(cat "$MF_ROOT/mf3.meta")" != "exit_code=0" ]
+    # 最终错误来自**第二个**无效 id
+    mf_last_error_field "$MF_ROOT/mf3.json" message | grep -q "$MF_INVALID_ID2"
     [ "$h_before" = "$(mf_real_config_hash)" ]
 }
 
@@ -317,9 +378,8 @@ mf_note_contrast_timeout() {
     home="$(mf_hermetic_home mf4)"
     h_before="$(mf_real_config_hash)"
     run mf_run mf4 "$home" "$MF_MAIN_TIMEOUT" "$MF_VALID_ID" "$MF_INVALID_ID" "$MF_VALID_ID"
-    mf_skip_if_undetermined "$MF_ROOT/mf4.json" "$MF_ROOT/mf4.err" "$home" "MF-4"
+    mf_skip_if_premise_broken mf4 "$home" "MF-4"
 
-    mf_plugin_loaded "$home"
     [ "$(cat "$MF_ROOT/mf4.meta")" = "exit_code=0" ]
     mf_has_text "$MF_ROOT/mf4.json"
     [ "$(mf_switch_lines "$home")" = "0" ]
@@ -335,9 +395,8 @@ mf_note_contrast_timeout() {
     home="$(mf_hermetic_home mf5)"
     h_before="$(mf_real_config_hash)"
     run mf_run mf5 "$home" "$MF_MAIN_TIMEOUT" "$MF_VALID_ID" "" "$MF_VALID_ID"
-    mf_skip_if_undetermined "$MF_ROOT/mf5.json" "$MF_ROOT/mf5.err" "$home" "MF-5"
+    mf_skip_if_premise_broken mf5 "$home" "MF-5"
 
-    mf_plugin_loaded "$home"
     [ "$(cat "$MF_ROOT/mf5.meta")" = "exit_code=0" ]
     mf_has_text "$MF_ROOT/mf5.json"
     [ "$(mf_switch_lines "$home")" = "0" ]
