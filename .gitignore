@@ -43,3 +43,10 @@ __pycache__/
 .tmp-pg-fixtures/
 .tmp-pt1/
 .tmp-pt1-fixtures/
+
+# model-fallback 运行时 e2e 的 scratch 空间（NDJSON / log / hermetic HOME / fixture）
+.tmp-mf/
+.tmp-mf-fixtures/
+
+# bats 的 TMPDIR（opencode 仓 scripts/e2e-runtime.sh 统一用这个路径）
+.tmp-rt/

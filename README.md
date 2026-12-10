@@ -91,12 +91,13 @@ python3 tests/scripts/run_unit_tests.py    # 本地同款；CI 里在 bats 之�
 | `tests/integration/test_role_class_runtime.bats` | 4 | 0 | 4 | 0 | **真实运行时**：派发能力类 `role_class` 的类边界 —— builder 窄目标被拒 / 宽目标下 arch 路径 deny + 交回凭据 / `rddf` 不可用时文本兜底 / architect 类不得自审自批 |
 | `tests/integration/test_commit_gate_runtime.bats` | 2 | 0 | 2 | 0 | **真实运行时**：commit 验证门的**接线**与**反绕过**（CG-1 红⇒拒且 HEAD 未变 / CG-2 绿⇒放行）|
 | `tests/integration/test_push_gate_runtime.bats` | 2 | 0 | 2 | 0 | **真实运行时**：opencode 仓 `plugins/push-gate.ts` 真被加载且真能阻止 force push（PG-1）/ 非 force 不误拒（PG-2）|
+| `tests/integration/test_model_fallback_runtime.bats` | 5 | 0 | 5 | 0 | **真实运行时**：opencode 仓 `plugins/model-fallback.ts` 的降级链**真的推进**（MF-1 主臂完成态四件套：rc=0 ∧ 有 text ∧ switch 恰 1 行 ∧ give up 0 行 / MF-2 对照臂链长 1 ⇒ 零 switch + 错误终止 / MF-3 变红 a：链次也不可用 ⇒ switch + give up + 无完成态 / MF-4·MF-5 不该切时就不切）|
 | `tests/integration/test_plan_topics_runtime.bats` | 1 | 0 | 1 | 0 | **真实运行时**：plan-topics 的真宿主在飞语义（PT-1）|
 | `tests/integration/test_session_lesson_criteria.bats` | 9 | 7 | 1 | 1 | **会话教训固化**（2026-12-04 会话复盘）：C1 工具链覆盖（会话导出器须认 parts 载体，否则静默降级）/ C2 记录自洽（同一 ADR 内同实体状态不得自相矛盾）/ C3 环境卫生（skills 目录不得留悬空软链）。⚠ C1 反例为**已知失败**（上游未修 ⇒ known-gaps #30）；「真实库」用例在合成判据失败时**主动 skip**（上游修好后自动恢复真跑）|
 
-**Total = 158 例**（2026-12-04 实跑 TAP）：**77 default-run pass** + **72 skipped**（71 条需 `E2E_REAL_RUNTIME=1` + 1 条需本机会话库）+ **9 known failures**（`tests/KNOWN_FAILURES.txt`）。
+**Total = 163 例**（2026-12-10 增补 model-fallback 运行时 5 例；其余计数为 2026-12-04 实跑 TAP）：**77 default-run pass** + **77 skipped**（76 条需 `E2E_REAL_RUNTIME=1` + 1 条需本机会话库）+ **9 known failures**（`tests/KNOWN_FAILURES.txt`）。
 
-那 71 条 real-runtime 用例需要**真模型 + 真宿主**（`opencode run`），CI 里没有 ⇒ **默认 skip**，只在本地显式开启：
+那 76 条 real-runtime 用例需要**真模型 + 真宿主**（`opencode run`），CI 里没有 ⇒ **默认 skip**，只在本地显式开启：
 
 ```bash
 E2E_REAL_RUNTIME=1 TMPDIR="$PWD/.tmp-sc" bats tests/integration/test_subagent_contract_runtime.bats

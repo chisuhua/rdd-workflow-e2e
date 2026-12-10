@@ -144,6 +144,17 @@
 
 ⇒ 两条**缺口**因此被覆盖/登记：`push-gate` 从「只有单测」升到「有运行时用例」；`plan-topics` 的 CLI 契约从「只有仓内单测」升到「有跨仓运行时用例」。
 
+### 本仓新增的第三族覆盖（2026-12-10）
+
+| 文件 | 层 | 覆盖什么 | 前置 |
+|---|---|---|---|
+| `tests/integration/test_model_fallback_runtime.bats`（5 例） | 真实运行时（`E2E_REAL_RUNTIME=1`） | opencode 仓 `plugins/model-fallback.ts` 的 `session.retry` 钩子**真的推进链**：MF-1 主臂完成态四件套（rc=0 ∧ 有 text ∧ switch 恰 1 行 ∧ give up 0 行）/ MF-2 对照臂链长 1 ⇒ 零 switch + 宿主默认错误终止 / MF-3 变红 a（链次也不可用 ⇒ switch + give up + 无完成态）/ MF-4·MF-5「不该切时就不切」 | 真会话（5 次）+ `MINIMAX_API_KEY` + opencode 配置仓 |
+
+⇒ 缺口 `model-fallback` 的**运行时证据**从「零」升到「有」：此前只有仓内单测（`tests/model-fallback-core.test.ts`，纯逻辑），
+**「模型真失败时链真推进」没有任何运行时证据**。探针五问与停止条件见 opencode 仓 `.rddf/reviews/model-fallback-runtime-probe.md`。
+⚠ 探针同时确认了两个 provider 侧事实：**文案优先于 status**（`unknown model` 文案 ⇒ `model-unavailable` ⇒ 降级；
+同样 400 但文案是「不在套餐」⇒ `client-error` ⇒ **不降级**）⇒ 换模型 id 时**文案形态**同样决定降级是否发生。
+
 ### ⚠ CI 前置变更（2026-11-26）+ 一个必须记住的坑
 
 `.github/workflows/test.yml` 增两步：**克隆 opencode 配置仓**（`~/.config/opencode`）+ **装 `bun`** ⇒

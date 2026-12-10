@@ -383,8 +383,11 @@ PY
 # RG-7（AC17）：真后端不受门控
 # ════════════════════════════════════════════════════════
 @test "RG-7（AC17）真后端（parentID != null）不受门控：role_class=builder 后端写 scope 内文件成功" {
-    local proj sid_main
+    local proj sid_main base
     proj="$(rg_fixture rg7)"
+    # ⚠ **基线提交**：后端**可能把自己的产物提交掉**（build 后端按角色矩阵要提交产出）
+    #   ⇒ 断言不能只看「工作树有未跟踪文件」，否则「后端提交了」时**假红**。
+    base="$(git -C "$proj" rev-parse HEAD)"
     sid_main="$(rg_new_session "$proj" front)"
     rg_role_json "$proj" "$sid_main:general"
 
@@ -397,7 +400,12 @@ PY
     ! printf '%s' "$errs" | grep -q '角色租约冲突'
     ! printf '%s' "$errs" | grep -q 'role-gate'
     # 断言「src/ 下新增了文件」（文件名由后端自己定，不断言具体名）
-    git -C "$proj" status --porcelain -- src | grep -q '^??'
+    # ⚠ **两种形态都算「落了文件」**：① 工作树里的未跟踪文件；② 本次委托**之后新增的提交**里的文件。
+    #   旧断言只看 ① ⇒ 后端提交产物后工作树干净 ⇒ 恒假红
+    #   （2026-12-10 实测：后端提交了 `src/backend-write-gate-probe.txt`，commit `probe: backend write gate check`
+    #    ⇒ `git status --porcelain -- src` 为空 ⇒ 旧断言必红，而门控两条断言其实都通过了）。
+    git -C "$proj" status --porcelain -- src | grep -q '^??' \
+      || git -C "$proj" diff --name-only "$base"..HEAD -- src | grep -q .
 }
 
 # ════════════════════════════════════════════════════════
