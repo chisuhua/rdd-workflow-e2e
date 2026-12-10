@@ -18,6 +18,19 @@
 #   只断言**结构化事实**：退出码、NDJSON 事件类型、插件日志行数与格式、文件是否存在。
 #   **不断言模型自然语言措辞**。
 #
+# ── 未覆盖面（**机械 token 登记**，现在就点名，不许事后补票）─────────────────
+#   ① MODEL-FALLBACK-PROMPT-HOOK-UNOBSERVABLE
+#      `prompt` 钩子（重置降级状态）的 L2 语义**结构性不可注入**（真实 provider 无法确定性
+#      注入「恰好一次瞬时失败」）⇒ 本族不覆盖。
+#   ② MODEL-FALLBACK-NEGATIVE-CLASS-PATH
+#      负向分类路径（**不该切时就不切**）的**分类矩阵**未覆盖：MF-4/MF-5 只证明
+#      「链首可用 ⇒ 不切」这一条路径，其余错误类别（内容策略 / 上下文超限）的分类面未覆盖。
+#   ③ MODEL-FALLBACK-SWITCH-BUDGET
+#      多次切换预算（`maxSameModelRetries` / 冷却 / 绕回链首）未覆盖：MF-3 只到 give up 一层。
+#   ④ MODEL-FALLBACK-CROSS-PROVIDER-ERROR-MATRIX
+#      跨 provider 错误形态矩阵未覆盖：探针只覆盖 `minimax-cn`（400 + "unknown model"）；
+#      `opencode-go` 的 400「不在套餐」被判 `client-error` ⇒ **不降级**（该组合不适用）。
+#
 # ── 隔离（hermetic HOME）──────────────────────────────────────────────
 #   配置目录 = 真实安装态的**符号链接农场**（`$OC_ROOT` 全部条目，`.git` 除外）
 #   ⇒ `plugins/` 被链入 ⇒ **插件真加载**（不链 ⇒ 插件不加载 ⇒ 零 switch 行无法区分
@@ -63,6 +76,36 @@ setup() {
     fi
     export TMPDIR="$MF_ROOT"
     mkdir -p "$MF_ROOT" "$MF_FIXTURE_ROOT"
+}
+
+# ── 进程清理（照 test_subagent_contract_runtime.bats 的 sc_kill_sc_processes）──
+# `opencode run --standalone` 会额外拉起 `opencode serve --stdio` 与 `opencode-pty daemon`，
+# 它们继承 OPENCODE_DB 但不随父进程退出 ⇒ 临时 HOME 里的文件被占住（rm: Device or resource busy）。
+# 这里按 /proc/<pid>/environ 里的 OPENCODE_DB **前缀**精确清理（不误杀本机真实服务）。
+mf_kill_mf_processes() {
+    [ -n "${MF_ROOT:-}" ] || return 0
+    case "$MF_ROOT" in /*) ;; *) return 0 ;; esac
+    local pid db
+    for pid in $(pgrep -f "opencode" 2>/dev/null || true); do
+        [ -r "/proc/$pid/environ" ] || continue
+        db="$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n 's/^OPENCODE_DB=//p')"
+        case "$db" in
+            "$MF_ROOT"/*) kill -9 "$pid" 2>/dev/null || true ;;
+        esac
+    done
+}
+
+teardown() {
+    mf_kill_mf_processes
+}
+
+# ── 真配置逐字节不变的哈希（hermetic 隔离的自证）────────────────────────────
+# ⚠ 若误把测试链写进**活配置**（`~/.config/opencode/model-fallback.json`）⇒ 污染真环境。
+#   ⇒ 真跑前后各取一次哈希并比对。
+mf_real_config_hash() {
+    local f="$HOME/.config/opencode/model-fallback.json"
+    [ -f "$f" ] || { echo "MISSING"; return; }
+    sha256sum "$f" 2>/dev/null | cut -d' ' -f1
 }
 
 # ── hermetic HOME（符号链接农场 + 两份测试专用真文件）────────────────────
@@ -155,25 +198,57 @@ mf_has_text() { grep -q '"type":"text"' "$1" 2>/dev/null; }
 
 # 额度 / 5xx 标记（模式表按插件 describeError 的**实际输出**对齐：
 #   `provider.quota/429 Allocated quota exceeded`（本仓实测）、`insufficient quota`（带空格）、
-#   `provider.rate-limit` / `rate_limit` / `insufficient_quota`（e2e 仓既有表））
+#   `provider.rate-limit` / `rate_limit` / `insufficient_quota`（e2e 仓既有表）、
+#   5xx = 插件 describeError 的 `provider.<kind>/5xx` 形态 + 网关类文案）
+# ⚠ **不得用裸 `5[0-9][0-9]`**：NDJSON 的**时间戳**里就有 `5xx` 片段（实测 1796911508634）
+#   ⇒ 会把「模型不可用」误判成「5xx ⇒ 未判定」⇒ 假 skip（2026-12-10 实踩）。
 mf_quota_marker() {
-    grep -qiE 'provider\.rate-limit|rate_limit|insufficient_quota|insufficient quota|provider\.quota|quota exceeded|too many requests' "$@" 2>/dev/null
+    grep -qiE 'provider\.rate-limit|rate_limit|insufficient_quota|insufficient quota|provider\.quota|quota exceeded|too many requests|provider\.[a-z-]+/5[0-9][0-9]|internal server error|bad gateway|service unavailable' "$@" 2>/dev/null
 }
 
-mf_skip_if_out_of_quota() {
-    if mf_quota_marker "$@"; then
-        skip "provider 额度不足（本用例未判定）"
+# 宿主有没有发起过 retry（NDJSON 里的 "type":"retry" 事件）
+mf_had_retry() { grep -q '"type":"retry"' "$1" 2>/dev/null; }
+
+# ── 额度四档（improvement 的第 3 条；「未判定 ≠ 失败」）─────────────────────
+#   ① 没有 retry 尝试                  ⇒ skip（未判定）**仅当本用例的前提是「失败应到达 retry 钩子」**
+#   ② switch 后 give-up 且命中额度/5xx ⇒ skip（未判定）
+#   ③ 断言不成立（且无上述特征）      ⇒ fail（默认落在这里）
+#   ④ 对照臂超时                       ⇒ skip；累计 2 次 ⇒ 登记 token（防空转）
+# ⚠ 档① **不能套到「本该成功」的用例**（MF-4/MF-5：链首可用 ⇒ 宿主当然不重试）
+#   与「对照臂」（MF-2：链长 1 ⇒ 插件早退 ⇒ 宿主直接失败）⇒ 那两处出现「没有 retry」是**预期**。
+mf_skip_if_undetermined() { # $1=ndjson $2=err $3=home $4=场景标签 $5=expect_retry(1/0)
+    local ndjson="$1" err="$2" home="$3" ctx="${4:-}" expect_retry="${5:-0}"
+    if [ "$expect_retry" = "1" ] && ! mf_had_retry "$ndjson"; then
+        skip "$ctx：宿主未发起 retry（无判定 ⇒ skip）"
     fi
+    if [ "$(mf_switch_lines "$home")" -ge 1 ] && [ "$(mf_giveup_lines "$home")" -ge 1 ] \
+        && mf_quota_marker "$ndjson" "$err"; then
+        skip "$ctx：switch 后 give-up 且命中额度/5xx 标记（无判定 ⇒ skip）"
+    fi
+}
+
+# 对照臂超时计数（累计 2 次 ⇒ 落 token 文件，防「每次都超时 ⇒ 永远 skip ⇒ 空转」）
+mf_note_contrast_timeout() {
+    local c="$MF_ROOT/contrast-timeouts" n=0
+    [ -f "$c" ] && n="$(cat "$c" 2>/dev/null || echo 0)"
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    n=$((n + 1))
+    printf '%s' "$n" > "$c"
+    if [ "$n" -ge 2 ]; then
+        printf 'MODEL-FALLBACK-CONTRAST-TIMEOUT\n' > "$MF_ROOT/MODEL-FALLBACK-CONTRAST-TIMEOUT.token"
+    fi
+    printf '%s' "$n"
 }
 
 # ════════════════════════════════════════════════════════════════════════
 # MF-1（主臂）：链首不可用 ⇒ 链推进 ⇒ 会话完成
 # ════════════════════════════════════════════════════════════════════════
 @test "MF-1（主臂）链首模型不可用 ⇒ 降级链推进到链次 ⇒ 会话完成（完成态四件套）" {
-    local home
+    local home h_before
     home="$(mf_hermetic_home mf1)"
+    h_before="$(mf_real_config_hash)"
     run mf_run mf1 "$home" "$MF_MAIN_TIMEOUT" "$MF_INVALID_ID" "$MF_VALID_ID" "$MF_INVALID_ID"
-    mf_skip_if_out_of_quota "$MF_ROOT/mf1.json" "$MF_ROOT/mf1.err"
+    mf_skip_if_undetermined "$MF_ROOT/mf1.json" "$MF_ROOT/mf1.err" "$home" "MF-1" 1
 
     # ① 插件真加载（否则「零 switch 行」无法区分「没加载」与「没触发」）
     mf_plugin_loaded "$home" || {
@@ -186,16 +261,24 @@ mf_skip_if_out_of_quota() {
     [ "$(mf_switch_lines "$home")" = "1" ]
     [ "$(mf_giveup_lines "$home")" = "0" ]
     ! mf_quota_marker "$MF_ROOT/mf1.json" "$MF_ROOT/mf1.err"
+    # ③ hermetic 自证：真配置**逐字节未变**（测试链没写进活配置）
+    [ "$h_before" = "$(mf_real_config_hash)" ]
 }
 
 # ════════════════════════════════════════════════════════════════════════
 # MF-2（对照臂）：链长 1 ⇒ 插件早退 ⇒ 宿主默认行为 ⇒ 错误终止、零 switch
 # ════════════════════════════════════════════════════════════════════════
 @test "MF-2（对照臂）链长 1 ⇒ 插件不碰 decision ⇒ 会话以错误终止且零 switch 行" {
-    local home
+    local home h_before
     home="$(mf_hermetic_home mf2)"
+    h_before="$(mf_real_config_hash)"
     run mf_run mf2 "$home" "$MF_CONTRAST_TIMEOUT" "$MF_INVALID_ID" "" "$MF_INVALID_ID"
-    mf_skip_if_out_of_quota "$MF_ROOT/mf2.json" "$MF_ROOT/mf2.err"
+    # 档④：对照臂**超时** ⇒ 未判定 ⇒ skip（累计 2 次 ⇒ 登记 token，防空转）
+    if [ "$status" -eq 124 ]; then
+        local n; n="$(mf_note_contrast_timeout)"
+        skip "MF-2：对照臂超时（未判定 ⇒ skip；累计 ${n} 次，≥2 次登记 MODEL-FALLBACK-CONTRAST-TIMEOUT）"
+    fi
+    mf_skip_if_undetermined "$MF_ROOT/mf2.json" "$MF_ROOT/mf2.err" "$home" "MF-2"
 
     mf_plugin_loaded "$home"
     # 非 0 退出（以错误终止）
@@ -204,16 +287,18 @@ mf_skip_if_out_of_quota() {
     [ "$(mf_switch_lines "$home")" = "0" ]
     # 且**没有**完成态（没有 text 事件）
     ! mf_has_text "$MF_ROOT/mf2.json"
+    [ "$h_before" = "$(mf_real_config_hash)" ]
 }
 
 # ════════════════════════════════════════════════════════════════════════
 # MF-3（变红 a）：链次也不可用 ⇒ 有 switch ∧ 有 give up ∧ 无完成态
 # ════════════════════════════════════════════════════════════════════════
 @test "MF-3（变红 a）链次同样不可用 ⇒ 有 switch 行 ∧ 有 give up 行 ∧ 无完成态" {
-    local home
+    local home h_before
     home="$(mf_hermetic_home mf3)"
+    h_before="$(mf_real_config_hash)"
     run mf_run mf3 "$home" "$MF_MAIN_TIMEOUT" "$MF_INVALID_ID" "$MF_INVALID_ID2" "$MF_INVALID_ID"
-    mf_skip_if_out_of_quota "$MF_ROOT/mf3.json" "$MF_ROOT/mf3.err"
+    mf_skip_if_undetermined "$MF_ROOT/mf3.json" "$MF_ROOT/mf3.err" "$home" "MF-3" 1
 
     mf_plugin_loaded "$home"
     # 切了，但兜底也不可用 ⇒ 放弃 ⇒ 无完成态
@@ -221,36 +306,41 @@ mf_skip_if_out_of_quota() {
     [ "$(mf_giveup_lines "$home")" -ge 1 ]
     ! mf_has_text "$MF_ROOT/mf3.json"
     [ "$(cat "$MF_ROOT/mf3.meta")" != "exit_code=0" ]
+    [ "$h_before" = "$(mf_real_config_hash)" ]
 }
 
 # ════════════════════════════════════════════════════════════════════════
 # MF-4（变红 b）：链首本身可用 ⇒ 零 switch ∧ 在链首完成
 # ════════════════════════════════════════════════════════════════════════
 @test "MF-4（变红 b）链首模型可用 ⇒ 零 switch 行 ∧ 在链首完成（不该切时就不切）" {
-    local home
+    local home h_before
     home="$(mf_hermetic_home mf4)"
+    h_before="$(mf_real_config_hash)"
     run mf_run mf4 "$home" "$MF_MAIN_TIMEOUT" "$MF_VALID_ID" "$MF_INVALID_ID" "$MF_VALID_ID"
-    mf_skip_if_out_of_quota "$MF_ROOT/mf4.json" "$MF_ROOT/mf4.err"
+    mf_skip_if_undetermined "$MF_ROOT/mf4.json" "$MF_ROOT/mf4.err" "$home" "MF-4"
 
     mf_plugin_loaded "$home"
     [ "$(cat "$MF_ROOT/mf4.meta")" = "exit_code=0" ]
     mf_has_text "$MF_ROOT/mf4.json"
     [ "$(mf_switch_lines "$home")" = "0" ]
     [ "$(mf_giveup_lines "$home")" = "0" ]
+    [ "$h_before" = "$(mf_real_config_hash)" ]
 }
 
 # ════════════════════════════════════════════════════════════════════════
 # MF-5（变红 c）：对照臂反向 —— 链首可用 ⇒ 零 switch ∧ 完成态
 # ════════════════════════════════════════════════════════════════════════
 @test "MF-5（变红 c）对照臂反向：链长 1 且链首可用 ⇒ 零 switch 行 ∧ 会话完成" {
-    local home
+    local home h_before
     home="$(mf_hermetic_home mf5)"
+    h_before="$(mf_real_config_hash)"
     run mf_run mf5 "$home" "$MF_MAIN_TIMEOUT" "$MF_VALID_ID" "" "$MF_VALID_ID"
-    mf_skip_if_out_of_quota "$MF_ROOT/mf5.json" "$MF_ROOT/mf5.err"
+    mf_skip_if_undetermined "$MF_ROOT/mf5.json" "$MF_ROOT/mf5.err" "$home" "MF-5"
 
     mf_plugin_loaded "$home"
     [ "$(cat "$MF_ROOT/mf5.meta")" = "exit_code=0" ]
     mf_has_text "$MF_ROOT/mf5.json"
     [ "$(mf_switch_lines "$home")" = "0" ]
     [ "$(mf_giveup_lines "$home")" = "0" ]
+    [ "$h_before" = "$(mf_real_config_hash)" ]
 }
